@@ -93,7 +93,7 @@ export class HardwareScene {
         const r = new T.WebGLRenderer({ antialias: true, alpha: false });
         r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
         r.shadowMap.enabled = true;
-        r.shadowMap.type = T.PCFSoftShadowMap;
+        r.shadowMap.type = T.PCFShadowMap;
         r.toneMapping = T.ACESFilmicToneMapping;
         (r as any).outputColorSpace = (T as any).SRGBColorSpace;
         this.renderer = r;
@@ -414,7 +414,7 @@ export class HardwareScene {
         const box = new T.Box3().setFromObject(this.device);
         const center = box.isEmpty() ? new T.Vector3(0, 3, 0) : box.getCenter(new T.Vector3());
         const size = box.isEmpty() ? 40 : Math.max(20, box.getSize(new T.Vector3()).length());
-        this.flyTo = { pos: center.clone().add(new T.Vector3(0.55, 0.75, 0.95).normalize().multiplyScalar(size * 1.05)), target: center, t: 0 };
+        this.flyTo = { pos: center.clone().add(new T.Vector3(0.45, 1.05, 0.8).normalize().multiplyScalar(size * 1.05)), target: center, t: 0 };
     }
 
     /** Isolate one part (installed iid, or a catalogue part) on a turntable. */

@@ -786,11 +786,11 @@ export function caseModel(k: Kit, part: PartRow, inner: { w: number; d: number }
     const g = new T.Group();
     const old = part.year < 2010;
     const steel = k.mat('casesteel', old ? 0xd8d2c0 : 0x202328, 0.5, 0.5);
-    const wallM = k.mat('casewall', old ? 0xcfc8b4 : 0x2a2e34, 0.4, 0.55, { transparent: true, opacity: 0.92 });
+    const wallM = k.mat('casewall', old ? 0xcfc8b4 : 0x2a2e34, 0.4, 0.55, { transparent: true, opacity: 0.22, depthWrite: false });
     const W = inner.w, D = inner.d, H = 21;
     g.add(k.box(W, 0.3, D, steel, 0, 0, 0));
     g.add(k.box(0.3, H, D, wallM, -W / 2, 0, 0));
-    g.add(k.box(0.3, H, D, k.mat('front', old ? 0xbfb8a3 : 0x15171a, 0.3, 0.7), W / 2, 0, 0));
+    g.add(k.box(0.3, H, D, k.mat('front', old ? 0xbfb8a3 : 0x15171a, 0.3, 0.7, { transparent: true, opacity: 0.35, depthWrite: false }), W / 2, 0, 0));
     g.add(k.box(W, H, 0.3, wallM, 0, 0, -D / 2));
     g.add(k.box(W, H, 0.3, wallM, 0, 0, D / 2));
     // PSU shroud strip along the bottom edge (+z)
@@ -908,7 +908,7 @@ export function laptopDisplay(k: Kit, part: PartRow, on: boolean): THREE_NS.Grou
 export function keyboardDeck(k: Kit, part: PartRow): THREE_NS.Group {
     const T = k.T;
     const g = new T.Group();
-    g.add(k.box(31.8, 0.4, 21.8, k.mat('deck', 0x2b2e33, 0.4, 0.5, { transparent: true, opacity: 0.88 }), 0, 0, 0));
+    g.add(k.box(31.8, 0.4, 21.8, k.mat('deck', 0x2b2e33, 0.4, 0.5, { transparent: true, opacity: 0.45, depthWrite: false }), 0, 0, 0));
     const keyM = k.mat('key', 0x15171a, 0.1, 0.6);
     const inst = new T.InstancedMesh(new T.BoxGeometry(1.5, 0.2, 1.5), keyM, 6 * 14);
     const m = new T.Matrix4();

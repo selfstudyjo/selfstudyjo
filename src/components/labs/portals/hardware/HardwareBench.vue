@@ -570,11 +570,11 @@ onBeforeUnmount(() => {
 }
 .hb-field select { max-width: 260px; }
 .hb-sep { flex: 1 1 auto; }
-.hb-btn { background: var(--hb-accent); color: #04121c; border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 600; cursor: pointer; min-height: 30px; }
-.hb-btn:disabled { opacity: .5; cursor: not-allowed; }
-.hb-btn--ghost { background: transparent; color: var(--hb-ink); border: 1px solid var(--hb-line); }
-.hb-btn--danger { background: #3a1416; color: #ffb3b3; border: 1px solid #6b2226; }
-.hb-btn--sm { padding: 3px 8px; min-height: 26px; font-size: 12px; }
+.hb .hb-btn { background: var(--hb-accent); color: #04121c; border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 600; cursor: pointer; min-height: 30px; }
+.hb .hb-btn:disabled { opacity: .5; cursor: not-allowed; }
+.hb .hb-btn--ghost { background: transparent; color: var(--hb-ink); border: 1px solid var(--hb-line); }
+.hb .hb-btn--danger { background: #3a1416; color: #ffb3b3; border: 1px solid #6b2226; }
+.hb .hb-btn--sm { padding: 3px 8px; min-height: 26px; font-size: 12px; }
 .hb-seg { display: inline-flex; border: 1px solid var(--hb-line); border-radius: 6px; overflow: hidden; }
 .hb-seg button { background: transparent; border: 0; padding: 5px 10px; cursor: pointer; text-transform: capitalize; min-height: 30px; }
 .hb-seg button + button { border-left: 1px solid var(--hb-line); }
@@ -667,7 +667,7 @@ onBeforeUnmount(() => {
 .hb-spec dt { color: var(--hb-mute); }
 .hb-spec dd { margin: 0; overflow-wrap: anywhere; }
 .hb-out { margin: 0; max-height: 260px; overflow: auto; background: #0a0f14; padding: 8px; border-radius: 6px; font: 11.5px/1.4 Consolas, 'Courier New', monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.hb-x { background: transparent; border: 0; cursor: pointer; font-size: 16px; color: var(--hb-mute); }
+.hb .hb-x { background: transparent; border: 0; cursor: pointer; font-size: 18px; color: var(--hb-mute); min-width: 28px; min-height: 28px; }
 .hb-dialog { position: absolute; inset: 0; z-index: 5; background: rgba(4, 8, 12, .6); display: grid; place-items: center; padding: 16px; }
 .hb { position: relative; }
 .hb-dialog__card { background: var(--hb-panel); border: 1px solid var(--hb-line); border-radius: 10px; padding: 16px; width: min(440px, 100%); display: flex; flex-direction: column; gap: 10px; }
