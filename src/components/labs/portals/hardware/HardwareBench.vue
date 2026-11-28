@@ -1,0 +1,682 @@
+<template>
+  <div ref="rootEl" class="hb" dir="ltr" :class="{ 'hb--narrow': narrow }">
+    <!-- ===== Toolbar ===== -->
+    <header class="hb-top">
+      <div class="hb-brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true" class="hb-logo"><rect x="5" y="5" width="14" height="14" rx="2" /><rect x="9" y="9" width="6" height="6" fill="#0f1720" /><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" /></svg>
+        <span>Hardware Workbench</span>
+      </div>
+      <label class="hb-field">
+        <span class="hb-sr">Device on the bench</span>
+        <select :value="activeName" :disabled="busy" @change="useDevice(($event.target as HTMLSelectElement).value)">
+          <option v-if="!devices.length" value="">No device yet</option>
+          <option v-for="d in devices" :key="d.name" :value="d.name">{{ d.name }} - {{ d.type }}{{ d.model_name ? ' (' + d.model_name + ')' : '' }}</option>
+        </select>
+      </label>
+      <button type="button" class="hb-btn" @click="newOpen = true">+ New device</button>
+      <button v-if="active" type="button" class="hb-btn hb-btn--ghost" title="Remove this device from the bench" @click="removeDevice">Delete</button>
+      <span class="hb-sep" />
+      <div class="hb-seg" role="group" aria-label="Pointer mode">
+        <button type="button" :class="{ on: !moveMode }" :aria-pressed="!moveMode" title="Rotate, zoom and select" @click="setMove(false)">Orbit</button>
+        <button type="button" :class="{ on: moveMode }" :aria-pressed="moveMode" title="Drag installed parts to another slot, or onto the mat to remove them" @click="setMove(true)">Move parts</button>
+      </div>
+      <label class="hb-explode" title="Exploded view: lift every part off its slot">
+        <span>Exploded</span>
+        <input v-model.number="explode" type="range" min="0" max="1" step="0.01" aria-label="Exploded view" />
+      </label>
+      <div class="hb-seg" role="group" aria-label="Camera">
+        <button type="button" title="Zoom in" @click="scene?.zoom(0.8)">+</button>
+        <button type="button" title="Zoom out" @click="scene?.zoom(1.25)">-</button>
+        <button type="button" title="Fit the device in view" @click="exitInspect(); scene?.fit()">Fit</button>
+      </div>
+      <button type="button" class="hb-power" :disabled="!active || busy" :class="{ 'is-on': active && active.posted }" title="Press the power button" @click="run(['hw', 'power', 'on'])">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.2a8 8 0 1 0 11.4 0" /></svg>
+        Power
+      </button>
+    </header>
+
+    <!-- ===== Narrow layout tabs ===== -->
+    <nav v-if="narrow" class="hb-tabs" role="tablist">
+      <button v-for="t in ['parts', 'bench', 'status']" :key="t" type="button" role="tab" :aria-selected="pane === t" :class="{ on: pane === t }" @click="pane = t">{{ t === 'parts' ? 'Parts room' : t === 'bench' ? 'Bench' : 'Status & tools' }}</button>
+    </nav>
+
+    <div class="hb-body">
+      <!-- ===== Parts room ===== -->
+      <aside v-show="!narrow || pane === 'parts'" class="hb-room" aria-label="Parts room">
+        <div class="hb-room__head">
+          <h3>Parts room <small>{{ parts.length }} parts</small></h3>
+          <input v-model="search" type="search" placeholder="Search parts (e.g. DDR5, RTX, AM4)" aria-label="Search parts" />
+          <div class="hb-room__filters">
+            <select v-model="deviceFilter" aria-label="Device type">
+              <option value="auto">For this device</option>
+              <option value="desktop">Desktop</option>
+              <option value="laptop">Laptop</option>
+              <option value="phone">Phone</option>
+              <option value="all">Everything</option>
+            </select>
+            <select v-model="eraFilter" aria-label="Era">
+              <option value="">All eras</option>
+              <option value="modern">Modern</option>
+              <option value="legacy">Legacy</option>
+            </select>
+          </div>
+          <div class="hb-chips">
+            <button type="button" :class="{ on: !catFilter }" @click="catFilter = ''">All</button>
+            <button v-for="c in visibleCats" :key="c.id" type="button" :class="{ on: catFilter === c.id }" @click="catFilter = c.id">{{ c.label }}</button>
+          </div>
+        </div>
+        <p v-if="!parts.length" class="hb-muted">{{ catalogError || 'Loading the parts room...' }}</p>
+        <ul class="hb-list">
+          <li v-for="p in filteredParts" :key="p.id" class="hb-part" :class="{ 'is-sel': roomPick === p.id }" draggable="true"
+              @dragstart="onDragStart($event, p.id)" @dragend="onDragEnd" @click="roomPick = p.id">
+            <span class="hb-part__icon" :data-cat="p.cat" aria-hidden="true">{{ catGlyph(p.cat) }}</span>
+            <span class="hb-part__text">
+              <strong>{{ p.name }}</strong>
+              <small>{{ p.year }} · {{ keySpec(p) }}</small>
+            </span>
+            <span class="hb-part__era" :class="'is-' + p.era">{{ p.era }}</span>
+            <span v-if="roomPick === p.id" class="hb-part__actions">
+              <button type="button" class="hb-btn hb-btn--sm" :disabled="!active || busy" @click.stop="install(p.id)">Install</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" @click.stop="inspectPart(p.id)">Inspect 3D</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" @click.stop="run(['hw', 'info', p.id])">Spec</button>
+            </span>
+          </li>
+        </ul>
+      </aside>
+
+      <!-- ===== The 3D bench ===== -->
+      <section v-show="!narrow || pane === 'bench'" class="hb-stage" aria-label="3D workbench">
+        <div ref="canvasHost" class="hb-canvas" @dragover.prevent="onDragOver" @drop.prevent="onDrop" @dragleave="hover = ''" />
+        <div class="hb-labels" aria-hidden="true">
+          <span v-for="(l, i) in labels" :key="i" class="hb-label" :style="{ left: l.x + 'px', top: l.y + 'px' }">{{ l.text }}</span>
+        </div>
+        <div v-if="hover" class="hb-hover">{{ hover }}</div>
+        <div v-if="!ready" class="hb-loading">{{ webglError || 'Preparing the 3D bench...' }}</div>
+        <div v-if="inspecting" class="hb-inspectbar">
+          Inspecting <strong>{{ inspecting }}</strong> - drag to rotate, scroll to zoom into the details
+          <button type="button" class="hb-btn hb-btn--sm" @click="exitInspect">Back to the bench</button>
+        </div>
+        <div v-if="!active && ready" class="hb-empty">
+          <p>The bench is empty.</p>
+          <button type="button" class="hb-btn" @click="newOpen = true">Put a device on the bench</button>
+        </div>
+        <div v-if="active && active.stage" class="hb-monitor" :class="'is-' + active.stage" aria-live="polite">
+          <div class="hb-monitor__screen">
+            <span class="hb-monitor__stage">{{ stageLabel(active.stage) }}</span>
+            <span>{{ active.message }}</span>
+            <span v-if="active.led" class="hb-monitor__led">Debug LED: {{ active.led }}</span>
+            <span v-if="active.beeps">Beeps: {{ active.beeps }}</span>
+          </div>
+        </div>
+        <div class="hb-flashes">
+          <div v-for="f in api.flashes.value" :key="f.id" class="hb-flash" :class="'is-' + f.type" role="status">
+            <strong>{{ f.title }}</strong><span>{{ f.detail }}</span>
+            <button type="button" aria-label="Dismiss" @click="api.dismiss(f.id)">×</button>
+          </div>
+        </div>
+        <p class="hb-help">Drag a part from the Parts room onto a <span class="hb-glow">glowing</span> slot · click a part to see its features · double-click to zoom to it</p>
+      </section>
+
+      <!-- ===== Status, assistant, tools ===== -->
+      <aside v-show="!narrow || pane === 'status'" class="hb-side" aria-label="Status and tools">
+        <template v-if="active">
+          <section class="hb-card">
+            <h4>{{ active.name }} <small>{{ active.type }}{{ active.model_name ? ' · ' + active.model_name : '' }}</small></h4>
+            <div class="hb-stagebadge" :class="'is-' + (active.stage || 'none')">{{ active.stage ? stageLabel(active.stage) : 'Not powered on yet' }}</div>
+            <p class="hb-muted">{{ active.part_count }} parts · ${{ active.price }}<template v-if="active.type === 'desktop'"> · est. load {{ active.load }} W</template></p>
+            <div class="hb-row">
+              <button type="button" class="hb-btn hb-btn--sm" :disabled="busy" @click="run(['hw', 'check'])">Check compatibility</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'quote'])">Parts list &amp; price</button>
+            </div>
+          </section>
+
+          <section class="hb-card hb-assist">
+            <h4>Assistant <small>why it does (not) work</small></h4>
+            <p v-if="!active.codes.length && active.stage === 'booted'" class="hb-ok">Everything checks out - it boots cleanly.</p>
+            <p v-else-if="!active.codes.length" class="hb-muted">Power the device on (or press Check compatibility) and every finding is explained here.</p>
+            <article v-for="code in active.codes" :key="code" class="hb-finding" :class="'is-' + (explainOf(code).severity || 'info')">
+              <header><span class="hb-sev">{{ explainOf(code).severity || 'info' }}</span>{{ explainOf(code).title || code }}</header>
+              <p><strong>Why:</strong> {{ explainOf(code).why }}</p>
+              <p><strong>Fix:</strong> <code>{{ explainOf(code).fix }}</code></p>
+            </article>
+            <button v-if="active.codes.length" type="button" class="hb-btn hb-btn--sm hb-btn--ghost" @click="copyQuestion">Copy a question for the AI tutor</button>
+            <span v-if="copied" class="hb-muted"> Copied - paste it in the AI Tutor tab.</span>
+          </section>
+
+          <section v-if="active.type === 'desktop'" class="hb-card">
+            <h4>Cables &amp; power</h4>
+            <div class="hb-toggles">
+              <button v-for="c in DESKTOP_CABLES" :key="c.id" type="button" class="hb-toggle" :class="{ on: active.cables.includes(c.id) }" :disabled="busy" @click="toggleCable(c.id)">{{ c.label }}</button>
+              <button v-for="c in itemCables" :key="c.key" type="button" class="hb-toggle" :class="{ on: active.cables.includes(c.key) }" :disabled="busy" @click="toggleCable(c.cable, c.iid)">{{ c.label }}</button>
+            </div>
+            <div class="hb-row">
+              <label class="hb-inline">Monitor
+                <select :value="active.monitor || 'none'" :disabled="busy" @change="run(['hw', 'monitor', ($event.target as HTMLSelectElement).value])">
+                  <option value="none">not connected</option>
+                  <option value="gpu">graphics card</option>
+                  <option value="board">motherboard</option>
+                </select>
+              </label>
+              <button type="button" class="hb-toggle" :class="{ on: active.psu_switch }" :disabled="busy" @click="run(['hw', 'psu', active.psu_switch ? 'off' : 'on'])">PSU switch {{ active.psu_switch ? 'I' : 'O' }}</button>
+              <button type="button" class="hb-toggle" :class="{ on: active.paste }" :disabled="busy" @click="run(['hw', 'paste', active.paste ? 'clean' : 'apply'])">Thermal paste</button>
+            </div>
+          </section>
+
+          <section v-else class="hb-card">
+            <h4>Bench safety</h4>
+            <div class="hb-toggles">
+              <button type="button" class="hb-toggle" :class="{ on: active.opened }" :disabled="busy" @click="run(['hw', active.opened ? 'close' : 'open'])">{{ active.opened ? 'Open - close it' : 'Closed - open it' }}</button>
+              <button v-if="active.type === 'phone'" type="button" class="hb-toggle" :class="{ on: active.heated }" :disabled="busy" @click="run(['hw', 'heat'])">Heat edges</button>
+              <button type="button" class="hb-toggle" :class="{ on: active.battery_connected, warn: active.battery_connected && active.opened }" :disabled="busy" @click="run(['hw', 'battery', active.battery_connected ? 'disconnect' : 'connect'])">Battery {{ active.battery_connected ? 'connected' : 'disconnected' }}</button>
+              <button type="button" class="hb-toggle" :class="{ on: active.charger }" :disabled="busy" @click="run(['hw', 'charger', active.charger ? 'disconnect' : 'connect'])">Charger</button>
+              <button v-if="active.type === 'laptop'" type="button" class="hb-toggle" :class="{ on: active.paste }" :disabled="busy" @click="run(['hw', 'paste', active.paste ? 'clean' : 'apply'])">Thermal paste</button>
+              <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'calibrate'])">Calibrate parts</button>
+            </div>
+          </section>
+
+          <section class="hb-card">
+            <h4>Diagnostics &amp; firmware</h4>
+            <div class="hb-toggles">
+              <button v-for="t in testsFor" :key="t" type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'test', t])">{{ TEST_LABEL[t] }}</button>
+              <template v-if="active.type === 'desktop'">
+                <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'bios', 'show'])">BIOS info</button>
+                <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'bios', 'flash'])">Flash BIOS</button>
+                <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'bios', 'reset'])">Clear CMOS</button>
+              </template>
+              <template v-if="active.type !== 'phone'">
+                <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'os', 'install'], { '--os': 'windows' })">Install Windows</button>
+                <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'os', 'install'], { '--os': 'linux' })">Install Linux</button>
+              </template>
+            </div>
+          </section>
+
+          <section v-if="selectedItem" class="hb-card">
+            <h4>Selected <small>{{ selectedItem.iid }} in {{ selectedItem.slot }}</small></h4>
+            <p class="hb-strong">{{ selectedItem.name }}</p>
+            <dl class="hb-spec">
+              <template v-for="(v, k) in specOf(selectedItem.part)" :key="k"><dt>{{ k }}</dt><dd>{{ v }}</dd></template>
+            </dl>
+            <div class="hb-row">
+              <button type="button" class="hb-btn hb-btn--sm" @click="scene?.focus(selectedItem.iid)">Zoom to it</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" @click="inspectPart(selectedItem.part)">Inspect alone</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'reseat', selectedItem.iid])">Reseat</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--danger" :disabled="busy" @click="run(['hw', 'remove', selectedItem.iid])">Remove</button>
+            </div>
+          </section>
+
+          <section v-if="output" class="hb-card">
+            <h4>Output <button type="button" class="hb-x" aria-label="Clear output" @click="output = ''">×</button></h4>
+            <pre class="hb-out">{{ output }}</pre>
+          </section>
+        </template>
+        <p v-else class="hb-muted">Create a device to start building.</p>
+      </aside>
+    </div>
+
+    <!-- ===== New device dialog ===== -->
+    <div v-if="newOpen" class="hb-dialog" role="dialog" aria-modal="true" aria-label="New device" @keydown.esc="newOpen = false">
+      <form class="hb-dialog__card" @submit.prevent="createDevice">
+        <h3>New device</h3>
+        <div class="hb-seg" role="group" aria-label="Device type">
+          <button v-for="t in ['desktop', 'laptop', 'phone']" :key="t" type="button" :class="{ on: newType === t }" @click="newType = t; newModel = ''">{{ t }}</button>
+        </div>
+        <label v-if="newType !== 'desktop'" class="hb-dialog__field">Model
+          <select v-model="newModel" required>
+            <option value="" disabled>Choose a model</option>
+            <option v-for="m in modelsFor(newType)" :key="m.id" :value="m.id">{{ m.name }} ({{ m.year }})</option>
+          </select>
+        </label>
+        <label class="hb-dialog__field">Name
+          <input v-model="newName" placeholder="optional, e.g. gaming-pc" maxlength="40" />
+        </label>
+        <p class="hb-muted">{{ newType === 'desktop' ? 'Start from an empty bench: add a case (or build on the open bench), PSU, motherboard, CPU...' : newType === 'laptop' ? 'The chassis arrives with its mainboard (and soldered CPU). Add cooling, memory, storage, Wi-Fi, display, keyboard and battery.' : 'The frame arrives empty. Add the logic board, display, port, cameras, speaker, adhesive and battery.' }}</p>
+        <div class="hb-row hb-row--end">
+          <button type="button" class="hb-btn hb-btn--ghost" @click="newOpen = false">Cancel</button>
+          <button type="submit" class="hb-btn" :disabled="newType !== 'desktop' && !newModel">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * The hardware workbench skin. The 3D scene (bench3d.ts) draws and emits;
+ * this component turns every action into the `hw` command it stands for and
+ * runs it through the portal API - so the console, the bench, grading and
+ * saving are one thing. Product chrome stays English and LTR (portal rule).
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import type { PortalApi } from '../usePortal';
+import { cli } from '@/utils/portalKit';
+import { HardwareScene, type LabelPos } from './bench3d';
+import type { PartRow } from './models';
+
+const props = defineProps<{ view: Record<string, any>; api: PortalApi; tool: any; busy?: boolean }>();
+const emit = defineEmits<{ (e: 'location', url: string): void; (e: 'refresh'): void }>();
+
+const rootEl = ref<HTMLElement | null>(null);
+const canvasHost = ref<HTMLElement | null>(null);
+const scene = shallowRef<HardwareScene | null>(null);
+const ready = ref(false);
+const webglError = ref('');
+const parts = ref<(PartRow & { era: string; price: number; device: string[] })[]>([]);
+const categories = ref<{ id: string; label: string }[]>([]);
+const explainMap = ref<Record<string, { severity: string; title: string; why: string; fix: string }>>({});
+const laptops = ref<Record<string, any>>({});
+const phones = ref<Record<string, any>>({});
+const catalogError = ref('');
+const search = ref('');
+const deviceFilter = ref('auto');
+const eraFilter = ref('');
+const catFilter = ref('');
+const roomPick = ref('');
+const moveMode = ref(false);
+const explode = ref(0);
+const labels = ref<LabelPos[]>([]);
+const hover = ref('');
+const selected = ref<string | null>(null);
+const inspecting = ref('');
+const output = ref('');
+const copied = ref(false);
+const narrow = ref(false);
+const pane = ref('bench');
+const newOpen = ref(false);
+const newType = ref('desktop');
+const newModel = ref('');
+const newName = ref('');
+
+const DESKTOP_CABLES = [
+  { id: 'atx24', label: '24-pin ATX' }, { id: 'eps', label: 'CPU EPS' },
+  { id: 'cpu_fan', label: 'CPU fan header' }, { id: 'fpanel', label: 'Front panel' },
+];
+const TEST_LABEL: Record<string, string> = { stress: 'Stress test', memory: 'MemTest', storage: 'SMART', battery: 'Battery health', psu: 'Power budget', gpu: 'GPU test' };
+
+const devices = computed<any[]>(() => (props.view?.devices as any[]) || []);
+const activeName = computed(() => String(props.view?.active || ''));
+const active = computed<any>(() => devices.value.find(d => d.name === activeName.value) || null);
+const selectedItem = computed<any>(() => active.value?.items?.find((i: any) => i.iid === selected.value) || null);
+const testsFor = computed(() => !active.value ? [] : active.value.type === 'desktop'
+  ? ['psu', 'stress', 'memory', 'storage', 'gpu'] : active.value.type === 'laptop'
+    ? ['stress', 'memory', 'storage', 'battery'] : ['battery']);
+
+const itemCables = computed(() => {
+  const out: { key: string; cable: string; iid: string; label: string }[] = [];
+  const dev = active.value;
+  if (!dev) return out;
+  for (const it of dev.items || []) {
+    const p = partById.value.get(it.part);
+    if (!p) continue;
+    if (it.cat === 'gpu' && (p.spec.power || []).length) {
+      const molex = p.spec.power.includes('molex');
+      out.push({ key: `${molex ? 'molex' : 'pcie'}:${it.iid}`, cable: molex ? 'molex' : 'pcie', iid: it.iid, label: `${molex ? 'Molex' : 'PCIe power'} → ${it.iid}` });
+    }
+    if (it.cat === 'storage' && p.spec.iface === 'sata' && p.spec.form !== 'm2') {
+      out.push({ key: `sata-data:${it.iid}`, cable: 'sata-data', iid: it.iid, label: `SATA data → ${it.iid}` });
+      out.push({ key: `sata-power:${it.iid}`, cable: 'sata-power', iid: it.iid, label: `SATA power → ${it.iid}` });
+    }
+    if (it.cat === 'storage' && p.spec.iface === 'ide') {
+      out.push({ key: `ide:${it.iid}`, cable: 'ide', iid: it.iid, label: `IDE ribbon → ${it.iid}` });
+      out.push({ key: `molex:${it.iid}`, cable: 'molex', iid: it.iid, label: `Molex → ${it.iid}` });
+    }
+  }
+  return out;
+});
+
+const partById = computed(() => new Map(parts.value.map(p => [p.id, p])));
+const effectiveDevice = computed(() => deviceFilter.value === 'auto' ? (active.value?.type || 'all') : deviceFilter.value);
+const visibleCats = computed(() => categories.value.filter(c => parts.value.some(p => p.cat === c.id && (effectiveDevice.value === 'all' || p.device.includes(effectiveDevice.value)))));
+const filteredParts = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  const dev = effectiveDevice.value;
+  const model = active.value?.model || '';
+  return parts.value.filter(p => {
+    if (dev !== 'all' && !p.device.includes(dev)) return false;
+    if (catFilter.value && p.cat !== catFilter.value) return false;
+    if (eraFilter.value && p.era !== eraFilter.value) return false;
+    if (dev === 'phone' && model && deviceFilter.value === 'auto' && p.spec.fits && !p.spec.fits.includes(model)) return false;
+    if (q && !(`${p.name} ${p.id} ${p.brand} ${keySpec(p)}`.toLowerCase().includes(q))) return false;
+    return true;
+  }).sort((a, b) => a.cat.localeCompare(b.cat) || b.year - a.year || a.name.localeCompare(b.name));
+});
+
+function catGlyph(cat: string) {
+  const map: Record<string, string> = { cpu: 'CPU', motherboard: 'MB', ram: 'RAM', storage: 'SSD', gpu: 'GPU', psu: 'PSU', cooler: 'FAN', case: 'BOX', expansion: 'PCI', laptop_chassis: 'LT', laptop_cooling: 'FAN', battery: 'BAT', display: 'LCD', keyboard: 'KB', wifi: 'WiFi', phone_frame: 'PH', logic_board: 'SoC', phone_battery: 'BAT', phone_display: 'LCD', phone_camera: 'CAM', phone_front_camera: 'CAM', phone_speaker: 'SPK', phone_port: 'USB', phone_keypad: 'KEY', phone_adhesive: 'ADH' };
+  return map[cat] || '•';
+}
+
+function keySpec(p: PartRow): string {
+  const s = p.spec || {};
+  switch (p.cat) {
+    case 'cpu': return `${s.socket} · ${s.cores}C/${s.threads}T · ${s.tdp} W${s.igpu ? ' · iGPU' : ''}`;
+    case 'motherboard': return `${s.socket} · ${s.chipset} · ${s.form} · ${s.mem}`;
+    case 'ram': return `${s.mtype} ${s.form} · ${s.gb} GB · ${s.mts} MT/s`;
+    case 'storage': return `${String(s.iface).toUpperCase()} · ${s.form}${s.gb ? ' · ' + (s.gb >= 1000 ? s.gb / 1000 + ' TB' : s.gb + ' GB') : ''}`;
+    case 'gpu': return `${String(s.iface).toUpperCase()} · ${s.length} mm · ${s.tdp} W · ${(s.power || []).join('+') || 'slot power'}`;
+    case 'psu': return `${s.watts} W · ${s.form} · 80+ ${s.rating}`;
+    case 'cooler': return `${s.kind} · ${s.tdp} W · ${(s.sockets || []).slice(0, 4).join('/')}`;
+    case 'case': return `${(s.forms || []).join('/')} · GPU ≤ ${s.gpu_max} mm`;
+    case 'wifi': return `${s.form} · ${s.standard}`;
+    default: return (s.fits || []).map((m: string) => laptops.value[m]?.name || phones.value[m]?.name || m).join(', ').slice(0, 60) || p.brand;
+  }
+}
+
+function specOf(id: string) {
+  const p = partById.value.get(id);
+  if (!p) return {};
+  const out: Record<string, string> = { brand: p.brand, year: String(p.year), price: '$' + p.price };
+  for (const [k, v] of Object.entries(p.spec || {})) {
+    if (k === 'fits' || k === 'model') continue;
+    out[k] = Array.isArray(v) ? v.map(x => (typeof x === 'object' ? `${x.gen ? 'Gen' + x.gen + ' ' : ''}${(x.sizes || []).join('/')}` : x)).join(', ') : String(v);
+  }
+  return out;
+}
+
+function explainOf(code: string) {
+  return explainMap.value[code] || { severity: 'info', title: code, why: '', fix: `hw explain ${code}` };
+}
+
+function stageLabel(stage: string) {
+  return ({ 'no-power': 'No power', 'no-post': 'No POST', shutdown: 'Shut down', 'no-signal': 'No signal', bios: 'BIOS / no OS', booted: 'Booted' } as Record<string, string>)[stage] || stage;
+}
+
+function modelsFor(type: string) {
+  const table = type === 'laptop' ? laptops.value : phones.value;
+  return Object.values(table).sort((a: any, b: any) => a.year - b.year) as any[];
+}
+
+async function run(words: (string | number)[], flags: Record<string, any> = {}, success = '') {
+  const line = cli(words as any, flags);
+  const res = await props.api.exec(line, { success, quiet: false });
+  const text = String(res.ok ? res.output || '' : res.error || res.output || '');
+  if (text && !line.startsWith('hw use')) output.value = text;
+  return res;
+}
+
+function useDevice(name: string) {
+  if (name) run(['hw', 'use', name]);
+}
+
+async function removeDevice() {
+  if (!active.value) return;
+  if (!window.confirm(`Remove ${active.value.name} from the bench? Its parts go back to the parts room.`)) return;
+  await run(['hw', 'delete', active.value.name]);
+}
+
+async function createDevice() {
+  const flags: Record<string, any> = {};
+  if (newName.value.trim()) flags['--name'] = newName.value.trim().replace(/\s+/g, '-');
+  if (newType.value !== 'desktop') flags['--model'] = newModel.value;
+  const res = await run(['hw', 'new', newType.value], flags, 'Device on the bench');
+  if (res.ok) {
+    newOpen.value = false;
+    newName.value = '';
+    exitInspect();
+  }
+}
+
+function install(id: string, slot = '') {
+  exitInspect();
+  return run(['hw', 'install', id], slot ? { '--slot': slot } : {});
+}
+
+function toggleCable(cable: string, iid = '') {
+  const key = iid ? `${cable}:${iid}` : cable;
+  const on = active.value?.cables?.includes(key);
+  return run(['hw', on ? 'disconnect' : 'connect', cable, ...(iid ? [iid] : [])]);
+}
+
+function setMove(v: boolean) {
+  moveMode.value = v;
+  if (scene.value) scene.value.moveMode = v;
+}
+
+function inspectPart(id: string) {
+  const p = partById.value.get(id);
+  if (!p) return;
+  inspecting.value = p.name;
+  if (narrow.value) pane.value = 'bench';
+  scene.value?.inspect(id);
+}
+
+function exitInspect() {
+  if (!inspecting.value) return;
+  inspecting.value = '';
+  scene.value?.inspect(null);
+  scene.value?.setDevice(active.value);
+}
+
+function onDragStart(e: DragEvent, id: string) {
+  if (!active.value) { e.preventDefault(); return; }
+  exitInspect();
+  e.dataTransfer?.setData('text/plain', id);
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+  scene.value?.beginRoomDrag(id);
+}
+
+function onDragOver(e: DragEvent) {
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  scene.value?.dragOver(e.clientX, e.clientY);
+}
+
+function onDrop() {
+  scene.value?.endDrag(true);
+}
+
+function onDragEnd() {
+  scene.value?.endDrag(false);
+  hover.value = '';
+}
+
+async function copyQuestion() {
+  const dev = active.value;
+  if (!dev) return;
+  const text = `My ${dev.type} "${dev.name}" stops at "${stageLabel(dev.stage)}" with: ${dev.codes.join(', ')}. ` +
+    `Installed: ${(dev.items || []).map((i: any) => i.name).join('; ')}. Can you explain why, and give me a hint (not the full answer)?`;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied.value = true;
+    window.setTimeout(() => (copied.value = false), 4000);
+  } catch {
+    output.value = text;
+  }
+}
+
+async function loadCatalog() {
+  const res = await props.api.exec('hw catalog --json', { unlogged: true, quiet: true, lazy: true });
+  const data = res?.data as any;
+  if (!res.ok || !data) {
+    catalogError.value = 'The parts room could not be loaded. Reload the lab to try again.';
+    return;
+  }
+  parts.value = data.parts || [];
+  categories.value = data.categories || [];
+  explainMap.value = data.explain || {};
+  laptops.value = data.laptops || {};
+  phones.value = data.phones || {};
+  scene.value?.setCatalog(parts.value, laptops.value, phones.value);
+}
+
+let lastLabelKey = '';
+let ro: ResizeObserver | null = null;
+
+onMounted(async () => {
+  emit('location', 'selfstudy-bench://workbench/' + (activeName.value || 'empty'));
+  if (rootEl.value) {
+    ro = new ResizeObserver(() => { narrow.value = (rootEl.value?.clientWidth || 1200) < 980; });
+    ro.observe(rootEl.value);
+  }
+  await nextTick();
+  const probe = document.createElement('canvas');
+  if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) {
+    webglError.value = 'This browser has no WebGL, so the 3D bench cannot be drawn. Every action still works from the Hardware Console tab.';
+  } else if (canvasHost.value) {
+    const s = new HardwareScene(canvasHost.value, {
+      select: (iid) => { selected.value = iid === '__inspect' ? null : iid; },
+      hover: (t) => { hover.value = t; },
+      drop: (partId, slot) => { install(partId, slot); },
+      move: async (iid, slot) => {
+        const it = active.value?.items?.find((i: any) => i.iid === iid);
+        if (!it) return;
+        const res = await run(['hw', 'remove', iid]);
+        if (res.ok && slot) await run(['hw', 'install', it.part], { '--slot': slot });
+      },
+      labels: (list) => {
+        const key = list.map(l => `${l.text}${Math.round(l.x / 3)}${Math.round(l.y / 3)}`).join('|');
+        if (key !== lastLabelKey) { lastLabelKey = key; labels.value = list; }
+      },
+    });
+    scene.value = s;
+    try {
+      await s.init();
+      ready.value = true;
+      s.setDevice(active.value);
+    } catch (err: any) {
+      webglError.value = 'The 3D bench could not start: ' + String(err?.message || err);
+    }
+  }
+  await loadCatalog();
+});
+
+watch(active, (dev) => {
+  if (!inspecting.value) scene.value?.setDevice(dev);
+  emit('location', 'selfstudy-bench://workbench/' + (dev?.name || 'empty'));
+}, { deep: true });
+watch(explode, v => scene.value?.setExplode(v));
+watch(activeName, () => { selected.value = null; });
+
+onBeforeUnmount(() => {
+  ro?.disconnect();
+  scene.value?.destroy();
+});
+</script>
+
+<style scoped>
+.hb {
+  --hb-bg: #0f141b; --hb-panel: #161d26; --hb-panel2: #1c2530; --hb-line: #2a3542;
+  --hb-ink: #e6edf5; --hb-mute: #9fb0c2; --hb-accent: #35c2ff; --hb-green: #3ddc84;
+  --hb-amber: #f5b942; --hb-red: #ff6b6b;
+  display: flex; flex-direction: column; height: 100%; min-height: 560px; background: var(--hb-bg);
+  color: var(--hb-ink); font: 13px/1.4 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+  container-type: inline-size;
+}
+.hb button, .hb select, .hb input { font: inherit; color: inherit; }
+.hb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.hb-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: #0b1016; border-bottom: 1px solid var(--hb-line); }
+.hb-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .2px; margin-right: 6px; }
+.hb-logo { width: 22px; height: 22px; fill: var(--hb-accent); stroke: var(--hb-accent); stroke-width: 1.6; }
+.hb-field select, .hb-room select, .hb-inline select, .hb-dialog select, .hb-dialog input, .hb-room input {
+  background: var(--hb-panel2); border: 1px solid var(--hb-line); border-radius: 6px; padding: 5px 8px; min-height: 30px;
+}
+.hb-field select { max-width: 260px; }
+.hb-sep { flex: 1 1 auto; }
+.hb-btn { background: var(--hb-accent); color: #04121c; border: 0; border-radius: 6px; padding: 6px 12px; font-weight: 600; cursor: pointer; min-height: 30px; }
+.hb-btn:disabled { opacity: .5; cursor: not-allowed; }
+.hb-btn--ghost { background: transparent; color: var(--hb-ink); border: 1px solid var(--hb-line); }
+.hb-btn--danger { background: #3a1416; color: #ffb3b3; border: 1px solid #6b2226; }
+.hb-btn--sm { padding: 3px 8px; min-height: 26px; font-size: 12px; }
+.hb-seg { display: inline-flex; border: 1px solid var(--hb-line); border-radius: 6px; overflow: hidden; }
+.hb-seg button { background: transparent; border: 0; padding: 5px 10px; cursor: pointer; text-transform: capitalize; min-height: 30px; }
+.hb-seg button + button { border-left: 1px solid var(--hb-line); }
+.hb-seg button.on { background: #12324a; color: #bfe9ff; }
+.hb-explode { display: inline-flex; align-items: center; gap: 6px; color: var(--hb-mute); }
+.hb-explode input { width: 110px; accent-color: var(--hb-accent); }
+.hb-power { display: inline-flex; align-items: center; gap: 6px; background: #1c2a1f; color: #c8f5d3; border: 1px solid #2e6a3d; border-radius: 18px; padding: 5px 14px; font-weight: 700; cursor: pointer; min-height: 32px; }
+.hb-power svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.hb-power.is-on { box-shadow: 0 0 0 3px rgba(61, 220, 132, .25); }
+.hb-power:disabled { opacity: .5; }
+.hb-tabs { display: flex; border-bottom: 1px solid var(--hb-line); }
+.hb-tabs button { flex: 1; background: transparent; border: 0; padding: 8px; cursor: pointer; color: var(--hb-mute); }
+.hb-tabs button.on { color: var(--hb-ink); box-shadow: inset 0 -2px 0 var(--hb-accent); }
+.hb-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr) minmax(260px, 330px); }
+.hb--narrow .hb-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.hb-room, .hb-side { min-height: 0; overflow-y: auto; background: var(--hb-panel); border-right: 1px solid var(--hb-line); }
+.hb-side { border-right: 0; border-left: 1px solid var(--hb-line); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.hb-room__head { position: sticky; top: 0; z-index: 1; background: var(--hb-panel); padding: 8px; border-bottom: 1px solid var(--hb-line); display: flex; flex-direction: column; gap: 6px; }
+.hb-room__head h3 { margin: 0; font-size: 14px; display: flex; justify-content: space-between; align-items: baseline; }
+.hb-room__head small, .hb-card h4 small { color: var(--hb-mute); font-weight: 400; }
+.hb-room__filters { display: flex; gap: 6px; }
+.hb-room__filters select { flex: 1; min-width: 0; }
+.hb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.hb-chips button { background: var(--hb-panel2); border: 1px solid var(--hb-line); border-radius: 12px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
+.hb-chips button.on { background: #12324a; border-color: #1f6d9b; color: #bfe9ff; }
+.hb-list { list-style: none; margin: 0; padding: 4px; }
+.hb-part { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px; border-radius: 6px; cursor: grab; border: 1px solid transparent; }
+.hb-part:hover { background: var(--hb-panel2); }
+.hb-part.is-sel { background: #142636; border-color: #1f4f70; }
+.hb-part__icon { width: 38px; height: 30px; display: grid; place-items: center; border-radius: 5px; background: #0d3b28; color: #9ff0c4; font: 700 10px/1 Consolas, monospace; }
+.hb-part__icon[data-cat^='phone'], .hb-part__icon[data-cat='logic_board'] { background: #2b2140; color: #d6c4ff; }
+.hb-part__icon[data-cat^='laptop'], .hb-part__icon[data-cat='battery'], .hb-part__icon[data-cat='display'], .hb-part__icon[data-cat='keyboard'], .hb-part__icon[data-cat='wifi'] { background: #102c45; color: #a8d8ff; }
+.hb-part__text { min-width: 0; display: flex; flex-direction: column; }
+.hb-part__text strong { font-weight: 600; font-size: 12.5px; overflow-wrap: anywhere; }
+.hb-part__text small { color: var(--hb-mute); font-size: 11px; overflow-wrap: anywhere; }
+.hb-part__era { font-size: 10px; text-transform: uppercase; padding: 1px 6px; border-radius: 8px; background: #1f2a36; color: var(--hb-mute); }
+.hb-part__era.is-legacy { background: #3a2c12; color: #f2cf8c; }
+.hb-part__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.hb-stage { position: relative; min-height: 0; min-width: 0; overflow: hidden; background: #1d2229; }
+.hb--narrow .hb-stage { min-height: 420px; }
+.hb-canvas { position: absolute; inset: 0; }
+.hb-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.hb-label { position: absolute; transform: translate(-50%, -120%); background: rgba(10, 16, 22, .86); border: 1px solid #2d6f96; color: #d9f1ff; font-size: 11px; padding: 2px 7px; border-radius: 10px; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.hb-label::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 1px; height: 6px; background: #2d6f96; }
+.hb-hover { position: absolute; left: 10px; top: 10px; background: rgba(8, 12, 16, .85); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--hb-line); pointer-events: none; }
+.hb-loading, .hb-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 10px; color: var(--hb-mute); padding: 20px; }
+.hb-empty { pointer-events: none; }
+.hb-empty button { pointer-events: auto; }
+.hb-inspectbar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: rgba(8, 20, 30, .9); border: 1px solid #1f6d9b; padding: 6px 10px; border-radius: 8px; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 20px); flex-wrap: wrap; }
+.hb-monitor { position: absolute; right: 10px; bottom: 34px; width: min(300px, 46%); background: #0b0c0e; border: 6px solid #22262c; border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+.hb-monitor__screen { min-height: 70px; padding: 8px; display: flex; flex-direction: column; gap: 3px; font: 12px/1.35 Consolas, 'Courier New', monospace; color: #c8d0d8; }
+.hb-monitor.is-booted .hb-monitor__screen { background: linear-gradient(135deg, #0b3b6e, #1b5fa6); color: #fff; }
+.hb-monitor.is-bios .hb-monitor__screen { background: #0000a8; color: #fff; }
+.hb-monitor.is-no-power .hb-monitor__screen, .hb-monitor.is-no-post .hb-monitor__screen { color: #7a828a; }
+.hb-monitor__stage { font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+.hb-monitor__led { color: var(--hb-amber); }
+.hb-flashes { position: absolute; left: 10px; bottom: 34px; display: flex; flex-direction: column; gap: 6px; max-width: min(380px, 52%); }
+.hb-flash { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; background: #13202c; border-left: 4px solid var(--hb-accent); padding: 6px 8px; border-radius: 6px; }
+.hb-flash.is-error { border-left-color: var(--hb-red); background: #2a1416; }
+.hb-flash.is-success { border-left-color: var(--hb-green); }
+.hb-flash span { grid-column: 1; color: var(--hb-mute); font-size: 12px; overflow-wrap: anywhere; }
+.hb-flash button { grid-row: 1 / span 2; grid-column: 2; background: transparent; border: 0; cursor: pointer; font-size: 16px; }
+.hb-help { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 6px 10px; font-size: 11px; color: var(--hb-mute); background: rgba(10, 14, 18, .7); text-align: center; }
+.hb-glow { color: var(--hb-green); font-weight: 700; }
+.hb-card { background: var(--hb-panel2); border: 1px solid var(--hb-line); border-radius: 8px; padding: 8px 10px; }
+.hb-card h4 { margin: 0 0 6px; font-size: 13px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.hb-stagebadge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-weight: 700; background: #2a3440; margin-bottom: 4px; }
+.hb-stagebadge.is-booted { background: #123d27; color: #9ff0c4; }
+.hb-stagebadge.is-bios, .hb-stagebadge.is-no-signal { background: #3a3012; color: #f5d78c; }
+.hb-stagebadge.is-no-power, .hb-stagebadge.is-no-post, .hb-stagebadge.is-shutdown { background: #3d1518; color: #ffb3b3; }
+.hb-muted { color: var(--hb-mute); margin: 4px 0; }
+.hb-ok { color: var(--hb-green); margin: 4px 0; }
+.hb-strong { font-weight: 600; margin: 0 0 6px; }
+.hb-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.hb-row--end { justify-content: flex-end; }
+.hb-inline { display: inline-flex; gap: 6px; align-items: center; color: var(--hb-mute); }
+.hb-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+.hb-toggle { background: #10161d; border: 1px solid var(--hb-line); border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px; min-height: 28px; }
+.hb-toggle.on { background: #123d27; border-color: #2e7a4d; color: #c8f5d3; }
+.hb-toggle.warn { background: #3d2a12; border-color: #8a5d1d; color: #ffd79a; }
+.hb-toggle:disabled { opacity: .55; }
+.hb-finding { border-left: 3px solid #4d6378; padding: 4px 8px; margin: 6px 0; background: #121a22; border-radius: 0 6px 6px 0; }
+.hb-finding.is-blocker { border-left-color: var(--hb-red); }
+.hb-finding.is-warn { border-left-color: var(--hb-amber); }
+.hb-finding header { font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.hb-finding p { margin: 3px 0; color: #c9d5e1; font-size: 12px; overflow-wrap: anywhere; }
+.hb-finding code { background: #0b1117; padding: 1px 4px; border-radius: 4px; font-size: 11.5px; }
+.hb-sev { font-size: 10px; text-transform: uppercase; background: #263240; padding: 1px 6px; border-radius: 6px; }
+.hb-spec { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 12px; }
+.hb-spec dt { color: var(--hb-mute); }
+.hb-spec dd { margin: 0; overflow-wrap: anywhere; }
+.hb-out { margin: 0; max-height: 260px; overflow: auto; background: #0a0f14; padding: 8px; border-radius: 6px; font: 11.5px/1.4 Consolas, 'Courier New', monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hb-x { background: transparent; border: 0; cursor: pointer; font-size: 16px; color: var(--hb-mute); }
+.hb-dialog { position: absolute; inset: 0; z-index: 5; background: rgba(4, 8, 12, .6); display: grid; place-items: center; padding: 16px; }
+.hb { position: relative; }
+.hb-dialog__card { background: var(--hb-panel); border: 1px solid var(--hb-line); border-radius: 10px; padding: 16px; width: min(440px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.hb-dialog__card h3 { margin: 0; }
+.hb-dialog__field { display: flex; flex-direction: column; gap: 4px; color: var(--hb-mute); }
+@container (max-width: 640px) {
+  .hb-explode input { width: 70px; }
+  .hb-brand span { display: none; }
+  .hb-monitor { width: calc(100% - 20px); bottom: 40px; }
+  .hb-flashes { max-width: calc(100% - 20px); bottom: 130px; }
+}
+</style>

@@ -14,7 +14,7 @@
 import { computed } from 'vue';
 import {
   Activity, BarChart3, Blocks, Boxes, Briefcase, Car, ChefHat, Cloud, Code2,
-  Cog, Container, Database, FileCode, Gamepad2, Gauge, GitBranch, Globe,
+  Cog, Container, Cpu, Database, FileCode, Gamepad2, Gauge, GitBranch, Globe,
   HardDrive,
   Layers, Network, Package, Puzzle, Server, Shield, Ship, Smartphone,
   Sparkles, Terminal, Workflow, Wrench, Zap,
@@ -31,6 +31,7 @@ const GLYPHS: Record<string, unknown> = {
   smartphone: Smartphone, globe: Globe, sparkles: Sparkles, netsim: Network,
   car: Car, spark: Zap, package: Package, file: FileCode, chart: BarChart3,
   shield: Shield, boxes: Boxes, cog: Cog, gamepad: Gamepad2,
+  cpu: Cpu,
 };
 
 const glyph = computed(() => GLYPHS[props.name || ''] || Terminal);

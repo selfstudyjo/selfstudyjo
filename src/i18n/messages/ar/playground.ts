@@ -34,6 +34,7 @@ const playground: Catalogue = {
     'Web & mobile': 'الويب والجوال',
     'AI': 'الذكاء الاصطناعي',
     'Networking': 'الشبكات',
+    'Hardware': 'العتاد',
 
     /* The two studios that have routes of their own. */
     'Build a network of routers, switches and PCs and configure it.':

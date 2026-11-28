@@ -23,6 +23,7 @@ export function groupLabel(group: string): string {
         case 'ai': return t('AI');
         case 'management': return t('Management');
         case 'networking': return t('Networking');
+        case 'hardware': return t('Hardware');
         default: return group;
     }
 }
