@@ -157,6 +157,15 @@ const routes = [
                 meta: { title: 'Self-Driving Studio', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['lab_feature'] }
             },
             {
+                // THE HARDWARE STUDIO: the 3D hardware workbench on its own, over
+                // app 11's unpublished `hardware-studio` workspace (nothing graded,
+                // no progress). Lazy (rule 47); hides the top bar like a lab.
+                path: 'hardware-studio',
+                name: 'HardwareStudio',
+                component: () => import('../views/HardwareStudio.vue'),
+                meta: { title: 'Hardware Studio', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['lab_feature'], hideTopBar: true }
+            },
+            {
                 // THE PLAYGROUNDS: one free-practice workspace per tool (app 11's
                 // unpublished, task-less `play-*` records), opened from the top
                 // bar's Playgrounds menu. Not labs: nothing graded, no progress.

@@ -88,6 +88,12 @@ export const LINKED: Playground[] = [
         track: 'carla', group: 'ai', icon: 'car', order: 1000,
         tools: [], route: '/simulator',
     },
+    {
+        id: 'hardware-studio', title: 'Hardware Studio',
+        summary: 'Build, power on and repair PCs, laptops and phones on a 3D bench.',
+        track: 'hardware', group: 'hardware', icon: 'cpu', order: 1000,
+        tools: [], route: '/hardware-studio',
+    },
 ];
 
 /** Where an entry opens. A record is `/playground/<id>`; a linked one its route. */

@@ -29,10 +29,17 @@
         <button type="button" title="Zoom out" @click="scene?.zoom(1.25)">-</button>
         <button type="button" title="Fit the device in view" @click="exitInspect(); scene?.fit()">Fit</button>
       </div>
-      <button type="button" class="hb-power" :disabled="!active || busy" :class="{ 'is-on': active && active.posted }" title="Press the power button" @click="run(['hw', 'power', 'on'])">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.2a8 8 0 1 0 11.4 0" /></svg>
-        Power
-      </button>
+      <button type="button" class="hb-btn hb-btn--ghost" :disabled="!active" title="Look at the screen" @click="exitInspect(); scene?.focusScreen()">Screen</button>
+      <div class="hb-powergroup" role="group" aria-label="Power">
+        <button type="button" class="hb-power" :disabled="!active || busy" :class="{ 'is-on': active && active.powered }" title="Press the power button (power on)" @click="powerOn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7.2a8 8 0 1 0 11.4 0" /></svg>
+          Power on
+        </button>
+        <button type="button" class="hb-power hb-power--off" :disabled="!active || busy || !active.powered" title="Shut down (power off)" @click="run(['hw', 'power', 'off'])">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+          Power off
+        </button>
+      </div>
     </header>
 
     <!-- ===== Narrow layout tabs ===== -->
@@ -100,7 +107,7 @@
           <p>The bench is empty.</p>
           <button type="button" class="hb-btn" @click="newOpen = true">Put a device on the bench</button>
         </div>
-        <div v-if="active && active.stage" class="hb-monitor" :class="'is-' + active.stage" aria-live="polite">
+        <div v-if="active && active.stage && (!active.screen || !active.screen.mode || active.screen.mode === 'none')" class="hb-monitor" :class="'is-' + active.stage" aria-live="polite">
           <div class="hb-monitor__screen">
             <span class="hb-monitor__stage">{{ stageLabel(active.stage) }}</span>
             <span>{{ active.message }}</span>
@@ -114,7 +121,7 @@
             <button type="button" aria-label="Dismiss" @click="api.dismiss(f.id)">×</button>
           </div>
         </div>
-        <p class="hb-help">Drag a part from the Parts room onto a <span class="hb-glow">glowing</span> slot · click a part to see its features · double-click to zoom to it</p>
+        <p class="hb-help">Drag a part onto a <span class="hb-glow">glowing</span> slot to install it, or onto the mat to leave it loose · grab loose parts to move them, R rotates · click a part to see its features · double-click to zoom</p>
       </section>
 
       <!-- ===== Status, assistant, tools ===== -->
@@ -124,8 +131,10 @@
             <h4>{{ active.name }} <small>{{ active.type }}{{ active.model_name ? ' · ' + active.model_name : '' }}</small></h4>
             <div class="hb-stagebadge" :class="'is-' + (active.stage || 'none')">{{ active.stage ? stageLabel(active.stage) : 'Not powered on yet' }}</div>
             <p class="hb-muted">{{ active.part_count }} parts · ${{ active.price }}<template v-if="active.type === 'desktop'"> · est. load {{ active.load }} W</template></p>
+            <p class="hb-muted">Power: <strong :class="active.powered ? 'hb-on' : ''">{{ active.powered ? 'ON' : 'off' }}</strong><template v-if="active.screen && active.screen.monitor"> · display: {{ active.screen.monitor }}</template></p>
             <div class="hb-row">
               <button type="button" class="hb-btn hb-btn--sm" :disabled="busy" @click="run(['hw', 'check'])">Check compatibility</button>
+              <button type="button" class="hb-btn hb-btn--sm" :disabled="busy" @click="fullDiagnostic">Full diagnostic</button>
               <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'quote'])">Parts list &amp; price</button>
             </div>
           </section>
@@ -157,6 +166,13 @@
                   <option value="board">motherboard</option>
                 </select>
               </label>
+              <label v-if="active.monitor" class="hb-inline">Cable
+                <select :value="active.monitor_cable" :disabled="busy" @change="run(['hw', 'monitor', active.monitor], { '--cable': ($event.target as HTMLSelectElement).value })">
+                  <option v-if="active.monitor_cable && active.monitor_cable.includes('-')" :value="active.monitor_cable">adapter ({{ active.monitor_cable }})</option>
+                  <option v-for="c in ['dp', 'hdmi', 'usbc', 'dvi', 'vga']" :key="c" :value="c">{{ CABLE_LABEL[c] }}</option>
+                </select>
+              </label>
+              <button v-if="hasCase" type="button" class="hb-toggle" :class="{ on: !active.opened }" :disabled="busy" @click="run(['hw', active.opened ? 'close' : 'open'])">{{ active.opened ? 'Side panel off - fit it' : 'Side panel on - remove it' }}</button>
               <button type="button" class="hb-toggle" :class="{ on: active.psu_switch }" :disabled="busy" @click="run(['hw', 'psu', active.psu_switch ? 'off' : 'on'])">PSU switch {{ active.psu_switch ? 'I' : 'O' }}</button>
               <button type="button" class="hb-toggle" :class="{ on: active.paste }" :disabled="busy" @click="run(['hw', 'paste', active.paste ? 'clean' : 'apply'])">Thermal paste</button>
             </div>
@@ -200,7 +216,28 @@
               <button type="button" class="hb-btn hb-btn--sm" @click="scene?.focus(selectedItem.iid)">Zoom to it</button>
               <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" @click="inspectPart(selectedItem.part)">Inspect alone</button>
               <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'reseat', selectedItem.iid])">Reseat</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'remove', selectedItem.iid], { '--to-mat': true })">Take out onto the mat</button>
               <button type="button" class="hb-btn hb-btn--sm hb-btn--danger" :disabled="busy" @click="run(['hw', 'remove', selectedItem.iid])">Remove</button>
+            </div>
+          </section>
+
+          <section v-if="selectedLoose" class="hb-card">
+            <h4>Loose part <small>{{ selectedLoose.lid }} on the mat</small></h4>
+            <p class="hb-strong">{{ partById.get(selectedLoose.part)?.name }}</p>
+            <div class="hb-row">
+              <button type="button" class="hb-btn hb-btn--sm" :disabled="busy || !active" @click="run(['hw', 'install', selectedLoose.lid])">Install in the device</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'mat', 'rotate', selectedLoose.lid])">Rotate 90°</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" @click="inspectPart(selectedLoose.part)">Inspect alone</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--danger" :disabled="busy" @click="run(['hw', 'mat', 'remove', selectedLoose.lid])">Back to the room</button>
+            </div>
+          </section>
+
+          <section class="hb-card">
+            <h4>Loose parts on the mat <small>{{ mat.length }}</small></h4>
+            <p class="hb-muted">Drag parts from the room onto the bench to lay them out, then grab and move them freely.</p>
+            <div class="hb-row">
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy || !mat.length" @click="run(['hw', 'mat', 'arrange'])">Arrange in rows</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy || !mat.length" @click="clearMat">Clear the mat</button>
             </div>
           </section>
 
@@ -290,12 +327,16 @@ const DESKTOP_CABLES = [
   { id: 'atx24', label: '24-pin ATX' }, { id: 'eps', label: 'CPU EPS' },
   { id: 'cpu_fan', label: 'CPU fan header' }, { id: 'fpanel', label: 'Front panel' },
 ];
+const CABLE_LABEL: Record<string, string> = { dp: 'DisplayPort', hdmi: 'HDMI', usbc: 'USB-C', dvi: 'DVI', vga: 'VGA' };
 const TEST_LABEL: Record<string, string> = { stress: 'Stress test', memory: 'MemTest', storage: 'SMART', battery: 'Battery health', psu: 'Power budget', gpu: 'GPU test' };
 
 const devices = computed<any[]>(() => (props.view?.devices as any[]) || []);
 const activeName = computed(() => String(props.view?.active || ''));
 const active = computed<any>(() => devices.value.find(d => d.name === activeName.value) || null);
 const selectedItem = computed<any>(() => active.value?.items?.find((i: any) => i.iid === selected.value) || null);
+const mat = computed<any[]>(() => (props.view?.mat as any[]) || []);
+const selectedLoose = computed<any>(() => selected.value?.startsWith('mat:') ? mat.value.find(m => m.lid === selected.value!.slice(4)) || null : null);
+const hasCase = computed(() => !!active.value?.items?.some((i: any) => i.cat === 'case'));
 const testsFor = computed(() => !active.value ? [] : active.value.type === 'desktop'
   ? ['psu', 'stress', 'memory', 'storage', 'gpu'] : active.value.type === 'laptop'
     ? ['stress', 'memory', 'storage', 'battery'] : ['battery']);
@@ -341,7 +382,7 @@ const filteredParts = computed(() => {
 });
 
 function catGlyph(cat: string) {
-  const map: Record<string, string> = { cpu: 'CPU', motherboard: 'MB', ram: 'RAM', storage: 'SSD', gpu: 'GPU', psu: 'PSU', cooler: 'FAN', case: 'BOX', expansion: 'PCI', laptop_chassis: 'LT', laptop_cooling: 'FAN', battery: 'BAT', display: 'LCD', keyboard: 'KB', wifi: 'WiFi', phone_frame: 'PH', logic_board: 'SoC', phone_battery: 'BAT', phone_display: 'LCD', phone_camera: 'CAM', phone_front_camera: 'CAM', phone_speaker: 'SPK', phone_port: 'USB', phone_keypad: 'KEY', phone_adhesive: 'ADH' };
+  const map: Record<string, string> = { monitor: 'MON', cpu: 'CPU', motherboard: 'MB', ram: 'RAM', storage: 'SSD', gpu: 'GPU', psu: 'PSU', cooler: 'FAN', case: 'BOX', expansion: 'PCI', laptop_chassis: 'LT', laptop_cooling: 'FAN', battery: 'BAT', display: 'LCD', keyboard: 'KB', wifi: 'WiFi', phone_frame: 'PH', logic_board: 'SoC', phone_battery: 'BAT', phone_display: 'LCD', phone_camera: 'CAM', phone_front_camera: 'CAM', phone_speaker: 'SPK', phone_port: 'USB', phone_keypad: 'KEY', phone_adhesive: 'ADH' };
   return map[cat] || '•';
 }
 
@@ -357,6 +398,7 @@ function keySpec(p: PartRow): string {
     case 'cooler': return `${s.kind} · ${s.tdp} W · ${(s.sockets || []).slice(0, 4).join('/')}`;
     case 'case': return `${(s.forms || []).join('/')} · GPU ≤ ${s.gpu_max} mm`;
     case 'wifi': return `${s.form} · ${s.standard}`;
+    case 'monitor': return `${s.size}" ${s.res} ${s.hz} Hz ${s.panel} · ${(s.inputs || []).join('/').toUpperCase()}`;
     default: return (s.fits || []).map((m: string) => laptops.value[m]?.name || phones.value[m]?.name || m).join(', ').slice(0, 60) || p.brand;
   }
 }
@@ -377,7 +419,7 @@ function explainOf(code: string) {
 }
 
 function stageLabel(stage: string) {
-  return ({ 'no-power': 'No power', 'no-post': 'No POST', shutdown: 'Shut down', 'no-signal': 'No signal', bios: 'BIOS / no OS', booted: 'Booted' } as Record<string, string>)[stage] || stage;
+  return ({ 'no-power': 'No power', 'no-post': 'No POST', shutdown: 'Shut down', 'no-signal': 'No signal', bios: 'Stopped in BIOS', crash: 'OS crashed', booted: 'Booted' } as Record<string, string>)[stage] || stage;
 }
 
 function modelsFor(type: string) {
@@ -391,6 +433,20 @@ async function run(words: (string | number)[], flags: Record<string, any> = {}, 
   const text = String(res.ok ? res.output || '' : res.error || res.output || '');
   if (text && !line.startsWith('hw use')) output.value = text;
   return res;
+}
+
+async function powerOn() {
+  const res = await run(['hw', 'power', 'on']);
+  if (res.ok && active.value?.screen?.mode && active.value.screen.mode !== 'none') window.setTimeout(() => scene.value?.focusScreen(), 250);
+}
+
+async function fullDiagnostic() {
+  await run(['hw', 'test', 'all']);
+  window.setTimeout(() => scene.value?.focusScreen(), 250);
+}
+
+function clearMat() {
+  if (window.confirm('Put every loose part on the mat back in the parts room?')) run(['hw', 'mat', 'clear']);
 }
 
 function useDevice(name: string) {
@@ -443,11 +499,10 @@ function exitInspect() {
   if (!inspecting.value) return;
   inspecting.value = '';
   scene.value?.inspect(null);
-  scene.value?.setDevice(active.value);
+  scene.value?.setDevice(active.value, mat.value);
 }
 
 function onDragStart(e: DragEvent, id: string) {
-  if (!active.value) { e.preventDefault(); return; }
   exitInspect();
   e.dataTransfer?.setData('text/plain', id);
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
@@ -459,8 +514,8 @@ function onDragOver(e: DragEvent) {
   scene.value?.dragOver(e.clientX, e.clientY);
 }
 
-function onDrop() {
-  scene.value?.endDrag(true);
+function onDrop(e: DragEvent) {
+  scene.value?.endDrag(true, e.clientX, e.clientY);
 }
 
 function onDragEnd() {
@@ -512,15 +567,25 @@ onMounted(async () => {
     webglError.value = 'This browser has no WebGL, so the 3D bench cannot be drawn. Every action still works from the Hardware Console tab.';
   } else if (canvasHost.value) {
     const s = new HardwareScene(canvasHost.value, {
-      select: (iid) => { selected.value = iid === '__inspect' ? null : iid; },
+      select: (id) => { selected.value = id && !id.startsWith('__') ? id : null; },
       hover: (t) => { hover.value = t; },
       drop: (partId, slot) => { install(partId, slot); },
-      move: async (iid, slot) => {
+      dropMat: (partId, x, z) => { run(['hw', 'mat', 'add', partId], { '--x': x, '--z': z }); },
+      move: async (iid, slot, x, z) => {
         const it = active.value?.items?.find((i: any) => i.iid === iid);
         if (!it) return;
+        if (!slot) {
+          await run(['hw', 'remove', iid], { '--to-mat': true, '--x': x, '--z': z });
+          return;
+        }
         const res = await run(['hw', 'remove', iid]);
-        if (res.ok && slot) await run(['hw', 'install', it.part], { '--slot': slot });
+        if (res.ok) await run(['hw', 'install', it.part], { '--slot': slot });
       },
+      moveLoose: (lid, slot, x, z) => {
+        if (slot) run(['hw', 'install', lid], { '--slot': slot });
+        else run(['hw', 'mat', 'move', lid], { '--x': x, '--z': z });
+      },
+      rotateLoose: (lid) => { run(['hw', 'mat', 'rotate', lid]); },
       labels: (list) => {
         const key = list.map(l => `${l.text}${Math.round(l.x / 3)}${Math.round(l.y / 3)}`).join('|');
         if (key !== lastLabelKey) { lastLabelKey = key; labels.value = list; }
@@ -530,7 +595,7 @@ onMounted(async () => {
     try {
       await s.init();
       ready.value = true;
-      s.setDevice(active.value);
+      s.setDevice(active.value, mat.value);
     } catch (err: any) {
       webglError.value = 'The 3D bench could not start: ' + String(err?.message || err);
     }
@@ -538,8 +603,8 @@ onMounted(async () => {
   await loadCatalog();
 });
 
-watch(active, (dev) => {
-  if (!inspecting.value) scene.value?.setDevice(dev);
+watch([active, mat], ([dev, m]) => {
+  if (!inspecting.value) scene.value?.setDevice(dev, m);
   emit('location', 'selfstudy-bench://workbench/' + (dev?.name || 'empty'));
 }, { deep: true });
 watch(explode, v => scene.value?.setExplode(v));
@@ -585,6 +650,9 @@ onBeforeUnmount(() => {
 .hb-power svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .hb-power.is-on { box-shadow: 0 0 0 3px rgba(61, 220, 132, .25); }
 .hb-power:disabled { opacity: .5; }
+.hb-powergroup { display: inline-flex; gap: 6px; }
+.hb-power--off { background: #2a1416; color: #ffc2c2; border-color: #6b2226; }
+.hb-on { color: var(--hb-green); }
 .hb-tabs { display: flex; border-bottom: 1px solid var(--hb-line); }
 .hb-tabs button { flex: 1; background: transparent; border: 0; padding: 8px; cursor: pointer; color: var(--hb-mute); }
 .hb-tabs button.on { color: var(--hb-ink); box-shadow: inset 0 -2px 0 var(--hb-accent); }
@@ -644,7 +712,7 @@ onBeforeUnmount(() => {
 .hb-stagebadge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-weight: 700; background: #2a3440; margin-bottom: 4px; }
 .hb-stagebadge.is-booted { background: #123d27; color: #9ff0c4; }
 .hb-stagebadge.is-bios, .hb-stagebadge.is-no-signal { background: #3a3012; color: #f5d78c; }
-.hb-stagebadge.is-no-power, .hb-stagebadge.is-no-post, .hb-stagebadge.is-shutdown { background: #3d1518; color: #ffb3b3; }
+.hb-stagebadge.is-no-power, .hb-stagebadge.is-no-post, .hb-stagebadge.is-shutdown, .hb-stagebadge.is-crash { background: #3d1518; color: #ffb3b3; }
 .hb-muted { color: var(--hb-mute); margin: 4px 0; }
 .hb-ok { color: var(--hb-green); margin: 4px 0; }
 .hb-strong { font-weight: 600; margin: 0 0 6px; }

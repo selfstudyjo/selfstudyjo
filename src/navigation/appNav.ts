@@ -62,7 +62,7 @@ export type IconName =
     | 'proctor'
     | 'list' | 'plus' | 'search' | 'library' | 'users' | 'write' | 'import'
     | 'globe' | 'play' | 'calendar' | 'check' | 'layers' | 'learn' | 'idCard'
-    | 'database' | 'terminal' | 'python' | 'newscast' | 'leaderboard' | 'car' | 'roadmap' | 'game';
+    | 'database' | 'terminal' | 'python' | 'newscast' | 'leaderboard' | 'car' | 'roadmap' | 'game' | 'cpu';
 
 /** The live counters the sidebar can hang off an entry. */
 export type BadgeKind = 'notifications' | 'messages';
@@ -398,6 +398,12 @@ const NETSIM: NavEntry = { to: '/network-simulator', text: 'Network Simulator', 
   no progress. The fourteen graded labs and the free-drive lab stay in Labs.
   Gated like every lab tool (`lab_feature`).
 */
+/*
+  The Hardware Studio: the 3D workbench ON ITS OWN - a saved bench with the
+  whole parts room, free placement of parts on the mat, the console and the AI
+  tutor. Nothing graded; the graded hardware labs are in /labs.
+*/
+const HW_STUDIO: NavEntry = { to: '/hardware-studio', text: 'Hardware Studio', icon: 'cpu', keywords: 'hardware pc build computer laptop phone parts cpu motherboard ram gpu workbench repair 3d', requires: 'lab' };
 const SIMULATOR: NavEntry = { to: '/simulator', text: 'Self-Driving Simulator', icon: 'car', keywords: 'carla self driving autonomous car vehicle simulator drive city traffic autopilot 3d', requires: 'lab' };
 /*
   The PLAYGROUNDS: one free-practice workspace per tool - AWS, Azure, Fabric,
@@ -562,7 +568,7 @@ export const APP_SECTIONS: AppSection[] = [
         match: ['/playgrounds', '/playground'],
         home: '/playgrounds',
         items: [PLAYGROUNDS],
-        related: [LABS, TOOL_LINUX, NETSIM, SIMULATOR, AI_CHAT],
+        related: [LABS, TOOL_LINUX, NETSIM, SIMULATOR, HW_STUDIO, AI_CHAT],
     },
     {
         id: 'simulator',
@@ -573,6 +579,16 @@ export const APP_SECTIONS: AppSection[] = [
         home: '/simulator',
         items: [SIMULATOR],
         related: [LABS, COURSES, AI_CHAT],
+    },
+    {
+        id: 'hardware-studio',
+        title: 'Hardware Studio',
+        subtitle: 'Build, power on and repair PCs, laptops and phones in 3D',
+        icon: 'cpu',
+        match: ['/hardware-studio'],
+        home: '/hardware-studio',
+        items: [HW_STUDIO],
+        related: [LABS, PLAYGROUNDS, COURSES, AI_CHAT],
     },
     {
         id: 'netsim',
@@ -789,7 +805,7 @@ export function globalGroups(access: Access): NavGroup[] {
     return pruneGroups([
         { label: 'Main', items: [MESSAGES, NOTIFICATIONS, NEWSCAST] },
         { label: 'Learn', items: [COURSES, ROADMAPS, EXAMS, RUNBOOKS, LABS, ALL_CERTIFICATES, LEADERBOARD] },
-        { label: 'Tools', items: [PLAYGROUNDS, TOOL_LINUX, TOOL_SQL, TOOL_PYTHON, DRAW, NETSIM, SIMULATOR, AI_CHAT, RESEARCH, TOASTMASTERS, JOB_INTERVIEW, CV_BUILDER, ROBLOX, FOOTBALL, PRODUCTS] },
+        { label: 'Tools', items: [PLAYGROUNDS, TOOL_LINUX, TOOL_SQL, TOOL_PYTHON, DRAW, NETSIM, SIMULATOR, HW_STUDIO, AI_CHAT, RESEARCH, TOASTMASTERS, JOB_INTERVIEW, CV_BUILDER, ROBLOX, FOOTBALL, PRODUCTS] },
         { label: 'Account', items: [MY_PLANS, PLANS, MY_CERTIFICATES, MY_RESULTS, PROFILE] },
         { label: 'Proctoring', items: [PROCTOR_DASHBOARD] },
     ], access);

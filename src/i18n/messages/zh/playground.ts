@@ -37,6 +37,11 @@ const playground: Catalogue = {
     /* The two studios that have routes of their own. */
     'Build a network of routers, switches and PCs and configure it.':
         '用路由器、交换机和电脑搭建网络并进行配置。',
+    'Hardware Studio': '硬件工作室',
+    'Build, power on and repair PCs, laptops and phones on a 3D bench.':
+        '在 3D 工作台上组装、开机并维修台式机、笔记本和手机。',
+    'Build, power on and repair PCs, laptops and phones in 3D':
+        '以 3D 方式组装、开机并维修台式机、笔记本和手机',
     'Write CARLA Python, run it, watch it drive a 3D city.':
         '编写 CARLA Python 代码并运行，看它在 3D 城市中驾驶。',
 

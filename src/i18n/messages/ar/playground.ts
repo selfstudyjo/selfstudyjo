@@ -39,6 +39,11 @@ const playground: Catalogue = {
     /* The two studios that have routes of their own. */
     'Build a network of routers, switches and PCs and configure it.':
         'ابنِ شبكة من الموجّهات والمحوّلات والحواسيب واضبط إعداداتها.',
+    'Hardware Studio': 'استوديو العتاد',
+    'Build, power on and repair PCs, laptops and phones on a 3D bench.':
+        'جمّع وشغّل وأصلح الحواسيب المكتبية والمحمولة والهواتف على منضدة ثلاثية الأبعاد.',
+    'Build, power on and repair PCs, laptops and phones in 3D':
+        'جمّع وشغّل وأصلح الحواسيب المكتبية والمحمولة والهواتف بتقنية ثلاثية الأبعاد',
     'Write CARLA Python, run it, watch it drive a 3D city.':
         'اكتب كود CARLA بلغة بايثون وشغّله وشاهده يقود في مدينة ثلاثية الأبعاد.',
 

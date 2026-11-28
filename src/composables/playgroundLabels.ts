@@ -32,6 +32,7 @@ export function groupLabel(group: string): string {
 export function playgroundTitle(row: Playground): string {
     if (row.id === 'netsim-studio') return t('Network Simulator');
     if (row.id === 'self-driving-studio') return t('Self-Driving Studio');
+    if (row.id === 'hardware-studio') return t('Hardware Studio');
     return td(row, 'title') || row.id;
 }
 
@@ -41,6 +42,9 @@ export function playgroundSummary(row: Playground): string {
     }
     if (row.id === 'self-driving-studio') {
         return t('Write CARLA Python, run it, watch it drive a 3D city.');
+    }
+    if (row.id === 'hardware-studio') {
+        return t('Build, power on and repair PCs, laptops and phones on a 3D bench.');
     }
     return td(row, 'summary');
 }

@@ -38,7 +38,19 @@ export interface Anchor {
 export class Kit {
     private mats = new Map<string, THREE_NS.Material>();
     private texs = new Map<string, THREE_NS.Texture>();
+    /** RoundedBoxGeometry, handed in by the scene once it has loaded it. */
+    RB: any = null;
     constructor(public T: T3) {}
+
+    /** A box with rounded edges (falls back to a plain box). */
+    rbox(w: number, h: number, d: number, r: number, m: THREE_NS.Material | THREE_NS.Material[], x = 0, y = 0, z = 0): THREE_NS.Mesh {
+        const geo = this.RB ? new this.RB(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) * 0.999) : new this.T.BoxGeometry(w, h, d);
+        const mesh = new this.T.Mesh(geo, m as any);
+        mesh.position.set(x, y + h / 2, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        return mesh;
+    }
 
     mat(key: string, color: number, metal = 0, rough = 0.6, extra: Record<string, any> = {}) {
         const k = `${key}:${color}:${metal}:${rough}:${JSON.stringify(extra)}`;
@@ -712,8 +724,25 @@ export function gpu(k: Kit, part: PartRow): THREE_NS.Group {
     const shroud = brandColor(part.brand);
     const fe = part.brand === 'NVIDIA' && part.name.includes('Founders');
     g.add(k.box(len, h, 0.16, k.mat('gpupcb', 0x1b1d22), x0 + len / 2, -0.2, 0));
-    const body = k.box(len - 0.3, h - 1.2, thick, k.mat('shroud', fe ? 0x8f969d : shroud, fe ? 0.9 : 0.4, 0.38), x0 + len / 2 + 0.15, 1.0, thick / 2);
+    const body = k.rbox(len - 0.3, h - 1.2, thick, 0.45, k.mat('shroud', fe ? 0x8f969d : shroud, fe ? 0.9 : 0.4, 0.38), x0 + len / 2 + 0.15, 1.0, thick / 2);
     g.add(body);
+    // Heatsink fins visible along the top edge, the way a real card shows them.
+    const finCount = Math.round((len - 2) / 0.35);
+    const finGeo = new T.BoxGeometry(0.06, 0.8, thick * 0.8);
+    const fins = new T.InstancedMesh(finGeo, k.mat('gpufin', 0xb8bec5, 0.85, 0.3), finCount);
+    const fm = new T.Matrix4();
+    for (let i = 0; i < finCount; i++) {
+        fm.makeTranslation(x0 + 1 + i * 0.35, h - 0.55, thick / 2);
+        fins.setMatrixAt(i, fm);
+    }
+    g.add(fins);
+    if (part.year >= 2016) {
+        const bar = new T.Mesh(new T.BoxGeometry(Math.min(10, len * 0.4), 0.3, 0.12),
+            new T.MeshStandardMaterial({ color: 0x111111, emissive: part.brand === 'AMD' ? 0xff2a2a : 0x76ff3a, emissiveIntensity: 1.1 }));
+        bar.position.set(x0 + len * 0.55, h - 1.0, thick + 0.07);
+        bar.userData.rgb = true;
+        g.add(bar);
+    }
     g.add(k.box(len - 0.3, h - 1.2, 0.25, k.mat('backplate', 0x1a1c20, 0.7, 0.35), x0 + len / 2 + 0.15, 1.0, -0.2));
     const nf = len < 21 ? 1 : len < 26 ? 2 : 3;
     const fanSize = Math.min(9.2, (len - 2) / nf - 0.4);
@@ -762,7 +791,7 @@ export function psu(k: Kit, part: PartRow): THREE_NS.Group {
     const sfx = s.form === 'SFX';
     const [w, h, d] = sfx ? [12.5, 6.35, 10] : [15, 8.6, 14];
     const lbl = k.label(part.id, [`${s.watts} W`, part.brand, `80 PLUS ${String(s.rating).toUpperCase()}${s.atx3 ? '  ATX 3.1' : ''}`], '#16181c', '#f2f2f2');
-    const box = new T.Mesh(new T.BoxGeometry(w, h, d), [
+    const box = new T.Mesh(k.RB ? new k.RB(w, h, d, 3, 0.35) : new T.BoxGeometry(w, h, d), [
         k.mat('psu', 0x1a1c20, 0.6, 0.45), k.mat('psu', 0x1a1c20, 0.6, 0.45), k.mat('psu', 0x1a1c20, 0.6, 0.45),
         k.mat('psu', 0x1a1c20, 0.6, 0.45),
         new T.MeshStandardMaterial({ map: lbl, roughness: 0.5, metalness: 0.3 }), k.mat('psu', 0x1a1c20, 0.6, 0.45),
@@ -780,26 +809,132 @@ export function psu(k: Kit, part: PartRow): THREE_NS.Group {
     return g;
 }
 
-export function caseModel(k: Kit, part: PartRow, inner: { w: number; d: number }): THREE_NS.Group {
-    // The case LYING ON ITS SIDE, side panel off: tray at the bottom.
+export interface CaseDims { w: number; h: number; d: number }
+
+/**
+ * The case LYING ON ITS SIDE (how a technician builds), interior box
+ * x in [-w/2, w/2], y in [0, h], z in [-d/2, d/2]. Every part the scene
+ * places is kept inside this box. `closed` fits the side panel on top.
+ */
+export function caseModel(k: Kit, part: PartRow, inner: CaseDims, closed = false, frontRad = false): THREE_NS.Group {
     const T = k.T;
+    const s = part.spec || {};
     const g = new T.Group();
-    const old = part.year < 2010;
-    const steel = k.mat('casesteel', old ? 0xd8d2c0 : 0x202328, 0.5, 0.5);
-    const wallM = k.mat('casewall', old ? 0xcfc8b4 : 0x2a2e34, 0.4, 0.55, { transparent: true, opacity: 0.22, depthWrite: false });
-    const W = inner.w, D = inner.d, H = 21;
-    g.add(k.box(W, 0.3, D, steel, 0, 0, 0));
-    g.add(k.box(0.3, H, D, wallM, -W / 2, 0, 0));
-    g.add(k.box(0.3, H, D, k.mat('front', old ? 0xbfb8a3 : 0x15171a, 0.3, 0.7, { transparent: true, opacity: 0.35, depthWrite: false }), W / 2, 0, 0));
-    g.add(k.box(W, H, 0.3, wallM, 0, 0, -D / 2));
-    g.add(k.box(W, H, 0.3, wallM, 0, 0, D / 2));
-    // PSU shroud strip along the bottom edge (+z)
-    if (!old) g.add(k.box(W - 1, 0.25, 0.2, k.mat('shroudedge', 0x111214), 0, 9.2, D / 2 - 15));
-    const edges = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(W, H, D)), new T.LineBasicMaterial({ color: 0x5b6470 }));
+    const color = s.color || (part.year < 2010 ? 'beige' : 'black');
+    const base = { black: 0x1b1e23, white: 0xe9ebee, beige: 0xd8d2c0, silver: 0xb9bec5, walnut: 0x1f2124 }[color as string] ?? 0x1b1e23;
+    const trim = color === 'white' ? 0xd5d8dc : color === 'beige' ? 0xc8c1ad : 0x2b2f35;
+    const steel = k.mat('case_steel_' + color, base, 0.55, 0.45);
+    const W = inner.w, H = inner.h, D = inner.d, t = 0.35;
+    const panel = s.panel || 'steel';
+    const open = panel === 'open';
+    // Motherboard tray (the bottom while lying) with cable grommets.
+    g.add(k.rbox(W + 2 * t, t, D + 2 * t, 0.15, steel, 0, -t, 0));
+    for (let i = 0; i < 3; i++) {
+        g.add(k.box(0.5, 0.06, 4.2, k.mat('grommet', 0x0d0e10, 0.1, 0.9), W / 2 - 6, 0, -D / 2 + 8 + i * 9));
+    }
+    if (!open) {
+        // Rear wall with I/O cut-out and slot covers.
+        g.add(k.box(t, H, D, steel, -W / 2 - t / 2, 0, 0));
+        for (let i = 0; i < 7; i++) g.add(k.box(0.06, 1.4, 0.18, k.mat('slotcover', 0x6f757c, 0.8, 0.4), -W / 2 + 0.05, 1.6, -D / 2 + 21 + i * 2.0));
+        // Top and bottom walls (z).
+        g.add(k.box(W, H, t, steel, 0, 0, -D / 2 - t / 2));
+        g.add(k.box(W, H, t, steel, 0, 0, D / 2 + t / 2));
+        // Front: mesh (or a walnut slat panel), with a power button.
+        const frontTex = k.tex('mesh_' + color, 256, 256, (c, cw, ch) => {
+            c.fillStyle = color === 'walnut' ? '#6b4423' : color === 'white' ? '#dfe2e6' : '#15171a';
+            c.fillRect(0, 0, cw, ch);
+            if (color === 'walnut') {
+                c.fillStyle = '#5a3820';
+                for (let x = 0; x < cw; x += 22) c.fillRect(x, 0, 10, ch);
+            } else {
+                c.fillStyle = color === 'white' ? '#b9bec5' : '#34383e';
+                for (let y = 4; y < ch; y += 10) for (let x = (y / 10) % 2 ? 9 : 4; x < cw; x += 10) {
+                    c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2); c.fill();
+                }
+            }
+        });
+        frontTex.wrapS = frontTex.wrapT = T.RepeatWrapping;
+        frontTex.repeat.set(3, 3);
+        const front = new T.Mesh(new T.BoxGeometry(t * 2, H, D), new T.MeshStandardMaterial({ map: frontTex, roughness: 0.7, metalness: 0.2 }));
+        front.position.set(W / 2 + t, H / 2, 0);
+        front.castShadow = true;
+        g.add(front);
+        const btn = k.cyl(0.5, 0.25, k.mat('pwrbtn', 0xd9dde2, 0.9, 0.3), 0, 0, 0, 20);
+        btn.rotation.z = Math.PI / 2;
+        btn.position.set(W / 2 + 2 * t + 0.1, H - 2.5, -D / 2 + 3);
+        g.add(btn);
+        addLabel(g, 'Front panel: power button, USB-C, audio', [W / 2 + t, H - 2.5, -D / 2 + 3]);
+        addLabel(g, 'Rear: I/O cut-out and expansion slot covers', [-W / 2, H, -D / 4]);
+    } else {
+        g.add(k.box(t, 4, D, steel, -W / 2 - t / 2, 0, 0));
+        addLabel(g, 'Open-frame case: no walls, a glass display window', [0, H, 0]);
+    }
+    // Front intake fans, inside the front wall (unless a radiator sits there).
+    const fans = Math.min(3, s.fans || 0);
+    if (fans && !frontRad && !open) {
+        const size = Math.min(12, (H - 2) * 0.9);
+        for (let i = 0; i < fans; i++) {
+            const f = fan(k, size, 'x', color === 'white' ? 0xe6e8eb : 0x1c1f24);
+            f.position.set(W / 2 - 1.6, H / 2, -D / 2 + 6 + size / 2 + i * (size + 0.5));
+            if (f.position.z + size / 2 < D / 2 - 14) g.add(f);
+        }
+        addLabel(g, `${fans} front intake fan${fans > 1 ? 's' : ''}`, [W / 2 - 1.6, H, -D / 2 + 12]);
+    }
+    // Aluminium edge trim (makes the outline readable from any angle).
+    const edges = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(W + 2 * t, H, D + 2 * t)),
+        new T.LineBasicMaterial({ color: trim }));
     edges.position.y = H / 2;
     g.add(edges);
-    addLabel(g, 'Rear: I/O cut-out and expansion slot covers', [-W / 2, H, -D / 4]);
-    addLabel(g, 'Front panel: power button, USB, audio', [W / 2, H, 0]);
+    // The side panel (on top while lying): glass, mesh or steel.
+    if (closed || open) {
+        let m: THREE_NS.Material;
+        if (panel === 'glass' || open) {
+            m = new T.MeshPhysicalMaterial({ color: 0x9fb7c9, metalness: 0, roughness: 0.05, transmission: 0.0, transparent: true, opacity: 0.16, depthWrite: false });
+        } else if (panel === 'mesh') {
+            m = k.mat('panel_mesh_' + color, base, 0.4, 0.6, { transparent: true, opacity: 0.6, depthWrite: false });
+        } else {
+            m = steel;
+        }
+        const p = k.rbox(W + 2 * t, 0.4, D + 2 * t, 0.15, m, 0, H, 0);
+        p.userData.panel = true;
+        g.add(p);
+        addLabel(g, panel === 'glass' || open ? 'Tempered-glass side panel' : panel === 'mesh' ? 'Mesh side panel' : 'Steel side panel', [0, H + 0.5, 0]);
+    }
+    return g;
+}
+
+/** A monitor standing on the desk, screen facing +z. */
+export function monitorModel(k: Kit, part: PartRow | null): THREE_NS.Group {
+    const T = k.T;
+    const g = new T.Group();
+    const s = part?.spec || { size: 24, aspect: '16:9', panel: 'IPS', res: '1920x1080', hz: 60 };
+    const [aw, ah] = String(s.aspect || '16:9').split(':').map(Number);
+    const diag = (s.size || 24) * 2.54;
+    const sw = diag * aw / Math.hypot(aw, ah);
+    const sh = diag * ah / Math.hypot(aw, ah);
+    const crt = s.panel === 'CRT';
+    const bezelM = k.mat('mon_bezel_' + (crt ? 'crt' : 'modern'), crt ? 0xcfc9b8 : 0x16181b, crt ? 0.1 : 0.4, crt ? 0.7 : 0.45);
+    const lift = crt ? 2 : 9;
+    if (crt) {
+        g.add(k.rbox(sw + 4, sh + 4, 4, 1.2, bezelM, 0, lift, 0));
+        g.add(k.rbox(sw * 0.8, sh * 0.85, 30, 3, bezelM, 0, lift + 1.2, -16));
+        g.add(k.box(18, 2, 18, bezelM, 0, 0, -8));
+    } else {
+        g.add(k.rbox(sw + 0.9, sh + 0.9, 1.2, 0.3, bezelM, 0, lift, 0));
+        g.add(k.rbox(sw * 0.35, sh * 0.35, 3, 0.8, bezelM, 0, lift + sh * 0.3, -1.6));
+        const neck = k.rbox(4, lift + sh * 0.3, 2.2, 0.6, k.mat('mon_stand', 0x2a2e33, 0.8, 0.3), 0, 0, -3);
+        g.add(neck);
+        g.add(k.rbox(Math.min(28, sw * 0.5), 1, 20, 0.5, k.mat('mon_stand', 0x2a2e33, 0.8, 0.3), 0, 0, -3));
+    }
+    const screen = new T.Mesh(new T.PlaneGeometry(sw, sh), new T.MeshStandardMaterial({ color: 0x050608, roughness: 0.25, metalness: 0.1 }));
+    screen.position.set(0, lift + (crt ? 2 : 0.45) + sh / 2, crt ? 2.02 : 0.61);
+    screen.userData.screen = true;
+    g.add(screen);
+    const led = new T.Mesh(new T.BoxGeometry(0.4, 0.2, 0.1), new T.MeshStandardMaterial({ color: 0x111111, emissive: 0x000000, emissiveIntensity: 2 }));
+    led.position.set(sw / 2 - 1, lift + 0.2, crt ? 2.05 : 0.62);
+    led.userData.monitorLed = true;
+    g.add(led);
+    addLabel(g, part ? `${part.name} - ${s.res} ${s.hz} Hz, inputs: ${(s.inputs || []).join(', ').toUpperCase()}` : 'Bench test monitor (any input)', [0, lift + sh + 2, 0]);
     return g;
 }
 
@@ -896,7 +1031,8 @@ export function laptopDisplay(k: Kit, part: PartRow, on: boolean): THREE_NS.Grou
     const g = new T.Group();
     const lid = k.box(32, 21, 0.6, k.mat('lid', 0x24272b, 0.5, 0.45), 0, 0, 0);
     g.add(lid);
-    const screen = new T.Mesh(new T.PlaneGeometry(30, 18.5), new T.MeshStandardMaterial({ color: 0x050608, emissive: on ? 0x1a4f8a : 0x000000, emissiveIntensity: on ? 0.9 : 0, roughness: 0.15, metalness: 0.2 }));
+    void on;
+    const screen = new T.Mesh(new T.PlaneGeometry(30, 18.5), new T.MeshStandardMaterial({ color: 0x050608, roughness: 0.15, metalness: 0.2 }));
     screen.position.set(0, 10.5, 0.31);
     screen.userData.screen = true;
     g.add(screen);
@@ -1032,7 +1168,8 @@ export function phonePart(k: Kit, part: PartRow, model: Record<string, any>, on:
         }
         case 'phone_display': {
             g.add(k.box(w - 0.1, 0.25, d - 0.1, k.mat('pglass', 0x0b0d10, 0.4, 0.08), 0, 0, 0));
-            const scr = new T.Mesh(new T.PlaneGeometry(w - 0.5, d - 0.6), new T.MeshStandardMaterial({ color: 0x050608, emissive: on ? (model.keypad ? 0x8fb46a : 0x2b5fa8) : 0x000000, emissiveIntensity: on ? 0.9 : 0, roughness: 0.1 }));
+            void on;
+            const scr = new T.Mesh(new T.PlaneGeometry(w - 0.5, d - 0.6), new T.MeshStandardMaterial({ color: 0x050608, roughness: 0.1 }));
             scr.rotation.x = -Math.PI / 2;
             scr.position.y = 0.26;
             scr.userData.screen = true;
@@ -1089,7 +1226,8 @@ export function buildPart(k: Kit, part: PartRow, ctx: { laptop?: any; phone?: an
         case 'gpu': return gpu(k, part);
         case 'expansion': return expansion(k, part);
         case 'psu': return psu(k, part);
-        case 'case': return caseModel(k, part, { w: 46, d: 44 });
+        case 'case': { const dm = part.spec.dims || [46, 21, 44]; return caseModel(k, part, { w: dm[0], h: dm[1], d: dm[2] }, false); }
+        case 'monitor': return monitorModel(k, part);
         case 'laptop_chassis': return laptopChassis(k, part, ctx.laptop || { brand: part.brand, name: part.name, cpu: '', ram: '' }, false);
         case 'laptop_cooling': return laptopCooling(k, part);
         case 'battery': return laptopBattery(k, part);
