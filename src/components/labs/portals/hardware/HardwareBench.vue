@@ -16,10 +16,12 @@
       <button type="button" class="hb-btn" @click="newOpen = true">+ New device</button>
       <button v-if="active" type="button" class="hb-btn hb-btn--ghost" title="Remove this device from the bench" @click="removeDevice">Delete</button>
       <span class="hb-sep" />
-      <div class="hb-seg" role="group" aria-label="Pointer mode">
-        <button type="button" :class="{ on: !moveMode }" :aria-pressed="!moveMode" title="Rotate, zoom and select" @click="setMove(false)">Orbit</button>
-        <button type="button" :class="{ on: moveMode }" :aria-pressed="moveMode" title="Drag installed parts to another slot, or onto the mat to remove them" @click="setMove(true)">Move parts</button>
+      <div class="hb-seg" role="group" aria-label="Tool">
+        <button type="button" :class="{ on: tool === 'select' }" :aria-pressed="tool === 'select'" title="Select (Q): click a part, orbit the camera with the mouse" @click="setTool('select')">Select <kbd>Q</kbd></button>
+        <button type="button" :class="{ on: tool === 'move' }" :aria-pressed="tool === 'move'" title="Move (W): drag a part to another slot, onto the mat to take it out, or a loose part into a slot" @click="setTool('move')">Move <kbd>W</kbd></button>
+        <button type="button" :class="{ on: tool === 'rotate' }" :aria-pressed="tool === 'rotate'" title="Rotate (E): select a part and turn the ring - 90 degree steps. Turn a fan 180 degrees to reverse its airflow" @click="setTool('rotate')">Rotate <kbd>E</kbd></button>
       </div>
+      <button type="button" class="hb-btn hb-btn--ghost" :class="{ on: airflow }" :aria-pressed="airflow" title="Show the airflow arrows: blue pulls air in, red pushes it out" @click="toggleAirflow">Airflow</button>
       <label class="hb-explode" title="Exploded view: lift every part off its slot">
         <span>Exploded</span>
         <input v-model.number="explode" type="range" min="0" max="1" step="0.01" aria-label="Exploded view" />
@@ -178,7 +180,34 @@
             </div>
           </section>
 
-          <section v-else class="hb-card">
+          <section v-if="active.type !== 'phone'" class="hb-card">
+            <h4>External connections <small>back panel</small></h4>
+            <div v-if="active.type === 'desktop'" class="hb-toggles">
+              <button type="button" class="hb-toggle" :class="{ on: active.mains, warn: !active.mains }" :disabled="busy" @click="run(['hw', active.mains ? 'unplug' : 'plug', 'power'])">Power cord {{ active.mains ? 'plugged in' : 'unplugged' }}</button>
+              <button v-if="active.items.some((i: any) => i.cat === 'monitor')" type="button" class="hb-toggle" :class="{ on: active.monitor_power, warn: !active.monitor_power }" :disabled="busy" @click="run(['hw', active.monitor_power ? 'unplug' : 'plug', 'monitor-power'])">Monitor power {{ active.monitor_power ? 'on' : 'off' }}</button>
+            </div>
+            <p v-if="active.ports && Object.keys(active.ports).length" class="hb-muted">Ports: {{ portSummary }}</p>
+            <ul v-if="peripherals.length" class="hb-perlist">
+              <li v-for="p in peripherals" :key="p.iid">
+                <span class="hb-strong">{{ p.name }}</span>
+                <span :class="p.plug ? 'hb-ok' : 'hb-muted'">{{ p.plug ? (PORT_LABEL[p.plug] || p.plug) + (p.pending ? ' (restart to detect)' : '') : 'not plugged in' }}</span>
+                <span class="hb-row">
+                  <select v-if="!p.plug" :disabled="busy" aria-label="Port" @change="plugTo(p.iid, ($event.target as HTMLSelectElement).value)">
+                    <option value="">Plug into...</option>
+                    <option value="auto">best free port</option>
+                    <option v-for="c in portsFor(p)" :key="c" :value="c">{{ PORT_LABEL[c] || c }}</option>
+                  </select>
+                  <button v-else type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'unplug', p.iid])">Unplug</button>
+                </span>
+              </li>
+            </ul>
+            <p v-else class="hb-muted">No peripherals yet - drag a keyboard, mouse or speakers from the parts room (Peripherals) onto the desk.</p>
+            <div class="hb-toggles">
+              <button v-for="t in PERIPHERAL_TESTS" :key="t.id" type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'test', t.id])">{{ t.label }}</button>
+            </div>
+          </section>
+
+          <section v-if="active.type !== 'desktop'" class="hb-card">
             <h4>Bench safety</h4>
             <div class="hb-toggles">
               <button type="button" class="hb-toggle" :class="{ on: active.opened }" :disabled="busy" @click="run(['hw', active.opened ? 'close' : 'open'])">{{ active.opened ? 'Open - close it' : 'Closed - open it' }}</button>
@@ -219,6 +248,22 @@
               <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="run(['hw', 'remove', selectedItem.iid], { '--to-mat': true })">Take out onto the mat</button>
               <button type="button" class="hb-btn hb-btn--sm hb-btn--danger" :disabled="busy" @click="run(['hw', 'remove', selectedItem.iid])">Remove</button>
             </div>
+            <div v-if="selectedItem.dir" class="hb-row">
+              <span class="hb-muted">Airflow:</span>
+              <template v-if="selectedItem.cat === 'case_fan'">
+                <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'intake' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'intake'])">Intake (in)</button>
+                <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'exhaust' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'exhaust'])">Exhaust (out)</button>
+              </template>
+              <template v-else>
+                <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'rear' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'rear'])">Blows to the rear</button>
+                <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'front' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'front'])">Blows to the front</button>
+              </template>
+            </div>
+            <div v-if="attachedCables.length" class="hb-row">
+              <span class="hb-muted">Cables on it:</span>
+              <button v-for="c in attachedCables" :key="c" type="button" class="hb-toggle on" :disabled="busy" :title="'Disconnect ' + c" @click="disconnect(c)">{{ c }} ×</button>
+            </div>
+            <p v-if="selectedItem.cat !== 'peripheral' && selectedItem.cat !== 'monitor'" class="hb-muted">Removing a part: shut down, unplug the power cord, disconnect its cables, then take out what is mounted on it first.</p>
           </section>
 
           <section v-if="selectedLoose" class="hb-card">
@@ -308,7 +353,8 @@ const deviceFilter = ref('auto');
 const eraFilter = ref('');
 const catFilter = ref('');
 const roomPick = ref('');
-const moveMode = ref(false);
+const tool = ref<'select' | 'move' | 'rotate'>('select');
+const airflow = ref(true);
 const explode = ref(0);
 const labels = ref<LabelPos[]>([]);
 const hover = ref('');
@@ -328,6 +374,11 @@ const DESKTOP_CABLES = [
   { id: 'cpu_fan', label: 'CPU fan header' }, { id: 'fpanel', label: 'Front panel' },
 ];
 const CABLE_LABEL: Record<string, string> = { dp: 'DisplayPort', hdmi: 'HDMI', usbc: 'USB-C', dvi: 'DVI', vga: 'VGA' };
+const PORT_LABEL: Record<string, string> = { usb: 'USB-A', usbc: 'USB-C', ps2: 'PS/2', bt: 'Bluetooth', 'line-out': 'Line-out (green)', mic: 'Mic (pink)', dongle: 'USB-A (dongle)' };
+const PERIPHERAL_TESTS = [
+  { id: 'keyboard', label: 'Keyboard test' }, { id: 'mouse', label: 'Mouse test' }, { id: 'speakers', label: 'Speaker test' },
+  { id: 'headset', label: 'Headset test' }, { id: 'webcam', label: 'Webcam test' }, { id: 'usb', label: 'USB drive test' },
+];
 const TEST_LABEL: Record<string, string> = { stress: 'Stress test', memory: 'MemTest', storage: 'SMART', battery: 'Battery health', psu: 'Power budget', gpu: 'GPU test' };
 
 const devices = computed<any[]>(() => (props.view?.devices as any[]) || []);
@@ -336,6 +387,18 @@ const active = computed<any>(() => devices.value.find(d => d.name === activeName
 const selectedItem = computed<any>(() => active.value?.items?.find((i: any) => i.iid === selected.value) || null);
 const mat = computed<any[]>(() => (props.view?.mat as any[]) || []);
 const selectedLoose = computed<any>(() => selected.value?.startsWith('mat:') ? mat.value.find(m => m.lid === selected.value!.slice(4)) || null : null);
+const peripherals = computed<any[]>(() => (active.value?.items || []).filter((i: any) => i.cat === 'peripheral'));
+const portSummary = computed(() => Object.entries(active.value?.ports || {}).filter(([k, v]) => v && k !== 'fan').map(([k, v]) => `${v}x ${PORT_LABEL[k] || k}`).join(', '));
+const attachedCables = computed<string[]>(() => {
+  const it = selectedItem.value;
+  const a = active.value;
+  if (!it || !a || a.type !== 'desktop') return [];
+  const out = (a.cables || []).filter((c: string) => c.endsWith(':' + it.iid));
+  if (it.cat === 'cooler' && a.cables.includes('cpu_fan')) out.push('cpu_fan');
+  if (it.cat === 'motherboard') out.push(...a.cables.filter((c: string) => ['atx24', 'eps', 'fpanel', 'cpu_fan'].includes(c)));
+  if (it.cat === 'psu') out.push(...a.cables.filter((c: string) => ['atx24', 'eps'].includes(c) || /^(pcie|sata-power|molex):/.test(c)));
+  return [...new Set(out)] as string[];
+});
 const hasCase = computed(() => !!active.value?.items?.some((i: any) => i.cat === 'case'));
 const testsFor = computed(() => !active.value ? [] : active.value.type === 'desktop'
   ? ['psu', 'stress', 'memory', 'storage', 'gpu'] : active.value.type === 'laptop'
@@ -482,9 +545,31 @@ function toggleCable(cable: string, iid = '') {
   return run(['hw', on ? 'disconnect' : 'connect', cable, ...(iid ? [iid] : [])]);
 }
 
-function setMove(v: boolean) {
-  moveMode.value = v;
-  if (scene.value) scene.value.moveMode = v;
+function setTool(t: 'select' | 'move' | 'rotate') {
+  tool.value = t;
+  scene.value?.setTool(t);
+}
+
+function toggleAirflow() {
+  airflow.value = !airflow.value;
+  scene.value?.setAirflow(airflow.value);
+}
+
+function portsFor(p: any): string[] {
+  const conn: string[] = partById.value.get(p.part)?.spec?.conn || [];
+  const out = conn.map(c => c === 'dongle' ? 'usb' : c);
+  if (conn.includes('line-out')) out.push('mic');
+  return [...new Set(out)];
+}
+
+function plugTo(iid: string, port: string) {
+  if (!port) return;
+  run(['hw', 'plug', iid], port === 'auto' ? {} : { '--port': port });
+}
+
+function disconnect(c: string) {
+  const [name, iid] = c.split(':');
+  run(['hw', 'disconnect', name, ...(iid ? [iid] : [])]);
 }
 
 function inspectPart(id: string) {
@@ -585,7 +670,9 @@ onMounted(async () => {
         if (slot) run(['hw', 'install', lid], { '--slot': slot });
         else run(['hw', 'mat', 'move', lid], { '--x': x, '--z': z });
       },
-      rotateLoose: (lid) => { run(['hw', 'mat', 'rotate', lid]); },
+      rotateLoose: (lid, deg) => { run(['hw', 'mat', 'rotate', lid], deg ? { '--by': deg } : {}); },
+      orient: (iid, dir) => { run(['hw', 'orient', iid, dir]); },
+      tool: (t) => { tool.value = t; },
       labels: (list) => {
         const key = list.map(l => `${l.text}${Math.round(l.x / 3)}${Math.round(l.y / 3)}`).join('|');
         if (key !== lastLabelKey) { lastLabelKey = key; labels.value = list; }
@@ -717,6 +804,12 @@ onBeforeUnmount(() => {
 .hb-ok { color: var(--hb-green); margin: 4px 0; }
 .hb-strong { font-weight: 600; margin: 0 0 6px; }
 .hb-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.hb .hb-seg kbd { font: 600 10px/1 ui-monospace, monospace; opacity: 0.7; margin-left: 3px; padding: 1px 3px; border: 1px solid currentColor; border-radius: 3px; }
+.hb-perlist { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
+.hb-perlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 8px; border-radius: 6px; background: rgba(127, 127, 127, 0.08); }
+.hb-perlist li .hb-row { grid-column: 1 / -1; margin-top: 0; }
+.hb-perlist li .hb-strong { overflow-wrap: anywhere; min-width: 0; }
+.hb .hb-btn.on { outline: 2px solid var(--hb-green); }
 .hb-row--end { justify-content: flex-end; }
 .hb-inline { display: inline-flex; gap: 6px; align-items: center; color: var(--hb-mute); }
 .hb-toggles { display: flex; flex-wrap: wrap; gap: 6px; }

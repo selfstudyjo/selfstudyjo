@@ -4,6 +4,7 @@
 //
 // steps.json is a list of actions run in order before the final shot:
 //   {"click": "<css selector>"}                 a REAL click at the element's centre
+//   {"at": [x, y]} / {"drag": [x1, y1, x2, y2]}  real mouse input at viewport points
 //   {"clickText": "<exact visible text>"}       the innermost visible element with it
 //   {"type": "<css selector>", "text": "..."}   clear the field, then insert text
 //   {"key": "Enter"}                            one key press
@@ -156,7 +157,20 @@ async function clickAt(point, label) {
 const steps = stepsFile ? JSON.parse(readFileSync(stepsFile, 'utf8')) : [];
 for (const step of steps) {
     try {
-        if (step.click) {
+        if (step.at) {
+            await clickAt({ x: step.at[0], y: step.at[1] }, 'point');
+        } else if (step.drag) {
+            const [x1, y1, x2, y2] = step.drag;
+            await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1 });
+            await sleep(150);
+            await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 });
+            for (let i = 1; i <= 12; i++) {
+                await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1 + (x2 - x1) * i / 12, y: y1 + (y2 - y1) * i / 12, button: 'left', buttons: 1 });
+                await sleep(30);
+            }
+            await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 });
+            await sleep(500);
+        } else if (step.click) {
             await clickAt(await locate(step.click), step.click);
         } else if (step.clickText) {
             await clickAt(await locateText(step.clickText), step.clickText);

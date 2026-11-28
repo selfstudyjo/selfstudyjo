@@ -1216,8 +1216,136 @@ export function phonePart(k: Kit, part: PartRow, model: Record<string, any>, on:
 }
 
 /** Any part as a standalone model (parts room preview, inspect mode). */
+// ---------------------------------------------------------------------------
+// Airflow arrows, case fans and desk peripherals
+// ---------------------------------------------------------------------------
+
+/** An arrow along local +Y: blue = air coming in, red = hot air going out. */
+export function airArrow(k: Kit, len: number, intake: boolean): THREE_NS.Group {
+    const T = k.T;
+    const g = new T.Group();
+    const m = k.mat(intake ? 'air_in' : 'air_out', intake ? 0x3aa0ff : 0xff4d4d, 0, 0.4,
+        { emissive: intake ? 0x0b3c80 : 0x801010, emissiveIntensity: 0.9, transparent: true, opacity: 0.85 });
+    const shaft = new T.Mesh(new T.CylinderGeometry(len * 0.06, len * 0.06, len * 0.7, 12), m);
+    shaft.position.y = len * 0.35;
+    const tip = new T.Mesh(new T.ConeGeometry(len * 0.16, len * 0.3, 16), m);
+    tip.position.y = len * 0.85;
+    g.add(shaft, tip);
+    g.userData.airArrow = true;
+    g.traverse((o: any) => { o.userData.airArrow = true; });
+    return g;
+}
+
+/** A case fan. Its airflow runs along local +Y (the arrow on the frame). */
+export function caseFanModel(k: Kit, part: PartRow, intake = true): THREE_NS.Group {
+    const T = k.T;
+    const g = new T.Group();
+    const size = (part.spec.size || 120) / 10;
+    const f = fan(k, size, 'y', part.spec.rgb ? 0xf2f2f2 : (String(part.brand).includes('Noctua') ? 0x6b4a3a : PLASTIC));
+    g.add(f);
+    if (part.spec.rgb) {
+        const ring = new T.Mesh(new T.TorusGeometry(size * 0.4, size * 0.03, 8, 40),
+            k.mat('fan_rgb', 0xff40ff, 0, 0.3, { emissive: 0xa020ff, emissiveIntensity: 1.4 }));
+        ring.rotation.x = Math.PI / 2;
+        g.add(ring);
+    }
+    // The moulded arrow on the frame corner, as a real fan has.
+    g.add(k.box(size * 0.08, size * 0.26, size * 0.08, k.mat('fan_mark', 0xd0d0d0, 0, 0.5), size * 0.42, -size * 0.13, size * 0.42));
+    const a = airArrow(k, size * 0.9, intake);
+    a.position.y = size * 0.15;
+    g.add(a);
+    addLabel(g, `${part.name} - ${part.spec.rpm} rpm, ${part.spec.conn} header`, [0, size * 0.6, 0]);
+    return g;
+}
+
+const KB_BEIGE = 0xd9d3c3;
+
+export function peripheralModel(k: Kit, part: PartRow): THREE_NS.Group {
+    const T = k.T;
+    const g = new T.Group();
+    const s = part.spec;
+    const old = (part.year || 2020) < 2005;
+    const body = k.mat('per_' + (old ? 'beige' : 'black'), old ? KB_BEIGE : 0x1e2126, old ? 0 : 0.15, 0.55);
+    const conn = (s.conn || []).map((c: string) => c.toUpperCase()).join(' / ');
+    switch (s.kind) {
+        case 'keyboard': {
+            g.add(k.rbox(44, 2, 14, 0.8, body, 0, 0, 0));
+            const keys = k.tex('kbkeys_' + (old ? 'b' : 'd'), 512, 160, (c, w, h) => {
+                c.fillStyle = old ? '#cfc8b6' : '#16181c';
+                c.fillRect(0, 0, w, h);
+                c.fillStyle = old ? '#efe9dc' : '#2c3036';
+                for (let r = 0; r < 5; r++) for (let i = 0; i < 15; i++) c.fillRect(8 + i * 26, 8 + r * 29, 22, 24);
+                c.fillRect(110, 8 + 4 * 29, 180, 24);
+                for (let r = 0; r < 5; r++) for (let i = 0; i < 4; i++) c.fillRect(410 + i * 25, 8 + r * 29, 21, 24);
+            });
+            const top = new T.Mesh(new T.PlaneGeometry(42, 12), new T.MeshStandardMaterial({ map: keys, roughness: 0.6 }));
+            top.rotation.x = -Math.PI / 2;
+            top.position.y = 2.02;
+            g.add(top);
+            break;
+        }
+        case 'mouse': {
+            const m = new T.Mesh(new T.SphereGeometry(1, 24, 16), body);
+            m.scale.set(3.1, 1.9, 5.4);
+            m.position.y = 0.9;
+            m.castShadow = true;
+            g.add(m);
+            g.add(k.cyl(0.35, 0.6, k.mat('wheel', 0x50555c, 0.3, 0.5), 0, 2.4, -1.6));
+            break;
+        }
+        case 'speakers': {
+            for (const x of [-16, 16]) {
+                g.add(k.rbox(8, 13, 8, 1.2, body, x, 0, 0));
+                const cone = k.cyl(2.8, 0.4, k.mat('spk_cone', 0x3a3d42, 0.2, 0.8), x, 0, 0);
+                cone.rotation.x = Math.PI / 2;
+                cone.position.set(x, 5, 4.1);
+                g.add(cone);
+                const tw = k.cyl(1.1, 0.4, k.mat('spk_tw', 0x8a8f96, 0.6, 0.3), x, 0, 0);
+                tw.rotation.x = Math.PI / 2;
+                tw.position.set(x, 10.2, 4.1);
+                g.add(tw);
+            }
+            break;
+        }
+        case 'headset': {
+            const band = new T.Mesh(new T.TorusGeometry(8, 0.7, 10, 32, Math.PI), body);
+            band.position.y = 1.5;
+            band.rotation.x = -Math.PI / 2;
+            g.add(band);
+            for (const x of [-8, 8]) {
+                const cup = k.cyl(3.4, 2.4, k.mat('hs_cup', 0x2c2f35, 0.1, 0.8), x, 0, 0);
+                g.add(cup);
+            }
+            g.add(k.cyl(0.25, 6, body, -8, 0, 4));
+            break;
+        }
+        case 'webcam': {
+            g.add(k.rbox(9, 3, 3, 1.2, body, 0, 3, 0));
+            const lens = k.cyl(1, 0.4, k.mat('lens', 0x0a0c10, 0.6, 0.1), 0, 0, 0);
+            lens.rotation.x = Math.PI / 2;
+            lens.position.set(0, 4.5, 1.6);
+            g.add(lens);
+            g.add(k.box(3, 3, 3, body, 0, 0, 0));
+            break;
+        }
+        case 'usb': {
+            g.add(k.rbox(1.8, 0.9, 4.2, 0.3, k.mat('usb_body', 0xb52025, 0.1, 0.5), 0, 0, 0));
+            g.add(k.box(1.2, 0.5, 1.3, k.mat('usb_tip', ALU, 0.9, 0.25), 0, 0.2, -2.7));
+            break;
+        }
+        default: {
+            g.add(k.rbox(15, 4, 10, 2.5, k.mat('pad', 0xe8e8e4, 0.05, 0.5), 0, 0, 0));
+            for (const x of [-3.5, 3.5]) g.add(k.cyl(0.9, 1.2, k.mat('stick', 0x22252a, 0.1, 0.7), x, 3.6, x < 0 ? -1 : 1.5));
+        }
+    }
+    addLabel(g, `${part.name} - plugs: ${conn}`, [0, 6, 0]);
+    return g;
+}
+
 export function buildPart(k: Kit, part: PartRow, ctx: { laptop?: any; phone?: any; on?: boolean } = {}): THREE_NS.Group {
     switch (part.cat) {
+        case 'case_fan': return caseFanModel(k, part);
+        case 'peripheral': return peripheralModel(k, part);
         case 'motherboard': return motherboard(k, part);
         case 'cpu': return cpu(k, part);
         case 'cooler': return cooler(k, part);

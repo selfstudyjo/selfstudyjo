@@ -22,20 +22,22 @@
 import type * as THREE_NS from 'three';
 import {
     Kit, boardAnchors, boardSize, buildPart, LAPTOP_ANCHORS, phoneAnchors,
-    laptopChassis, caseModel, monitorModel, phoneFrame, type PartRow, type Anchor,
+    laptopChassis, caseModel, monitorModel, phoneFrame, caseFanModel, airArrow, type PartRow, type Anchor,
 } from './models';
 import { ScreenPainter, type ScreenData } from './screen';
 
 type T3 = typeof THREE_NS;
 
 export interface SlotRow { id: string; label: string; accepts: string[]; iid: string; part: string; seated: boolean }
-export interface ItemRow { iid: string; part: string; cat: string; name: string; slot: string; seated: boolean }
+export interface ItemRow { iid: string; part: string; cat: string; name: string; slot: string; seated: boolean; dir?: string; plug?: string; pending?: boolean }
 export interface MatRow { lid: string; part: string; x: number; z: number; rot: number }
 export interface DeviceView {
     name: string; type: string; model: string; items: ItemRow[]; slots: SlotRow[]; cables: string[];
     opened: boolean; stage: string; led: string; booted: boolean; posted: boolean; adhesive: boolean;
     battery_connected: boolean; powered?: boolean; monitor?: string; screen?: ScreenData;
+    monitor_cable?: string; mains?: boolean; monitor_power?: boolean; ports?: Record<string, number>;
 }
+export type BenchTool = 'select' | 'move' | 'rotate';
 export interface LabelPos { text: string; x: number; y: number }
 export interface BenchEvents {
     select(id: string | null): void;
@@ -44,7 +46,9 @@ export interface BenchEvents {
     dropMat(partId: string, x: number, z: number): void;
     move(iid: string, slot: string | null, x?: number, z?: number): void;
     moveLoose(lid: string, slot: string | null, x: number, z: number): void;
-    rotateLoose(lid: string): void;
+    rotateLoose(lid: string, deg?: number): void;
+    orient(iid: string, dir: string): void;
+    tool(t: BenchTool): void;
     labels(list: LabelPos[]): void;
 }
 
@@ -96,7 +100,13 @@ export class HardwareScene {
     private fanSpeed = 0;
     private caseBox: { w: number; h: number; d: number } | null = null;
     private keyHandler = (e: KeyboardEvent) => this.onKey(e);
-    moveMode = false;
+    private gizmo: any = null;
+    private gizmoHelper: any = null;
+    private gizmoStart = 0;
+    private airflow = true;
+    tool: BenchTool = 'select';
+    get moveMode() { return this.tool === 'move'; }
+    set moveMode(v: boolean) { this.setTool(v ? 'move' : 'select'); }
 
     constructor(private host: HTMLElement, private ev: BenchEvents) {}
 
@@ -105,6 +115,7 @@ export class HardwareScene {
         const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
         const { RoomEnvironment } = await import('three/examples/jsm/environments/RoomEnvironment.js');
         const { RoundedBoxGeometry } = await import('three/examples/jsm/geometries/RoundedBoxGeometry.js');
+        const { TransformControls } = await import('three/examples/jsm/controls/TransformControls.js');
         if (this.destroyed) return;
         this.T = T;
         this.kit = new Kit(T);
@@ -118,6 +129,7 @@ export class HardwareScene {
         (r as any).outputColorSpace = (T as any).SRGBColorSpace;
         this.renderer = r;
         this.host.appendChild(r.domElement);
+        (this.host as any).__hwScene = this;
         r.domElement.style.display = 'block';
         r.domElement.style.touchAction = 'none';
         r.domElement.tabIndex = 0;
@@ -174,6 +186,24 @@ export class HardwareScene {
         this.matGroup = new T.Group();
         scene.add(this.matGroup);
         this.bindPointer();
+        const gz = new TransformControls(this.camera, r.domElement);
+        gz.setMode('rotate');
+        gz.showX = false;
+        gz.showZ = false;
+        gz.setRotationSnap(Math.PI / 2);
+        gz.setSize(1.8);
+        gz.addEventListener('dragging-changed', (e: any) => {
+            this.controls.enabled = !e.value;
+            if (e.value) this.gizmoStart = (gz as any).object?.rotation.y || 0;
+            else this.commitRotate();
+        });
+        this.gizmo = gz;
+        this.gizmoHelper = typeof (gz as any).getHelper === 'function' ? (gz as any).getHelper() : gz;
+        this.gizmoHelper.traverse((o: any) => {
+            if (o.material) { o.material.depthTest = false; o.material.depthWrite = false; o.material.transparent = true; }
+            o.renderOrder = 999;
+        });
+        scene.add(this.gizmoHelper);
         window.addEventListener('keydown', this.keyHandler);
         this.resizeObs = new ResizeObserver(() => this.resize());
         this.resizeObs.observe(this.host);
@@ -195,8 +225,8 @@ export class HardwareScene {
         this.view = view;
         this.mat = mat || [];
         if (!this.T || !this.catalog.size) return;
-        const sig = view ? JSON.stringify([view.name, view.items.map(i => [i.iid, i.slot, i.seated]), view.cables,
-            view.opened, view.stage, view.led, view.adhesive, view.monitor, view.powered]) : '';
+        const sig = view ? JSON.stringify([view.name, view.items.map(i => [i.iid, i.slot, i.seated, i.dir, i.plug, i.pending]), view.cables,
+            view.opened, view.stage, view.led, view.adhesive, view.monitor, view.powered, view.mains, view.monitor_power, view.monitor_cable]) : '';
         if (sig !== this.signature) {
             const fresh = !this.signature || !view || JSON.parse(this.signature || '[""]')[0] !== view.name;
             this.signature = sig;
@@ -244,6 +274,10 @@ export class HardwareScene {
                 out.psu = { pos: [-cd.w / 2 + 8.5, 0.3, cd.d / 2 - 6], size: [15, 15, 9] };
                 for (let i = 0; i < 6; i++) out[`drive${i + 1}`] = { pos: [cd.w / 2 - 9, 0.3 + i * 3.2, cd.d / 2 - 9], size: [11, 3, 15] };
                 out.monitor = { pos: [cd.w / 2 + 30, 0, -8], size: [40, 30, 20] };
+                const fs = 12.5;
+                for (let i = 0; i < 3; i++) out[`fan_front${i + 1}`] = { pos: [cd.w / 2 - 2, cd.h / 2 - fs / 2, -cd.d / 2 + 6 + fs / 2 + i * (fs + 0.5)], size: [2.6, fs, fs] };
+                out.fan_rear1 = { pos: [-cd.w / 2 + 2, cd.h / 2 - fs / 2, -cd.d / 2 + 8], size: [2.6, fs, fs] };
+                for (let i = 0; i < 2; i++) out[`fan_top${i + 1}`] = { pos: [-cd.w / 2 + 12 + i * 15, cd.h / 2 - fs / 2, -cd.d / 2 + 2], size: [fs, fs, 2.6] };
             } else {
                 bc = [0, 5.4, 0];
                 out.case = { pos: [0, 0, 0], size: [44, 1, 40] };
@@ -252,6 +286,8 @@ export class HardwareScene {
                 out.monitor = { pos: [W / 2 + 40, 0, -10], size: [40, 30, 20] };
             }
             out.board = { pos: bc, size: [W, 1, D] };
+            const x0 = (cd ? cd.w / 2 : W / 2 + 18) + 8;
+            for (let i = 0; i < 6; i++) out[`periph${i + 1}`] = { pos: [x0 + 10 + (i % 3) * 20, 0, 24 + Math.floor(i / 3) * 14], size: [16, 4, 10] };
             if (board) {
                 for (const [id, a] of Object.entries(boardAnchors(board.spec))) {
                     out[id] = { pos: [bc[0] + a.pos[0], bc[1] + a.pos[1], bc[2] + a.pos[2]], size: a.size };
@@ -259,6 +295,7 @@ export class HardwareScene {
             }
         } else if (view.type === 'laptop') {
             for (const [id, a] of Object.entries(LAPTOP_ANCHORS)) out[id] = { ...a, rotY: id.startsWith('ram') ? Math.PI / 2 : 0 };
+            for (let i = 0; i < 3; i++) out[`periph${i + 1}`] = { pos: [36 + i * 20, 0, 22], size: [16, 4, 10] };
         } else {
             const model = this.models.phones[view.model] || { keypad: false };
             const a = phoneAnchors(view.model, !!model.keypad);
@@ -298,6 +335,7 @@ export class HardwareScene {
             if (item.cat === 'laptop_chassis') model = laptopChassis(this.kit, p, this.models.laptops[view.model] || {}, !view.opened);
             else if (item.cat === 'phone_frame') model = phoneFrame(this.kit, p, this.models.phones[view.model] || { id: view.model });
             else if (item.cat === 'monitor') model = monitorModel(this.kit, p);
+            else if (item.cat === 'case_fan') model = this.orientedFan(p, item);
             else model = buildPart(this.kit, p, { laptop: this.models.laptops[view.model], phone: this.models.phones[view.model], on });
             // The AIO radiator is mounted separately (inside the case's front wall).
             let rad: THREE_NS.Object3D | null = null;
@@ -323,6 +361,20 @@ export class HardwareScene {
                 this.snap(holder, { maxX: cd.w / 2 - 1.5 - (radiator ? 6 : 0), minY: 0.3 + i * 3.2, maxZ: cd.d / 2 - 1.2 });
             }
             if (item.cat === 'monitor') { holder.rotation.y = -0.45; this.snap(holder, { minX: (cd ? cd.w / 2 : 18) + 6, minY: 0, maxZ: 6 }); }
+            if (item.cat === 'case_fan') {
+                const a = anchors[item.slot];
+                if (a) holder.position.set(a.pos[0], a.pos[1] + a.size[1] / 2, a.pos[2]);
+                this.home.set(item.iid, holder.position.clone());
+            }
+            if (item.cat === 'cooler' && item.dir) {
+                const b = this.bbox(holder);
+                const arrow = airArrow(this.kit, 7, true);
+                arrow.rotation.z = item.dir === 'front' ? -Math.PI / 2 : Math.PI / 2;
+                arrow.position.set(((b.min.x + b.max.x) / 2) - holder.position.x + (item.dir === 'front' ? 2 : -2), b.max.y - holder.position.y + 1.5, ((b.min.z + b.max.z) / 2) - holder.position.z);
+                arrow.traverse((o: any) => { o.userData.owner = item.iid; });
+                holder.add(arrow);
+            }
+            if (item.cat === 'peripheral') this.placePeripheral(holder, item, p, view, cd);
         }
         this.known = new Set(view.items.map(i => i.iid));
 
@@ -358,7 +410,7 @@ export class HardwareScene {
             for (const [iid, g] of this.groups) {
                 if (iid.startsWith('mat:')) continue;
                 const item = view.items.find(i => i.iid === iid);
-                if (item?.cat === 'monitor' || iid === '__testmonitor') continue;
+                if (item?.cat === 'monitor' || item?.cat === 'peripheral' || iid === '__testmonitor') continue;
                 content.union(this.bbox(g));
             }
             const dims = { ...cd };
@@ -374,7 +426,7 @@ export class HardwareScene {
             this.place(caseItem, caseGroup, { pos: [0, 0, 0], size: [dims.w, 1, dims.d] }, 0);
             // Exploded view stays inside the case.
             for (const [iid, g] of this.groups) {
-                if (iid === caseItem.iid || iid.startsWith('mat:')) continue;
+                if (iid === caseItem.iid || iid.startsWith('mat:') || g.userData.cat === 'peripheral' || g.userData.cat === 'monitor') continue;
                 const b = this.bbox(g);
                 g.userData.maxLift = Math.max(0, dims.h - 0.4 - b.max.y);
             }
@@ -390,10 +442,93 @@ export class HardwareScene {
             }
         });
         if (view.type === 'desktop') this.drawCables(view, anchors);
+        else this.drawLaptopCables(view);
+        this.applyAirflow();
+        if (this.tool === 'rotate') this.attachGizmo(this.selected);
         this.fanSpeed = on && view.stage !== 'shutdown' ? 1 : 0;
         if (fresh) this.fit();
         if (this.selected && !this.selected.startsWith('mat:') && !this.groups.has(this.selected)) this.select(null);
         else if (this.selected) this.highlight(this.selected);
+    }
+
+    /** A case fan turned so its arrow follows the airflow it was mounted with. */
+    private orientedFan(p: PartRow, item: ItemRow) {
+        const intake = (item.dir || 'intake') === 'intake';
+        const m = caseFanModel(this.kit, p, intake);
+        const slot = item.slot;
+        // local +Y is the airflow; front of the case is +X, rear -X, top -Z.
+        let v: string;
+        if (slot.startsWith('fan_front')) v = intake ? '-x' : '+x';
+        else if (slot.startsWith('fan_rear')) v = intake ? '+x' : '-x';
+        else v = intake ? '+z' : '-z';
+        if (v === '-x') m.rotation.z = Math.PI / 2;
+        if (v === '+x') m.rotation.z = -Math.PI / 2;
+        if (v === '-z') m.rotation.x = -Math.PI / 2;
+        if (v === '+z') m.rotation.x = Math.PI / 2;
+        const g = new this.T.Group();
+        g.add(m);
+        g.userData.labels = (m.userData.labels || []).map((l: any) => ({ ...l, pos: [0, 8, 0] }));
+        return g;
+    }
+
+    private placePeripheral(holder: THREE_NS.Group, item: ItemRow, p: PartRow, view: DeviceView, cd: { w: number; h: number; d: number } | null) {
+        const kind = String(p.spec.kind || '');
+        const x0 = view.type === 'desktop' ? (cd ? cd.w / 2 : 30) + 8 : 30;
+        const spot: Record<string, [number, number, number]> = {
+            keyboard: [x0 + 24, 24, 0], mouse: [x0 + 54, 24, 0], speakers: [x0 + 78, 4, -0.45],
+            headset: [x0 + 80, 30, 0], webcam: [x0 + 4, 36, 0], usb: [x0 + 54, 38, 0], gamepad: [x0 + 30, 42, 0],
+        };
+        const same = view.items.filter(i => i.cat === 'peripheral' && this.part(i.part)?.spec.kind === kind);
+        const n = Math.max(0, same.findIndex(i => i.iid === item.iid));
+        const s = spot[kind] || [x0 + 10, 40, 0];
+        holder.rotation.y = s[2];
+        holder.position.set(s[0] + n * 4, 0, s[1] + n * 13);
+        this.snap(holder, { minY: 0 });
+    }
+
+    setAirflow(on: boolean) { this.airflow = on; this.applyAirflow(); }
+
+    private applyAirflow() {
+        for (const root of [this.device, this.matGroup]) root.traverse((o: any) => { if (o.userData?.airArrow) o.visible = this.airflow; });
+    }
+
+    setTool(t: BenchTool) {
+        this.tool = t;
+        this.attachGizmo(t === 'rotate' ? this.selected : null);
+        if (this.renderer) this.renderer.domElement.style.cursor = t === 'move' ? 'grab' : 'default';
+    }
+
+    private attachGizmo(id: string | null) {
+        if (!this.gizmo) return;
+        const g = id && this.tool === 'rotate' ? this.groups.get(id) : null;
+        const item = id && this.view ? this.view.items.find(i => i.iid === id) : null;
+        if (g && !(item && ['case', 'laptop_chassis', 'phone_frame'].includes(item.cat)) && id !== '__inspect') this.gizmo.attach(g);
+        else this.gizmo.detach();
+    }
+
+    /** The rotate gizmo was released: turn the yaw into an engine action. */
+    private commitRotate() {
+        const g = this.gizmo?.object as THREE_NS.Object3D | undefined;
+        if (!g) return;
+        const start = this.gizmoStart;
+        let d = Math.round(((g.rotation.y - start) * 180 / Math.PI) / 90) * 90;
+        d = ((d % 360) + 360) % 360;
+        const id = this.selected || '';
+        const back = () => { g.rotation.y = start; };
+        if (!d) { back(); return; }
+        if (id.startsWith('mat:')) { this.ev.rotateLoose(id.slice(4), d); return; }
+        const item = this.view?.items.find(i => i.iid === id);
+        if (!item) { back(); return; }
+        if (item.cat === 'case_fan' || (item.cat === 'cooler' && item.dir)) {
+            back();
+            if (d !== 180) { this.ev.hover('A fan has to face along the airflow path - turn it a full 180 degrees to reverse it.'); return; }
+            const next = item.cat === 'case_fan' ? (item.dir === 'exhaust' ? 'intake' : 'exhaust') : (item.dir === 'front' ? 'rear' : 'front');
+            this.ev.orient(item.iid, next);
+            return;
+        }
+        if (item.cat === 'peripheral' || item.cat === 'monitor') return;
+        back();
+        this.ev.hover(`${item.name} only fits its slot one way - the notch / keying decides its orientation.`);
     }
 
     /** Move a placed holder so its bounding box meets the given edges. */
@@ -489,6 +624,12 @@ export class HardwareScene {
                     const b = this.bbox(grp);
                     tube(new T.Vector3(b.min.x + (b.max.x - b.min.x) * 0.72, b.max.y, (b.min.z + b.max.z) / 2), 0x16181b, 0.42);
                 }
+            } else if (cable.startsWith('sys_fan:')) {
+                const grp = this.groups.get(cable.split(':')[1]);
+                if (grp) {
+                    const b = this.bbox(grp);
+                    tube(L(W - 2, D * 0.45), 0x101010, 0.1, new T.Vector3((b.min.x + b.max.x) / 2, b.min.y + 1, (b.min.z + b.max.z) / 2));
+                }
             } else if (cable.startsWith('sata-power:') || cable.startsWith('sata-data:') || cable.startsWith('ide:')) {
                 const grp = this.groups.get(cable.split(':')[1]);
                 if (grp) {
@@ -499,6 +640,91 @@ export class HardwareScene {
                 }
             }
         }
+        this.drawExternal(view, g, bc, W, D);
+        this.device.add(g);
+        this.cables = g;
+    }
+
+    private extTube(g: THREE_NS.Group, from: THREE_NS.Vector3, to: THREE_NS.Vector3, color: number, r: number) {
+        const T = this.T;
+        const out = from.clone().add(new T.Vector3(-4, 0, 0));
+        const mid = out.clone().lerp(to, 0.5);
+        mid.y = 0.4;
+        const curve = new T.CatmullRomCurve3([from, out, mid, to.clone().add(new T.Vector3(0, 0.6, 0)), to]);
+        const m = new T.Mesh(new T.TubeGeometry(curve, 48, r, 8, false), this.kit.mat('extcable', color, 0.1, 0.65));
+        m.castShadow = true;
+        g.add(m);
+    }
+
+    /** External cables: power cord, monitor, peripherals - what students plug in. */
+    private drawExternal(view: DeviceView, g: THREE_NS.Group, bc: number[], W: number, D: number) {
+        const T = this.T;
+        const cb = this.caseBox;
+        const rearX = cb ? -cb.w / 2 - 0.5 : bc[0] - W / 2 - 1;
+        const io = (k: number) => new T.Vector3(rearX, bc[1] + 2 + (k % 4) * 0.8, bc[2] - D / 2 + 4 + Math.floor(k / 4) * 1.4);
+        // Mains power cord from the PSU to a wall socket.
+        const psuItem = view.items.find(i => i.cat === 'psu');
+        const psuG = psuItem ? this.groups.get(psuItem.iid) : null;
+        if (psuG) {
+            const pb = this.bbox(psuG);
+            const from = new T.Vector3(cb ? -cb.w / 2 - 0.5 : pb.min.x, (pb.min.y + pb.max.y) / 2, (pb.min.z + pb.max.z) / 2);
+            const wall = new T.Vector3(rearX - 26, 4, -34);
+            g.add(this.kit.box(5, 7, 1.2, this.kit.mat('socket', 0xeeeeea, 0, 0.6), wall.x, 0.6, wall.z - 1));
+            g.add(this.kit.box(1.8, 0.4, 0.1, this.kit.mat('socket_hole', 0x111111, 0, 0.8), wall.x, 4.5, wall.z - 0.35));
+            if (view.mains !== false) this.extTube(g, from, wall, 0x15171a, 0.42);
+            else this.extTube(g, from, new T.Vector3(rearX - 12, 0.5, from.z + 6), 0x15171a, 0.42);
+        }
+        // Monitor video cable and the monitor's own power cord.
+        const mon = view.items.find(i => i.cat === 'monitor');
+        const monG = this.groups.get(mon ? mon.iid : '__testmonitor');
+        if (monG) {
+            const mb = this.bbox(monG);
+            const back = new T.Vector3((mb.min.x + mb.max.x) / 2 - 2, 9, mb.min.z + 2);
+            if (view.monitor) {
+                let from = io(2);
+                const gpuItem = view.items.find(i => i.cat === 'gpu');
+                const gg = view.monitor === 'gpu' && gpuItem ? this.groups.get(gpuItem.iid) : null;
+                if (gg) { const b = this.bbox(gg); from = new T.Vector3(rearX, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2); }
+                const vc = String(view.monitor_cable || 'dp');
+                const color = vc.startsWith('vga') ? 0x2b4fb3 : vc.startsWith('dvi') ? 0xe8e8e8 : 0x0d0f12;
+                this.extTube(g, from, back, color, 0.32);
+            }
+            if (mon) {
+                const pw = new T.Vector3(back.x + 6, 4, back.z);
+                const floor = new T.Vector3(back.x + 8, 0.4, back.z - (view.monitor_power !== false ? 30 : 8));
+                const curve = new T.CatmullRomCurve3([pw, pw.clone().add(new T.Vector3(1, -2, -3)), floor]);
+                g.add(new T.Mesh(new T.TubeGeometry(curve, 20, 0.3, 8, false), this.kit.mat('extcable', 0x15171a, 0.1, 0.65)));
+            }
+        }
+        this.drawPeripheralCables(view, g, io);
+    }
+
+    private drawPeripheralCables(view: DeviceView, g: THREE_NS.Group, io: (k: number) => THREE_NS.Vector3) {
+        const T = this.T;
+        const colors: Record<string, number> = { usb: 0x2a2d33, usbc: 0x2a2d33, ps2: 0x7b4fbf, 'line-out': 0x3c9a4a, mic: 0xe36aa8 };
+        let k = 4;
+        for (const item of view.items) {
+            if (item.cat !== 'peripheral' || !item.plug) continue;
+            const pg = this.groups.get(item.iid);
+            if (!pg) continue;
+            const from = io(k++);
+            if (item.plug === 'bt') continue;
+            if (item.plug === 'dongle') {
+                g.add(this.kit.box(0.8, 0.5, 1.6, this.kit.mat('dongle', 0x111111, 0.2, 0.5), from.x - 0.8, from.y - 0.25, from.z));
+                continue;
+            }
+            const b = this.bbox(pg);
+            const to = new T.Vector3((b.min.x + b.max.x) / 2, Math.min(b.max.y, 1.2), b.min.z);
+            const kind = this.part(item.part)?.spec.kind;
+            const color = item.plug === 'ps2' && kind === 'mouse' ? 0x3c9a4a : colors[item.plug] ?? 0x2a2d33;
+            this.extTube(g, from, to, color, 0.18);
+        }
+    }
+
+    private drawLaptopCables(view: DeviceView) {
+        const T = this.T;
+        const g = new T.Group();
+        this.drawPeripheralCables(view, g, (k: number) => new T.Vector3(18, 1.2, -4 + k * 1.2));
         this.device.add(g);
         this.cables = g;
     }
@@ -508,6 +734,7 @@ export class HardwareScene {
     select(id: string | null) {
         this.selected = id;
         this.highlight(id);
+        this.attachGizmo(id);
         this.ev.select(id);
     }
 
@@ -723,9 +950,10 @@ export class HardwareScene {
         const el = this.renderer.domElement;
         el.addEventListener('pointerdown', (e) => {
             this.downAt = { x: e.clientX, y: e.clientY };
+            if (this.gizmo && (this.gizmo.dragging || this.gizmo.axis)) { this.downAt = null; return; }
             if (e.button !== 0 || this.turntable) return;
             const { owner } = this.pick(e.clientX, e.clientY);
-            if (owner.startsWith('mat:')) {
+            if (owner.startsWith('mat:') && this.tool !== 'rotate') {
                 const lid = owner.slice(4);
                 const row = this.mat.find(m => m.lid === lid);
                 const p = row ? this.part(row.part) : null;
@@ -739,7 +967,7 @@ export class HardwareScene {
             }
             if (owner && this.moveMode && this.view && !owner.startsWith('__')) {
                 const item = this.view.items.find(i => i.iid === owner);
-                if (item && !['case', 'laptop_chassis', 'phone_frame'].includes(item.cat)) {
+                if (item && !['case', 'laptop_chassis', 'phone_frame', 'peripheral'].includes(item.cat)) {
                     this.controls.enabled = false;
                     this.dragging = { kind: 'part', partId: item.part, iid: item.iid, cat: item.cat };
                     this.showTargets(item.cat, item.part);
@@ -765,7 +993,7 @@ export class HardwareScene {
             this.labelTick = performance.now();
             const { owner } = this.pick(e.clientX, e.clientY);
             const g = owner ? this.groups.get(owner) : null;
-            this.ev.hover(g ? String(g.userData.name || '') + (owner.startsWith('mat:') ? ' - drag to move, R to rotate' : '') : '');
+            this.ev.hover(g ? String(g.userData.name || '') + (owner.startsWith('mat:') ? ' - drag to move, R to rotate' : this.tool === 'rotate' ? ' - click, then turn the ring' : '') : '');
             el.style.cursor = owner.startsWith('mat:') ? 'grab' : owner ? (this.moveMode ? 'grab' : 'pointer') : 'default';
         });
         el.addEventListener('pointerup', (e) => {
@@ -807,10 +1035,21 @@ export class HardwareScene {
     }
 
     private onKey(e: KeyboardEvent) {
-        if ((e.key === 'r' || e.key === 'R') && this.selected?.startsWith('mat:')) {
-            const tag = (document.activeElement?.tagName || '').toLowerCase();
-            if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-            this.ev.rotateLoose(this.selected.slice(4));
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (!this.host.isConnected || !this.host.offsetParent) return;
+        const k = e.key.toLowerCase();
+        if (k === 'q' || k === 'w' || k === 'e') {
+            const t: BenchTool = k === 'q' ? 'select' : k === 'w' ? 'move' : 'rotate';
+            this.setTool(t);
+            this.ev.tool(t);
+            return;
+        }
+        if (k === 'r' && this.selected?.startsWith('mat:')) { this.ev.rotateLoose(this.selected.slice(4)); return; }
+        if (k === 'r' && this.selected && this.view) {
+            const item = this.view.items.find(i => i.iid === this.selected);
+            if (item?.cat === 'case_fan') this.ev.orient(item.iid, item.dir === 'exhaust' ? 'intake' : 'exhaust');
+            else if (item?.cat === 'cooler' && item.dir) this.ev.orient(item.iid, item.dir === 'front' ? 'rear' : 'front');
         }
     }
 
@@ -893,6 +1132,7 @@ export class HardwareScene {
         window.removeEventListener('keydown', this.keyHandler);
         this.resizeObs?.disconnect();
         try {
+            this.gizmo?.dispose?.();
             this.controls?.dispose();
             this.clearGroup(this.device);
             this.clearGroup(this.matGroup);
