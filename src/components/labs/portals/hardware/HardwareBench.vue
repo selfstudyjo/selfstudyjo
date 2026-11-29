@@ -17,10 +17,28 @@
       <button v-if="active" type="button" class="hb-btn hb-btn--ghost" title="Remove this device from the bench" @click="removeDevice">Delete</button>
       <span class="hb-sep" />
       <div class="hb-seg" role="group" aria-label="Tool">
-        <button type="button" :class="{ on: tool === 'select' }" :aria-pressed="tool === 'select'" title="Select (Q): click a part, orbit the camera with the mouse" @click="setTool('select')">Select <kbd>Q</kbd></button>
-        <button type="button" :class="{ on: tool === 'move' }" :aria-pressed="tool === 'move'" title="Move (W): drag a part to another slot, onto the mat to take it out, or a loose part into a slot" @click="setTool('move')">Move <kbd>W</kbd></button>
-        <button type="button" :class="{ on: tool === 'rotate' }" :aria-pressed="tool === 'rotate'" title="Rotate (E): select a part and turn the ring - 90 degree steps. Turn a fan 180 degrees to reverse its airflow" @click="setTool('rotate')">Rotate <kbd>E</kbd></button>
+        <button type="button" :class="{ on: tool === 'select' }" :aria-pressed="tool === 'select'" title="Select (Q or Ctrl+1): click a part, Shift+click to add, drag on empty space to box-select. Drag any part to move it." @click="setTool('select')">Select <kbd>Q</kbd></button>
+        <button type="button" :class="{ on: tool === 'move' }" :aria-pressed="tool === 'move'" title="Move (W or Ctrl+2): arrows on the selection move it along X / Z in snap steps" @click="setTool('move')">Move <kbd>W</kbd></button>
+        <button type="button" :class="{ on: tool === 'rotate' }" :aria-pressed="tool === 'rotate'" title="Rotate (E or Ctrl+4): turn the ring around the selection. Turn a fan 180 degrees to reverse its airflow" @click="setTool('rotate')">Rotate <kbd>E</kbd></button>
       </div>
+      <label class="hb-snap" title="Move snap: grid step in cm (off = free)">
+        <span>Move</span>
+        <select v-model.number="moveSnap" aria-label="Move snap" @change="applySnaps">
+          <option :value="0">free</option><option :value="0.5">0.5</option><option :value="1">1</option><option :value="2">2</option><option :value="5">5</option>
+        </select>
+      </label>
+      <label class="hb-snap" title="Rotate snap in degrees (off = free)">
+        <span>Turn</span>
+        <select v-model.number="rotSnap" aria-label="Rotate snap" @change="applySnaps">
+          <option :value="0">free</option><option :value="5">5°</option><option :value="15">15°</option><option :value="45">45°</option><option :value="90">90°</option>
+        </select>
+      </label>
+      <div class="hb-seg" role="group" aria-label="Edit">
+        <button type="button" :disabled="busy || !canUndo" title="Undo (Ctrl+Z)" @click="undo">Undo</button>
+        <button type="button" :disabled="busy || !canRedo" title="Redo (Ctrl+Y)" @click="redo">Redo</button>
+        <button type="button" :disabled="busy || !selCount" title="Delete the selection (Delete key)" @click="scene?.deleteSelection()">Delete</button>
+      </div>
+      <button type="button" class="hb-btn hb-btn--ghost" :disabled="busy || (!devices.length && !mat.length)" title="Clear the bench: every device and loose part (Undo brings them back)" @click="cleanBench">Clean</button>
       <button type="button" class="hb-btn hb-btn--ghost" :class="{ on: airflow }" :aria-pressed="airflow" title="Show the airflow arrows: blue pulls air in, red pushes it out" @click="toggleAirflow">Airflow</button>
       <label class="hb-explode" title="Exploded view: lift every part off its slot">
         <span>Exploded</span>
@@ -123,7 +141,7 @@
             <button type="button" aria-label="Dismiss" @click="api.dismiss(f.id)">×</button>
           </div>
         </div>
-        <p class="hb-help">Drag a part onto a <span class="hb-glow">glowing</span> slot to install it, or onto the mat to leave it loose · grab loose parts to move them, R rotates · click a part to see its features · double-click to zoom</p>
+        <p class="hb-help">Left-drag a part to move it · drag on empty space to box-select, Shift+click to add · right-drag orbits, middle-drag pans, wheel zooms · R rotates · Del deletes · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicates · F frames the selection · drop on a <span class="hb-glow">glowing</span> slot to install</p>
       </section>
 
       <!-- ===== Status, assistant, tools ===== -->
@@ -232,6 +250,17 @@
                 <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'os', 'install'], { '--os': 'windows' })">Install Windows</button>
                 <button type="button" class="hb-toggle" :disabled="busy" @click="run(['hw', 'os', 'install'], { '--os': 'linux' })">Install Linux</button>
               </template>
+            </div>
+          </section>
+
+          <section v-if="selCount > 1" class="hb-card">
+            <h4>Selection <small>{{ selCount }} objects</small></h4>
+            <p class="hb-muted">Drag one of them (or use the Move / Rotate handles) to move them together. Installed parts move one at a time.</p>
+            <div class="hb-row">
+              <button type="button" class="hb-btn hb-btn--sm" @click="scene?.focus()">Frame (F)</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="scene?.rotateSelection()">Rotate (R)</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost" :disabled="busy" @click="scene?.duplicateSelection()">Duplicate (Ctrl+D)</button>
+              <button type="button" class="hb-btn hb-btn--sm hb-btn--danger" :disabled="busy" @click="scene?.deleteSelection()">Delete (Del)</button>
             </div>
           </section>
 
@@ -354,6 +383,9 @@ const eraFilter = ref('');
 const catFilter = ref('');
 const roomPick = ref('');
 const tool = ref<'select' | 'move' | 'rotate'>('select');
+const moveSnap = ref(1);
+const rotSnap = ref(15);
+const selCount = ref(0);
 const airflow = ref(true);
 const explode = ref(0);
 const labels = ref<LabelPos[]>([]);
@@ -399,6 +431,8 @@ const attachedCables = computed<string[]>(() => {
   if (it.cat === 'psu') out.push(...a.cables.filter((c: string) => ['atx24', 'eps'].includes(c) || /^(pcie|sata-power|molex):/.test(c)));
   return [...new Set(out)] as string[];
 });
+const canUndo = computed(() => Number(props.view?.can_undo || 0) > 0);
+const canRedo = computed(() => Number(props.view?.can_redo || 0) > 0);
 const hasCase = computed(() => !!active.value?.items?.some((i: any) => i.cat === 'case'));
 const testsFor = computed(() => !active.value ? [] : active.value.type === 'desktop'
   ? ['psu', 'stress', 'memory', 'storage', 'gpu'] : active.value.type === 'laptop'
@@ -495,6 +529,7 @@ async function run(words: (string | number)[], flags: Record<string, any> = {}, 
   const res = await props.api.exec(line, { success, quiet: false });
   const text = String(res.ok ? res.output || '' : res.error || res.output || '');
   if (text && !line.startsWith('hw use')) output.value = text;
+  if (!res.ok) scene.value?.resync();
   return res;
 }
 
@@ -548,6 +583,26 @@ function toggleCable(cable: string, iid = '') {
 function setTool(t: 'select' | 'move' | 'rotate') {
   tool.value = t;
   scene.value?.setTool(t);
+}
+
+function applySnaps() {
+  scene.value?.setSnaps(moveSnap.value, rotSnap.value);
+}
+
+async function runLines(lines: string[]) {
+  const res = lines.length === 1 ? await props.api.exec('hw ' + lines[0], { quiet: false })
+    : await props.api.exec(cli(['hw', 'batch', ...lines]), { quiet: false });
+  const text = String(res.ok ? res.output || '' : res.error || res.output || '');
+  if (text) output.value = text;
+  if (!res.ok) scene.value?.resync();
+  return res;
+}
+
+function undo() { run(['hw', 'undo']); }
+function redo() { run(['hw', 'redo']); }
+
+function cleanBench() {
+  if (window.confirm('Clean the bench? Every device and loose part is removed. Undo (Ctrl+Z) brings them back.')) run(['hw', 'clean']);
 }
 
 function toggleAirflow() {
@@ -672,6 +727,10 @@ onMounted(async () => {
       },
       rotateLoose: (lid, deg) => { run(['hw', 'mat', 'rotate', lid], deg ? { '--by': deg } : {}); },
       orient: (iid, dir) => { run(['hw', 'orient', iid, dir]); },
+      commands: (lines) => { runLines(lines); },
+      selection: (ids) => { selCount.value = ids.length; },
+      undo: () => { if (!props.busy) undo(); },
+      redo: () => { if (!props.busy) redo(); },
       tool: (t) => { tool.value = t; },
       labels: (list) => {
         const key = list.map(l => `${l.text}${Math.round(l.x / 3)}${Math.round(l.y / 3)}`).join('|');
@@ -683,6 +742,7 @@ onMounted(async () => {
       await s.init();
       ready.value = true;
       s.setDevice(active.value, mat.value);
+      s.setSnaps(moveSnap.value, rotSnap.value);
     } catch (err: any) {
       webglError.value = 'The 3D bench could not start: ' + String(err?.message || err);
     }
@@ -805,6 +865,8 @@ onBeforeUnmount(() => {
 .hb-strong { font-weight: 600; margin: 0 0 6px; }
 .hb-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .hb .hb-seg kbd { font: 600 10px/1 ui-monospace, monospace; opacity: 0.7; margin-left: 3px; padding: 1px 3px; border: 1px solid currentColor; border-radius: 3px; }
+.hb-snap { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--hb-mute); }
+.hb .hb-snap select { padding: 3px 4px; font-size: 12px; }
 .hb-perlist { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
 .hb-perlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 8px; border-radius: 6px; background: rgba(127, 127, 127, 0.08); }
 .hb-perlist li .hb-row { grid-column: 1 / -1; margin-top: 0; }

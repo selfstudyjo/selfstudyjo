@@ -151,7 +151,8 @@ export const useUserChatStore = defineStore('userchat', () => {
             const drop = () => {
                 try {
                     warm.pause();
-                    warm.src = '';
+                    warm.removeAttribute('src');
+                    warm.load();
                 } catch {
                     // Nothing to do; the element is being discarded anyway.
                 }

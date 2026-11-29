@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node -e \"require('fs').copyFileSync('dist/index.html','dist/404.html')\"",
+    "build": "vite build && node tools/spa-pages.mjs",
     "preview": "vite preview",
     "deploy": "gh-pages -d dist",
     "check:photomask": "vite build --config tools/photomask-check/vite.config.ts && node tools/photomask-check/dist/check.mjs",

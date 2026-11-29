@@ -29,7 +29,7 @@ import { ScreenPainter, type ScreenData } from './screen';
 type T3 = typeof THREE_NS;
 
 export interface SlotRow { id: string; label: string; accepts: string[]; iid: string; part: string; seated: boolean }
-export interface ItemRow { iid: string; part: string; cat: string; name: string; slot: string; seated: boolean; dir?: string; plug?: string; pending?: boolean }
+export interface ItemRow { iid: string; part: string; cat: string; name: string; slot: string; seated: boolean; dir?: string; plug?: string; pending?: boolean; pos?: (number | null)[] | null; mount?: string }
 export interface MatRow { lid: string; part: string; x: number; z: number; rot: number }
 export interface DeviceView {
     name: string; type: string; model: string; items: ItemRow[]; slots: SlotRow[]; cables: string[];
@@ -49,6 +49,11 @@ export interface BenchEvents {
     rotateLoose(lid: string, deg?: number): void;
     orient(iid: string, dir: string): void;
     tool(t: BenchTool): void;
+    /** hw command lines (without the leading `hw`); more than one = one undo step. */
+    commands(lines: string[]): void;
+    selection(ids: string[]): void;
+    undo(): void;
+    redo(): void;
     labels(list: LabelPos[]): void;
 }
 
@@ -103,7 +108,15 @@ export class HardwareScene {
     private gizmo: any = null;
     private gizmoHelper: any = null;
     private gizmoStart = 0;
+    private gizmoPivot: THREE_NS.Object3D | null = null;
+    private gizmoStarts = new Map<string, { x: number; z: number; ry: number }>();
+    private gizmoPivotStart = { x: 0, z: 0, ry: 0 };
     private airflow = true;
+    private selection = new Set<string>();
+    private marquee: { x: number; y: number; el: HTMLDivElement; add: boolean } | null = null;
+    private freeDrag: { ids: string[]; start: THREE_NS.Vector3; starts: Map<string, { x: number; z: number; ry: number }>; moved: boolean } | null = null;
+    moveSnap = 1;
+    rotSnap = 15;
     tool: BenchTool = 'select';
     get moveMode() { return this.tool === 'move'; }
     set moveMode(v: boolean) { this.setTool(v ? 'move' : 'select'); }
@@ -148,7 +161,13 @@ export class HardwareScene {
         c.maxDistance = 240;
         c.maxPolarAngle = Math.PI * 0.495;
         c.target.set(0, 4, 0);
+        // Roblox-style: left = select / drag / box-select, right = orbit,
+        // middle = pan, wheel = zoom. Alt + left orbits too.
+        c.mouseButtons = { LEFT: -1 as any, MIDDLE: T.MOUSE.PAN, RIGHT: T.MOUSE.ROTATE };
         this.controls = c;
+        this.host.addEventListener('pointerdown', (e: PointerEvent) => {
+            c.mouseButtons.LEFT = e.altKey ? T.MOUSE.ROTATE : (-1 as any);
+        }, { capture: true });
         this.ray = new T.Raycaster();
         scene.add(new T.HemisphereLight(0xdfe8ff, 0x2a2420, 0.6));
         const key = new T.DirectionalLight(0xffffff, 1.6);
@@ -187,16 +206,15 @@ export class HardwareScene {
         scene.add(this.matGroup);
         this.bindPointer();
         const gz = new TransformControls(this.camera, r.domElement);
-        gz.setMode('rotate');
-        gz.showX = false;
-        gz.showZ = false;
-        gz.setRotationSnap(Math.PI / 2);
-        gz.setSize(1.8);
+        gz.setMode('translate');
+        gz.showY = false;
+        gz.setSize(1.6);
         gz.addEventListener('dragging-changed', (e: any) => {
             this.controls.enabled = !e.value;
-            if (e.value) this.gizmoStart = (gz as any).object?.rotation.y || 0;
-            else this.commitRotate();
+            if (e.value) this.beginGizmo();
+            else this.commitGizmo();
         });
+        gz.addEventListener('objectChange', () => this.gizmoMoved());
         this.gizmo = gz;
         this.gizmoHelper = typeof (gz as any).getHelper === 'function' ? (gz as any).getHelper() : gz;
         this.gizmoHelper.traverse((o: any) => {
@@ -310,9 +328,25 @@ export class HardwareScene {
         return new this.T.Box3().setFromObject(o);
     }
 
+    /** Bounding box of the solid part only (airflow arrows stick out). */
+    private solidBox(o: THREE_NS.Object3D) {
+        o.updateMatrixWorld(true);
+        const box = new this.T.Box3();
+        o.traverse((m: any) => { if (m.isMesh && !m.userData.airArrow) box.expandByObject(m); });
+        return box;
+    }
+
+    /** Force a redraw from the engine's state (after a refused command). */
+    resync() {
+        this.signature = '';
+        this.matSig = '';
+        this.setDevice(this.view, this.mat);
+    }
+
     private rebuild(fresh: boolean) {
         const T = this.T;
         const view = this.view;
+        this.gizmo?.detach();
         this.clearGroup(this.device);
         for (const k of [...this.groups.keys()]) if (!k.startsWith('mat:')) this.groups.delete(k);
         this.home.clear();
@@ -360,7 +394,10 @@ export class HardwareScene {
                 const i = Number(item.slot.replace('drive', '')) - 1;
                 this.snap(holder, { maxX: cd.w / 2 - 1.5 - (radiator ? 6 : 0), minY: 0.3 + i * 3.2, maxZ: cd.d / 2 - 1.2 });
             }
-            if (item.cat === 'monitor') { holder.rotation.y = -0.45; this.snap(holder, { minX: (cd ? cd.w / 2 : 18) + 6, minY: 0, maxZ: 6 }); }
+            if (item.cat === 'monitor') {
+                if (item.pos && item.pos[0] != null && item.pos[1] != null) this.placeAt(holder, item.pos);
+                else { holder.rotation.y = -0.45; this.snap(holder, { minX: (cd ? cd.w / 2 : 18) + 6, minY: 0, maxZ: 6 }); }
+            }
             if (item.cat === 'case_fan') {
                 const a = anchors[item.slot];
                 if (a) holder.position.set(a.pos[0], a.pos[1] + a.size[1] / 2, a.pos[2]);
@@ -375,6 +412,19 @@ export class HardwareScene {
                 holder.add(arrow);
             }
             if (item.cat === 'peripheral') this.placePeripheral(holder, item, p, view, cd);
+        }
+        // A webcam clipped onto the monitor sits on the top edge of the bezel.
+        for (const item of view.items) {
+            if (item.mount !== 'monitor') continue;
+            const cam = this.groups.get(item.iid);
+            const mon = view.items.find(i => i.cat === 'monitor');
+            const mg = mon ? this.groups.get(mon.iid) : null;
+            if (!cam || !mg) continue;
+            const b = this.bbox(mg);
+            cam.rotation.y = mg.rotation.y;
+            const front = new T.Vector3(0, 0, 1).applyQuaternion(mg.quaternion);
+            cam.position.set((b.min.x + b.max.x) / 2 + front.x * 0.5, 0, (b.min.z + b.max.z) / 2 + front.z * 0.5);
+            this.snap(cam, { minY: b.max.y - 0.2 });
         }
         this.known = new Set(view.items.map(i => i.iid));
 
@@ -411,7 +461,7 @@ export class HardwareScene {
                 if (iid.startsWith('mat:')) continue;
                 const item = view.items.find(i => i.iid === iid);
                 if (item?.cat === 'monitor' || item?.cat === 'peripheral' || iid === '__testmonitor') continue;
-                content.union(this.bbox(g));
+                content.union(this.solidBox(g));
             }
             const dims = { ...cd };
             if (!content.isEmpty()) {
@@ -444,11 +494,18 @@ export class HardwareScene {
         if (view.type === 'desktop') this.drawCables(view, anchors);
         else this.drawLaptopCables(view);
         this.applyAirflow();
-        if (this.tool === 'rotate') this.attachGizmo(this.selected);
         this.fanSpeed = on && view.stage !== 'shutdown' ? 1 : 0;
         if (fresh) this.fit();
-        if (this.selected && !this.selected.startsWith('mat:') && !this.groups.has(this.selected)) this.select(null);
-        else if (this.selected) this.highlight(this.selected);
+        this.pruneSelection();
+    }
+
+    private pruneSelection() {
+        for (const id of [...this.selection]) if (!this.groups.has(id)) this.selection.delete(id);
+        if (this.selected && !this.groups.has(this.selected)) this.selected = [...this.selection].pop() || null;
+        this.highlightAll();
+        this.attachGizmo();
+        this.ev.select(this.selected);
+        this.ev.selection([...this.selection]);
     }
 
     /** A case fan turned so its arrow follows the airflow it was mounted with. */
@@ -478,11 +535,18 @@ export class HardwareScene {
             keyboard: [x0 + 24, 24, 0], mouse: [x0 + 54, 24, 0], speakers: [x0 + 78, 4, -0.45],
             headset: [x0 + 80, 30, 0], webcam: [x0 + 4, 36, 0], usb: [x0 + 54, 38, 0], gamepad: [x0 + 30, 42, 0],
         };
+        if (item.pos && item.pos[0] != null && item.pos[1] != null) { this.placeAt(holder, item.pos); return; }
         const same = view.items.filter(i => i.cat === 'peripheral' && this.part(i.part)?.spec.kind === kind);
         const n = Math.max(0, same.findIndex(i => i.iid === item.iid));
         const s = spot[kind] || [x0 + 10, 40, 0];
         holder.rotation.y = s[2];
         holder.position.set(s[0] + n * 4, 0, s[1] + n * 13);
+        this.snap(holder, { minY: 0 });
+    }
+
+    private placeAt(holder: THREE_NS.Object3D, pos: (number | null)[]) {
+        holder.rotation.y = pos[2] != null ? -Number(pos[2]) * Math.PI / 180 : holder.rotation.y;
+        holder.position.set(Number(pos[0]), 0, Number(pos[1]));
         this.snap(holder, { minY: 0 });
     }
 
@@ -494,41 +558,333 @@ export class HardwareScene {
 
     setTool(t: BenchTool) {
         this.tool = t;
-        this.attachGizmo(t === 'rotate' ? this.selected : null);
-        if (this.renderer) this.renderer.domElement.style.cursor = t === 'move' ? 'grab' : 'default';
+        if (this.gizmo) {
+            this.gizmo.setMode(t === 'rotate' ? 'rotate' : 'translate');
+            this.gizmo.showX = t !== 'rotate';
+            this.gizmo.showZ = t !== 'rotate';
+            this.gizmo.showY = t === 'rotate';
+        }
+        this.applySnaps();
+        this.attachGizmo();
     }
 
-    private attachGizmo(id: string | null) {
+    setSnaps(move: number, rot: number) {
+        this.moveSnap = move;
+        this.rotSnap = rot;
+        this.applySnaps();
+    }
+
+    private applySnaps() {
         if (!this.gizmo) return;
-        const g = id && this.tool === 'rotate' ? this.groups.get(id) : null;
-        const item = id && this.view ? this.view.items.find(i => i.iid === id) : null;
-        if (g && !(item && ['case', 'laptop_chassis', 'phone_frame'].includes(item.cat)) && id !== '__inspect') this.gizmo.attach(g);
-        else this.gizmo.detach();
+        this.gizmo.setTranslationSnap(this.moveSnap > 0 ? this.moveSnap : null);
+        this.gizmo.setRotationSnap(this.rotSnap > 0 ? this.rotSnap * Math.PI / 180 : null);
     }
 
-    /** The rotate gizmo was released: turn the yaw into an engine action. */
-    private commitRotate() {
-        const g = this.gizmo?.object as THREE_NS.Object3D | undefined;
+    // ---- what can move, and how --------------------------------------------
+
+    private itemOf(id: string): ItemRow | null {
+        return this.view?.items.find(i => i.iid === id) || null;
+    }
+
+    /** Free = it lies on the desk / mat and may go anywhere (not into the case). */
+    private isFree(id: string): boolean {
+        if (id.startsWith('mat:')) return true;
+        const it = this.itemOf(id);
+        return !!it && (it.cat === 'monitor' || it.cat === 'peripheral');
+    }
+
+    private isFixed(id: string): boolean {
+        const it = this.itemOf(id);
+        return id.startsWith('__') || !!it && ['case', 'laptop_chassis', 'phone_frame'].includes(it.cat);
+    }
+
+    private holderPose(id: string) {
+        const g = this.groups.get(id)!;
+        return { x: g.position.x, z: g.position.z, ry: g.rotation.y };
+    }
+
+    private setPose(id: string, x: number, z: number, ry?: number) {
+        const g = this.groups.get(id);
         if (!g) return;
-        const start = this.gizmoStart;
-        let d = Math.round(((g.rotation.y - start) * 180 / Math.PI) / 90) * 90;
-        d = ((d % 360) + 360) % 360;
-        const id = this.selected || '';
-        const back = () => { g.rotation.y = start; };
-        if (!d) { back(); return; }
-        if (id.startsWith('mat:')) { this.ev.rotateLoose(id.slice(4), d); return; }
-        const item = this.view?.items.find(i => i.iid === id);
-        if (!item) { back(); return; }
-        if (item.cat === 'case_fan' || (item.cat === 'cooler' && item.dir)) {
-            back();
-            if (d !== 180) { this.ev.hover('A fan has to face along the airflow path - turn it a full 180 degrees to reverse it.'); return; }
-            const next = item.cat === 'case_fan' ? (item.dir === 'exhaust' ? 'intake' : 'exhaust') : (item.dir === 'front' ? 'rear' : 'front');
-            this.ev.orient(item.iid, next);
+        g.position.x = x;
+        g.position.z = z;
+        if (ry !== undefined) g.rotation.y = ry;
+        const h = this.home.get(id);
+        if (h) { h.x = x; h.z = z; }
+    }
+
+    /** Where nothing may be put down: the case (or the open board / laptop). */
+    private keepOut(): THREE_NS.Box3 | null {
+        const T = this.T;
+        if (this.caseBox) {
+            const c = this.caseBox;
+            return new T.Box3(new T.Vector3(-c.w / 2 - 1, -1, -c.d / 2 - 1), new T.Vector3(c.w / 2 + 1, c.h + 1, c.d / 2 + 1));
+        }
+        const box = new T.Box3();
+        for (const [id, g] of this.groups) {
+            if (id.startsWith('mat:') || this.isFree(id) || id === '__testmonitor' || id === '__inspect') continue;
+            box.union(this.bbox(g));
+        }
+        if (box.isEmpty()) return null;
+        box.expandByScalar(1);
+        return box;
+    }
+
+    /** Push a free object out of the keep-out zone; returns a message when moved. */
+    private pushOut(id: string): string {
+        const g = this.groups.get(id);
+        const ko = this.keepOut();
+        if (!g || !ko) return '';
+        const b = this.bbox(g);
+        if (b.max.x <= ko.min.x || b.min.x >= ko.max.x || b.max.z <= ko.min.z || b.min.z >= ko.max.z) return '';
+        const moves = [
+            { dx: ko.max.x - b.min.x + 0.5, dz: 0 }, { dx: ko.min.x - b.max.x - 0.5, dz: 0 },
+            { dx: 0, dz: ko.max.z - b.min.z + 0.5 }, { dx: 0, dz: ko.min.z - b.max.z - 0.5 },
+        ].sort((a, c) => Math.hypot(a.dx, a.dz) - Math.hypot(c.dx, c.dz));
+        const m = moves[0];
+        this.setPose(id, g.position.x + m.dx, g.position.z + m.dz);
+        const name = String(g.userData.name || 'That part').replace(/ \(loose on the mat\)$/, '');
+        return `${name} cannot go inside the ${this.caseBox ? 'case' : 'device'} - placed it beside it.`;
+    }
+
+    /** The hw command that stores a free object's current pose. */
+    private poseCommand(id: string): string {
+        const g = this.groups.get(id)!;
+        const deg = ((Math.round(-g.rotation.y * 180 / Math.PI) % 360) + 360) % 360;
+        const x = round(g.position.x), z = round(g.position.z);
+        if (id.startsWith('mat:')) return `mat move ${id.slice(4)} --x ${x} --z ${z} --rot ${deg}`;
+        const it = this.itemOf(id)!;
+        if (it.cat === 'peripheral' && this.part(it.part)?.spec.kind === 'webcam') {
+            const mon = this.view!.items.find(i => i.cat === 'monitor');
+            const mg = mon ? this.groups.get(mon.iid) : null;
+            if (mg) {
+                const mb = this.bbox(mg);
+                if (x > mb.min.x - 2 && x < mb.max.x + 2 && z > mb.min.z - 4 && z < mb.max.z + 4) return `place ${id} --on monitor`;
+            }
+        }
+        return `place ${id} --x ${x} --z ${z} --rot ${deg}`;
+    }
+
+    /** Store the poses of free objects after a drag (one undo step). */
+    private commitFree(ids: string[]) {
+        const notes: string[] = [];
+        const lines: string[] = [];
+        for (const id of ids) {
+            if (!this.groups.has(id) || !this.isFree(id)) continue;
+            const msg = this.pushOut(id);
+            if (msg) notes.push(msg);
+            lines.push(this.poseCommand(id));
+        }
+        if (notes.length) this.ev.hover(notes[0]);
+        if (lines.length) this.ev.commands(lines);
+    }
+
+    /** An installed part was let go at its holder's position: slot, mat, or back. */
+    private commitInternal(id: string) {
+        const it = this.itemOf(id);
+        const g = this.groups.get(id);
+        if (!it || !g) return;
+        const b = this.bbox(g);
+        const c = b.getCenter(new this.T.Vector3());
+        this.showTargets(it.cat, it.part);
+        let best: THREE_NS.Mesh | null = null;
+        let bestD = 7;
+        for (const t of this.targets) {
+            const d = Math.hypot(t.position.x - c.x, t.position.z - c.z);
+            if (d < bestD) { bestD = d; best = t; }
+        }
+        const slot = best ? String(best.userData.slot) : '';
+        this.clearTargets();
+        const ko = this.keepOut();
+        const outside = !ko || c.x < ko.min.x || c.x > ko.max.x || c.z < ko.min.z || c.z > ko.max.z;
+        const home = this.home.get(id);
+        if (slot && slot !== it.slot) {
+            this.ev.commands([`remove ${id}`, `install ${it.part} --slot ${slot}`]);
+        } else if (outside) {
+            this.ev.commands([`remove ${id} --to-mat --x ${round(c.x)} --z ${round(c.z)}`]);
+        } else {
+            if (home) g.position.copy(home);
+            this.ev.hover(`${it.name} only fits a matching slot - drop it on a glowing slot, or outside the case to take it out.`);
+        }
+    }
+
+    // ---- selection -------------------------------------------------------------
+
+    private setSelection(ids: string[], primary: string | null = null) {
+        this.selection = new Set(ids.filter(id => this.groups.has(id)));
+        this.selected = primary && this.selection.has(primary) ? primary : [...this.selection].pop() || null;
+        this.highlightAll();
+        this.attachGizmo();
+        this.ev.select(this.selected);
+        this.ev.selection([...this.selection]);
+    }
+
+    selectAll() {
+        this.setSelection([...this.groups.keys()].filter(id => !this.isFixed(id) && id !== '__inspect'));
+    }
+
+    private highlightAll() {
+        for (const root of [this.device, this.matGroup]) {
+            root.traverse((o: any) => {
+                if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+                if (o.userData.hl) { o.material = o.userData.hl; delete o.userData.hl; }
+            });
+        }
+        for (const id of this.selection) {
+            const g = this.groups.get(id);
+            if (!g) continue;
+            const primary = id === this.selected;
+            g.traverse((o: any) => {
+                if (!o.isMesh || !o.material || Array.isArray(o.material) || o.userData.led || o.userData.screen || o.userData.airArrow) return;
+                const m = o.material.clone();
+                if (m.emissive) { m.emissive.setHex(primary ? 0x1d6fdf : 0x1d9f8f); m.emissiveIntensity = primary ? 0.4 : 0.3; }
+                o.userData.hl = o.material;
+                o.material = m;
+            });
+        }
+    }
+
+    // ---- the gizmo (move / rotate handles) ---------------------------------
+
+    private attachGizmo() {
+        const gz = this.gizmo;
+        if (!gz) return;
+        gz.detach();
+        if (this.tool === 'select' || this.turntable) return;
+        const ids = [...this.selection].filter(id => this.groups.has(id) && !this.isFixed(id));
+        if (!ids.length) return;
+        if (ids.length === 1) { gz.attach(this.groups.get(ids[0])); return; }
+        const T = this.T;
+        if (!this.gizmoPivot) {
+            this.gizmoPivot = new T.Object3D();
+            this.scene.add(this.gizmoPivot);
+        }
+        const box = new T.Box3();
+        for (const id of ids) box.union(this.bbox(this.groups.get(id)!));
+        const c = box.getCenter(new T.Vector3());
+        this.gizmoPivot.position.set(c.x, 0, c.z);
+        this.gizmoPivot.rotation.set(0, 0, 0);
+        gz.attach(this.gizmoPivot);
+    }
+
+    private gizmoIds(): string[] {
+        return [...this.selection].filter(id => this.groups.has(id) && !this.isFixed(id));
+    }
+
+    private beginGizmo() {
+        this.gizmoStarts.clear();
+        for (const id of this.gizmoIds()) this.gizmoStarts.set(id, this.holderPose(id));
+        const o = this.gizmo?.object as THREE_NS.Object3D | undefined;
+        if (o) this.gizmoPivotStart = { x: o.position.x, z: o.position.z, ry: o.rotation.y };
+        this.gizmoStart = o?.rotation.y || 0;
+    }
+
+    private gizmoMoved() {
+        const o = this.gizmo?.object as THREE_NS.Object3D | undefined;
+        if (!o) return;
+        o.position.y = o === this.gizmoPivot ? 0 : o.position.y;
+        if (o !== this.gizmoPivot) {
+            const id = o.userData.iid ? String(o.userData.iid) : o.userData.loose ? 'mat:' + o.userData.loose : '';
+            const h = id && this.isFree(id) ? this.home.get(id) : null;
+            if (h) { h.x = o.position.x; h.z = o.position.z; }
             return;
         }
-        if (item.cat === 'peripheral' || item.cat === 'monitor') return;
-        back();
-        this.ev.hover(`${item.name} only fits its slot one way - the notch / keying decides its orientation.`);
+        const p0 = this.gizmoPivotStart;
+        const dx = o.position.x - p0.x, dz = o.position.z - p0.z, dr = o.rotation.y - p0.ry;
+        const cos = Math.cos(dr), sin = Math.sin(dr);
+        for (const [id, st] of this.gizmoStarts) {
+            const rx = st.x - p0.x, rz = st.z - p0.z;
+            const nx = p0.x + dx + rx * cos + rz * sin;
+            const nz = p0.z + dz - rx * sin + rz * cos;
+            this.setPose(id, nx, nz, this.isFree(id) ? st.ry + dr : undefined);
+        }
+    }
+
+    /** The gizmo was let go: turn the new poses into engine commands. */
+    private commitGizmo() {
+        const o = this.gizmo?.object as THREE_NS.Object3D | undefined;
+        if (!o) return;
+        const ids = this.gizmoIds();
+        if (this.tool === 'rotate') {
+            const d0 = o === this.gizmoPivot ? this.gizmoPivotStart.ry : this.gizmoStart;
+            let d = Math.round((o.rotation.y - d0) * 180 / Math.PI);
+            d = ((d % 360) + 360) % 360;
+            if (!d) return;
+            const lines: string[] = [];
+            for (const id of ids) {
+                if (this.isFree(id)) { lines.push(this.poseCommand(id)); continue; }
+                const st = this.gizmoStarts.get(id);
+                const g = this.groups.get(id);
+                if (g && st) { g.rotation.y = st.ry; this.setPose(id, st.x, st.z); }
+                const it = this.itemOf(id);
+                if (!it) continue;
+                if (it.cat === 'case_fan' || (it.cat === 'cooler' && it.dir)) {
+                    if (Math.abs(d - 180) > 20) { this.ev.hover('A fan has to face along the airflow path - turn it a full 180 degrees to reverse it.'); continue; }
+                    const next = it.cat === 'case_fan' ? (it.dir === 'exhaust' ? 'intake' : 'exhaust') : (it.dir === 'front' ? 'rear' : 'front');
+                    lines.push(`orient ${id} ${next}`);
+                } else {
+                    this.ev.hover(`${it.name} only fits its slot one way - the notch / keying decides its orientation.`);
+                }
+            }
+            if (lines.length) this.ev.commands(lines);
+            this.attachGizmo();
+            return;
+        }
+        const free = ids.filter(id => this.isFree(id));
+        const fixed = ids.filter(id => !this.isFree(id));
+        if (fixed.length === 1 && !free.length) { this.commitInternal(fixed[0]); return; }
+        if (fixed.length) {
+            for (const id of fixed) {
+                const st = this.gizmoStarts.get(id);
+                if (st) this.setPose(id, st.x, st.z);
+            }
+            this.ev.hover('Installed parts move one at a time (into another slot, or out onto the mat).');
+        }
+        this.commitFree(free);
+        this.attachGizmo();
+    }
+
+    // ---- actions on the selection ----------------------------------------------
+
+    deleteSelection() {
+        const lines: string[] = [];
+        for (const id of this.selection) {
+            if (this.isFixed(id) && !this.itemOf(id)) continue;
+            if (id.startsWith('mat:')) lines.push(`mat remove ${id.slice(4)}`);
+            else if (this.itemOf(id)) lines.push(`remove ${id}`);
+        }
+        if (lines.length) this.ev.commands(lines);
+    }
+
+    duplicateSelection() {
+        const lines: string[] = [];
+        for (const id of this.selection) {
+            const g = this.groups.get(id);
+            if (!g) continue;
+            const part = id.startsWith('mat:') ? this.mat.find(m => 'mat:' + m.lid === id)?.part : this.itemOf(id)?.part;
+            if (!part || this.isFixed(id)) continue;
+            const x = Math.max(-70, Math.min(70, round(g.position.x + 6)));
+            const z = Math.max(-45, Math.min(46, round(g.position.z + 6)));
+            lines.push(`mat add ${part} --x ${x} --z ${z}`);
+        }
+        if (lines.length) this.ev.commands(lines);
+    }
+
+    /** R: turn the selection by one rotate step (fans / coolers flip 180). */
+    rotateSelection() {
+        const step = this.rotSnap > 0 ? this.rotSnap : 90;
+        const lines: string[] = [];
+        for (const id of this.selection) {
+            const it = this.itemOf(id);
+            if (this.isFree(id)) {
+                const g = this.groups.get(id);
+                if (!g) continue;
+                g.rotation.y -= step * Math.PI / 180;
+                lines.push(this.poseCommand(id));
+            } else if (it?.cat === 'case_fan') lines.push(`orient ${id} ${it.dir === 'exhaust' ? 'intake' : 'exhaust'}`);
+            else if (it?.cat === 'cooler' && it.dir) lines.push(`orient ${id} ${it.dir === 'front' ? 'rear' : 'front'}`);
+        }
+        if (lines.length) this.ev.commands(lines);
     }
 
     /** Move a placed holder so its bounding box meets the given edges. */
@@ -567,6 +923,7 @@ export class HardwareScene {
 
     private rebuildMat() {
         const T = this.T;
+        this.gizmo?.detach();
         this.clearGroup(this.matGroup);
         for (const k of [...this.groups.keys()]) if (k.startsWith('mat:')) this.groups.delete(k);
         for (const row of this.mat) {
@@ -576,7 +933,7 @@ export class HardwareScene {
             model.traverse((o: any) => { if (o.userData.screen && o.material) o.material = new T.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.2 }); });
             const holder = new T.Group();
             holder.add(model);
-            holder.rotation.y = (row.rot || 0) * Math.PI / 180;
+            holder.rotation.y = -(row.rot || 0) * Math.PI / 180;
             this.matGroup.add(holder);
             const b = this.bbox(holder);
             holder.position.set(row.x, -b.min.y + 0.02, row.z);
@@ -586,7 +943,8 @@ export class HardwareScene {
             model.traverse((o: any) => { o.userData.owner = 'mat:' + row.lid; });
             this.groups.set('mat:' + row.lid, holder);
         }
-        if (this.selected?.startsWith('mat:')) this.highlight(this.groups.has(this.selected) ? this.selected : null);
+        this.applyAirflow();
+        this.pruneSelection();
     }
 
     private drawCables(view: DeviceView, anchors: Record<string, Anchor>) {
@@ -732,36 +1090,20 @@ export class HardwareScene {
     // ----------------------------------------------------------- selection
 
     select(id: string | null) {
-        this.selected = id;
-        this.highlight(id);
-        this.attachGizmo(id);
-        this.ev.select(id);
-    }
-
-    private highlight(id: string | null) {
-        for (const root of [this.device, this.matGroup]) {
-            root.traverse((o: any) => {
-                if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
-                if (o.userData.hl) { o.material = o.userData.hl; delete o.userData.hl; }
-            });
-        }
-        if (!id) return;
-        const g = this.groups.get(id);
-        if (!g) return;
-        g.traverse((o: any) => {
-            if (!o.isMesh || !o.material || Array.isArray(o.material) || o.userData.led || o.userData.screen) return;
-            const m = o.material.clone();
-            if (m.emissive) { m.emissive.setHex(0x1d5fbf); m.emissiveIntensity = 0.35; }
-            o.userData.hl = o.material;
-            o.material = m;
-        });
+        this.setSelection(id ? [id] : [], id);
     }
 
     focus(id?: string | null) {
         const T = this.T;
-        const target = id ? this.groups.get(id) : this.device;
-        if (!target) return;
-        const box = this.bbox(target);
+        let box: THREE_NS.Box3;
+        if (id === undefined && this.selection.size) {
+            box = new T.Box3();
+            for (const s of this.selection) { const g = this.groups.get(s); if (g) box.union(this.bbox(g)); }
+        } else {
+            const target = id ? this.groups.get(id) : this.device;
+            if (!target) return;
+            box = this.bbox(target);
+        }
         if (box.isEmpty()) return;
         const center = box.getCenter(new T.Vector3());
         const size = box.getSize(new T.Vector3()).length();
@@ -865,7 +1207,14 @@ export class HardwareScene {
         this.hoverTarget = null;
         if (!d || !commit) return;
         if (slot) this.ev.drop(d.partId, slot);
-        else if (point) this.ev.dropMat(d.partId, round(point.x), round(point.z));
+        else if (point) {
+            const ko = this.keepOut();
+            if (ko && point.x > ko.min.x && point.x < ko.max.x && point.z > ko.min.z && point.z < ko.max.z) {
+                point.z = ko.max.z + 6;
+                this.ev.hover('Loose parts lie on the mat, not inside the case - drop on a glowing slot to install. Put it in front of the case.');
+            }
+            this.ev.dropMat(d.partId, round(Math.max(-70, Math.min(70, point.x))), round(Math.max(-45, Math.min(46, point.z))));
+        }
     }
 
     private showTargets(cat: string, partId: string) {
@@ -948,44 +1297,85 @@ export class HardwareScene {
 
     private bindPointer() {
         const el = this.renderer.domElement;
+        el.addEventListener('contextmenu', (e) => e.preventDefault());
         el.addEventListener('pointerdown', (e) => {
             this.downAt = { x: e.clientX, y: e.clientY };
+            if (e.button !== 0 || e.altKey) return;
             if (this.gizmo && (this.gizmo.dragging || this.gizmo.axis)) { this.downAt = null; return; }
-            if (e.button !== 0 || this.turntable) return;
-            const { owner } = this.pick(e.clientX, e.clientY);
-            if (owner.startsWith('mat:') && this.tool !== 'rotate') {
-                const lid = owner.slice(4);
-                const row = this.mat.find(m => m.lid === lid);
-                const p = row ? this.part(row.part) : null;
-                if (row && p) {
-                    this.controls.enabled = false;
-                    this.dragging = { kind: 'loose', partId: row.part, lid, cat: p.cat };
-                    if (this.view) this.showTargets(p.cat, row.part);
-                    el.setPointerCapture(e.pointerId);
-                }
+            if (this.turntable) return;
+            el.focus({ preventScroll: true });
+            const { owner, point } = this.pick(e.clientX, e.clientY);
+            if (!owner || owner === '__testmonitor') {
+                // Empty space: start a selection box.
+                const rect = this.host.getBoundingClientRect();
+                const box = document.createElement('div');
+                box.className = 'hb-marquee';
+                Object.assign(box.style, { position: 'absolute', left: `${e.clientX - rect.left}px`, top: `${e.clientY - rect.top}px`, width: '0px', height: '0px',
+                    border: '1px solid #35c2ff', background: 'rgba(53,194,255,0.12)', pointerEvents: 'none', zIndex: '5' });
+                this.host.appendChild(box);
+                this.marquee = { x: e.clientX, y: e.clientY, el: box, add: e.shiftKey || e.ctrlKey || e.metaKey };
+                el.setPointerCapture(e.pointerId);
                 return;
             }
-            if (owner && this.moveMode && this.view && !owner.startsWith('__')) {
-                const item = this.view.items.find(i => i.iid === owner);
-                if (item && !['case', 'laptop_chassis', 'phone_frame', 'peripheral'].includes(item.cat)) {
-                    this.controls.enabled = false;
-                    this.dragging = { kind: 'part', partId: item.part, iid: item.iid, cat: item.cat };
-                    this.showTargets(item.cat, item.part);
-                    el.setPointerCapture(e.pointerId);
-                }
+            if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                const ids = new Set(this.selection);
+                if (ids.has(owner)) ids.delete(owner); else ids.add(owner);
+                this.setSelection([...ids], owner);
+                this.downAt = null;
+                return;
+            }
+            if (!this.selection.has(owner)) this.setSelection([owner], owner);
+            else { this.selected = owner; this.ev.select(owner); this.highlightAll(); }
+            if (this.isFixed(owner)) return;
+            // Free objects (all of the selection that is free) follow the pointer on the desk.
+            if (this.isFree(owner) && point) {
+                const ids = [...this.selection].filter(id => this.isFree(id));
+                const starts = new Map<string, { x: number; z: number; ry: number }>();
+                for (const id of ids) starts.set(id, this.holderPose(id));
+                this.freeDrag = { ids, start: point.clone(), starts, moved: false };
+                this.controls.enabled = false;
+                el.setPointerCapture(e.pointerId);
+                return;
+            }
+            // An installed part: drag it to another slot, or out onto the mat.
+            const item = this.itemOf(owner);
+            if (item) {
+                this.controls.enabled = false;
+                this.dragging = { kind: 'part', partId: item.part, iid: item.iid, cat: item.cat };
+                this.showTargets(item.cat, item.part);
+                el.setPointerCapture(e.pointerId);
             }
         });
         el.addEventListener('pointermove', (e) => {
+            if (this.marquee) {
+                const rect = this.host.getBoundingClientRect();
+                const m = this.marquee;
+                Object.assign(m.el.style, { left: `${Math.min(m.x, e.clientX) - rect.left}px`, top: `${Math.min(m.y, e.clientY) - rect.top}px`,
+                    width: `${Math.abs(e.clientX - m.x)}px`, height: `${Math.abs(e.clientY - m.y)}px` });
+                return;
+            }
+            const f = this.freeDrag;
+            if (f) {
+                const hit = this.pick(e.clientX, e.clientY, true);
+                if (!hit.point) return;
+                let dx = hit.point.x - f.start.x, dz = hit.point.z - f.start.z;
+                if (this.moveSnap > 0) { dx = Math.round(dx / this.moveSnap) * this.moveSnap; dz = Math.round(dz / this.moveSnap) * this.moveSnap; }
+                if (Math.abs(dx) + Math.abs(dz) > 0.2) f.moved = true;
+                for (const [id, st] of f.starts) this.setPose(id, st.x + dx, st.z + dz);
+                if (f.ids.length === 1 && f.ids[0].startsWith('mat:')) this.setHoverTarget(hit.target);
+                this.ev.hover(f.ids.length > 1 ? `Moving ${f.ids.length} objects` : 'Release to put it here' + (this.targets.length ? ' - or on a glowing slot to install' : ''));
+                return;
+            }
             const d = this.dragging;
-            if (d && (d.kind === 'part' || d.kind === 'loose')) {
+            if (d && d.kind === 'part') {
                 const hit = this.pick(e.clientX, e.clientY, true);
                 this.setHoverTarget(hit.target);
-                const g = this.groups.get(d.kind === 'part' ? d.iid! : 'mat:' + d.lid);
+                const g = this.groups.get(d.iid!);
                 if (g && hit.point) {
                     d.moved = true;
                     const p = hit.target ? hit.target.position : hit.point;
-                    g.position.set(p.x, hit.target ? p.y + 3 : (d.kind === 'loose' ? g.position.y : 3), p.z);
-                    if (!hit.target) this.ev.hover(d.kind === 'loose' ? 'Release to put it here - drop on a glowing slot to install' : 'Release on the mat to take it out');
+                    g.position.set(p.x, hit.target ? p.y + 3 : 3, p.z);
+                    if (!hit.target) this.ev.hover('Release outside the case to take it out onto the mat');
                 }
                 return;
             }
@@ -993,12 +1383,45 @@ export class HardwareScene {
             this.labelTick = performance.now();
             const { owner } = this.pick(e.clientX, e.clientY);
             const g = owner ? this.groups.get(owner) : null;
-            this.ev.hover(g ? String(g.userData.name || '') + (owner.startsWith('mat:') ? ' - drag to move, R to rotate' : this.tool === 'rotate' ? ' - click, then turn the ring' : '') : '');
-            el.style.cursor = owner.startsWith('mat:') ? 'grab' : owner ? (this.moveMode ? 'grab' : 'pointer') : 'default';
+            const tip = !g ? '' : this.isFree(owner) ? ' - drag to move (Shift+click adds to the selection)' : this.isFixed(owner) ? '' : ' - drag into another slot, or out onto the mat';
+            this.ev.hover(g ? String(g.userData.name || '') + tip : '');
+            el.style.cursor = !owner ? 'crosshair' : this.isFixed(owner) ? 'pointer' : 'grab';
         });
         el.addEventListener('pointerup', (e) => {
+            if (this.marquee) {
+                const m = this.marquee;
+                this.marquee = null;
+                m.el.remove();
+                const x0 = Math.min(m.x, e.clientX), x1 = Math.max(m.x, e.clientX);
+                const y0 = Math.min(m.y, e.clientY), y1 = Math.max(m.y, e.clientY);
+                if (x1 - x0 < 4 && y1 - y0 < 4) { if (!m.add) this.setSelection([]); return; }
+                const rect = this.renderer.domElement.getBoundingClientRect();
+                const hits: string[] = [];
+                for (const [id, g] of this.groups) {
+                    if (this.isFixed(id) || id === '__inspect') continue;
+                    const c = this.bbox(g).getCenter(new this.T.Vector3()).project(this.camera);
+                    if (c.z > 1) continue;
+                    const sx = rect.left + (c.x * 0.5 + 0.5) * rect.width, sy = rect.top + (-c.y * 0.5 + 0.5) * rect.height;
+                    if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) hits.push(id);
+                }
+                this.setSelection(m.add ? [...this.selection, ...hits] : hits);
+                if (hits.length) this.ev.hover(`${this.selection.size} selected - drag one to move them together, Delete removes, Ctrl+D duplicates`);
+                return;
+            }
+            const f = this.freeDrag;
+            if (f) {
+                this.freeDrag = null;
+                this.controls.enabled = true;
+                const slot = this.hoverTarget ? String(this.hoverTarget.userData.slot) : '';
+                this.clearTargets();
+                this.hoverTarget = null;
+                if (!f.moved) { this.clickFocus(f.ids.length === 1 ? f.ids[0] : this.selected); return; }
+                if (slot && f.ids.length === 1 && f.ids[0].startsWith('mat:')) { this.ev.commands([`install ${f.ids[0].slice(4)} --slot ${slot}`]); return; }
+                this.commitFree(f.ids);
+                return;
+            }
             const d = this.dragging;
-            if (d && (d.kind === 'part' || d.kind === 'loose')) {
+            if (d && d.kind === 'part') {
                 this.controls.enabled = true;
                 const slot = this.hoverTarget ? String(this.hoverTarget.userData.slot) : null;
                 const hit = this.pick(e.clientX, e.clientY, true);
@@ -1006,51 +1429,58 @@ export class HardwareScene {
                 this.dragging = null;
                 this.hoverTarget = null;
                 const moved = !!d.moved && !!this.downAt && Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 6;
-                if (d.kind === 'part') {
-                    const g = this.groups.get(d.iid!);
-                    const home = this.home.get(d.iid!);
+                const g = this.groups.get(d.iid!);
+                const home = this.home.get(d.iid!);
+                if (!moved) { if (g && home) g.position.copy(home); this.clickFocus(d.iid!); return; }
+                const item = this.itemOf(d.iid!);
+                const ko = this.keepOut();
+                const p = hit.point;
+                const outside = !!p && (!ko || p.x < ko.min.x || p.x > ko.max.x || p.z < ko.min.z || p.z > ko.max.z);
+                if (slot && item && slot !== item.slot) this.ev.commands([`remove ${d.iid}`, `install ${item.part} --slot ${slot}`]);
+                else if (outside && p) this.ev.commands([`remove ${d.iid} --to-mat --x ${round(Math.max(-70, Math.min(70, p.x)))} --z ${round(Math.max(-45, Math.min(46, p.z)))}`]);
+                else {
                     if (g && home) g.position.copy(home);
-                    if (moved) this.ev.move(d.iid!, slot, hit.point ? round(hit.point.x) : undefined, hit.point ? round(hit.point.z) : undefined);
-                    else this.select(d.iid!);
-                } else if (moved && (slot || hit.point)) {
-                    this.ev.moveLoose(d.lid!, slot, round(hit.point?.x || 0), round(hit.point?.z || 0));
-                } else {
-                    this.rebuildMat();
-                    this.select('mat:' + d.lid);
+                    if (item) this.ev.hover(`${item.name} goes into a matching glowing slot - or drop it outside the case to take it out.`);
                 }
                 return;
             }
             const down = this.downAt;
             if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button !== 0) return;
             const { owner } = this.pick(e.clientX, e.clientY);
-            const now = performance.now();
-            if (owner) {
-                if (now - this.lastClick < 320 && this.selected === owner) this.focus(owner);
-                this.select(owner);
-            } else if (!this.turntable) {
-                this.select(null);
-            }
-            this.lastClick = now;
+            if (owner && this.isFixed(owner)) this.clickFocus(owner);
         });
+    }
+
+    private clickFocus(id: string | null) {
+        const now = performance.now();
+        if (id && now - this.lastClick < 320) this.focus(id);
+        this.lastClick = now;
     }
 
     private onKey(e: KeyboardEvent) {
         const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement as HTMLElement)?.isContentEditable) return;
         if (!this.host.isConnected || !this.host.offsetParent) return;
         const k = e.key.toLowerCase();
+        const mod = e.ctrlKey || e.metaKey;
+        if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) this.ev.redo(); else this.ev.undo(); return; }
+        if (mod && k === 'y') { e.preventDefault(); this.ev.redo(); return; }
+        if (mod && k === 'd') { e.preventDefault(); this.duplicateSelection(); return; }
+        if (mod && k === 'a') { e.preventDefault(); this.selectAll(); return; }
+        if (mod && ['1', '2', '4'].includes(k)) {
+            e.preventDefault();
+            const t: BenchTool = k === '1' ? 'select' : k === '2' ? 'move' : 'rotate';
+            this.setTool(t); this.ev.tool(t); return;
+        }
+        if (mod || e.altKey) return;
+        if (k === 'delete' || k === 'backspace') { if (this.selection.size) { e.preventDefault(); this.deleteSelection(); } return; }
+        if (k === 'escape') { this.setSelection([]); return; }
+        if (k === 'f') { this.focus(); return; }
         if (k === 'q' || k === 'w' || k === 'e') {
             const t: BenchTool = k === 'q' ? 'select' : k === 'w' ? 'move' : 'rotate';
-            this.setTool(t);
-            this.ev.tool(t);
-            return;
+            this.setTool(t); this.ev.tool(t); return;
         }
-        if (k === 'r' && this.selected?.startsWith('mat:')) { this.ev.rotateLoose(this.selected.slice(4)); return; }
-        if (k === 'r' && this.selected && this.view) {
-            const item = this.view.items.find(i => i.iid === this.selected);
-            if (item?.cat === 'case_fan') this.ev.orient(item.iid, item.dir === 'exhaust' ? 'intake' : 'exhaust');
-            else if (item?.cat === 'cooler' && item.dir) this.ev.orient(item.iid, item.dir === 'front' ? 'rear' : 'front');
-        }
+        if (k === 'r' && this.selection.size) this.rotateSelection();
     }
 
     // ---------------------------------------------------------------- loop
@@ -1074,7 +1504,7 @@ export class HardwareScene {
         for (const [iid, g] of this.groups) {
             if (iid.startsWith('mat:') || iid === '__inspect') continue;
             const home = this.home.get(iid);
-            if (!home || this.dragging?.iid === iid) continue;
+            if (!home || this.dragging?.iid === iid || (this.gizmo?.dragging && this.gizmo.object === g)) continue;
             const lift = Math.min((g.userData.lift || 0) * this.explodeShown, g.userData.maxLift ?? Infinity);
             if (this.flying.has(iid)) {
                 const t = Math.min(1, (this.flying.get(iid) || 0) + 0.05);

@@ -293,7 +293,7 @@ class PlanetRenderer {
         clearTimeout(timer)
         resolve(value)
       }
-      const timer = setTimeout(() => { img.src = ''; finish(null) }, FETCH_TIMEOUT_MS)
+      const timer = setTimeout(() => { img.removeAttribute('src'); finish(null) }, FETCH_TIMEOUT_MS)
 
       img.crossOrigin = 'anonymous'
       img.decoding = 'async'

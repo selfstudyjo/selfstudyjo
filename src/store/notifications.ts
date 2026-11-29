@@ -311,25 +311,47 @@ export const useNotificationStore = defineStore('notifications', () => {
      * hearing anything: the element is then "activated" for the rest of the
      * page's life and later `play()` calls succeed.
      */
+    /**
+     * The chime as a blob: URL, fetched once. Two <audio> elements streaming
+     * the same file (the chime and the warm-up clone below, the second one cut
+     * off with src = '') made Chrome log
+     * "net::ERR_CACHE_OPERATION_NOT_SUPPORTED" on every page; a blob: URL
+     * never touches the HTTP cache.
+     */
+    let chimeSrc: Promise<string> | null = null;
+    function chimeUrl(): Promise<string> {
+        if (!chimeSrc) {
+            chimeSrc = fetch(CHIME_URL)
+                .then(r => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+                .then(b => URL.createObjectURL(b))
+                .catch(() => CHIME_URL);
+        }
+        return chimeSrc;
+    }
+
     function primeAudio() {
         if (primed) return;
         primed = true;
+        chimeUrl().then(src => {
+            if (!chime) chime = new Audio(src);
+            warmUp(chime);
+        });
+    }
+
+    function warmUp(base: HTMLAudioElement) {
         try {
-            if (!chime) {
-                chime = new Audio(CHIME_URL);
-                chime.preload = 'auto';
-            }
             // A throwaway clone, silenced twice. The autoplay policy is scoped to
             // the document rather than to one media element, so warming a clone
             // buys the same permission — and it cannot leave the real chime
             // half-played or unmuted mid-file. See note 2 in the header.
-            const warm = chime.cloneNode(true) as HTMLAudioElement;
+            const warm = base.cloneNode(true) as HTMLAudioElement;
             warm.muted = true;
             warm.volume = 0;
             const drop = () => {
                 try {
                     warm.pause();
-                    warm.src = '';
+                    warm.removeAttribute('src');
+                    warm.load();
                 } catch {
                     // The element is being discarded; nothing to do.
                 }
@@ -348,7 +370,13 @@ export const useNotificationStore = defineStore('notifications', () => {
     function ring() {
         if (!soundEnabled.value) return;
         try {
-            if (!chime) chime = new Audio(CHIME_URL);
+            if (!chime) {
+                chimeUrl().then(src => {
+                    if (!chime) chime = new Audio(src);
+                    chime.play()?.catch(() => undefined);
+                });
+                return;
+            }
             chime.currentTime = 0;
             // A rejected play() is the normal outcome before the first gesture
             // and is not worth surfacing — the badge still updates either way.
