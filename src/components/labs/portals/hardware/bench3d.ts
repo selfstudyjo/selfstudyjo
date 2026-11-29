@@ -112,6 +112,8 @@ export class HardwareScene {
     private gizmoStarts = new Map<string, { pos: THREE_NS.Vector3; quat: THREE_NS.Quaternion }>();
     private gizmoPivotStart: { pos: THREE_NS.Vector3; quat: THREE_NS.Quaternion } | null = null;
     private lastBottom = new Map<string, number>();
+    /** Poses just committed and not yet confirmed by the engine (id -> pose). */
+    private pending = new Map<string, { pos: THREE_NS.Vector3; quat: THREE_NS.Quaternion; t: number }>();
     private airflow = true;
     private selection = new Set<string>();
     private marquee: { x: number; y: number; el: HTMLDivElement; add: boolean } | null = null;
@@ -140,6 +142,9 @@ export class HardwareScene {
         r.shadowMap.enabled = true;
         r.shadowMap.type = T.PCFShadowMap;
         r.toneMapping = T.ACESFilmicToneMapping;
+        // Windows' D3D shader compiler logs harmless X4122 precision notes for
+        // three.js's own shaders; three prints them only when it checks logs.
+        r.debug.checkShaderErrors = false;
         (r as any).outputColorSpace = (T as any).SRGBColorSpace;
         this.renderer = r;
         this.host.appendChild(r.domElement);
@@ -337,7 +342,11 @@ export class HardwareScene {
     }
 
     /** Force a redraw from the engine's state (after a refused command). */
+    /** Forget held poses: the next state from the engine is authoritative. */
+    clearPending() { this.pending.clear(); }
+
     resync() {
+        this.pending.clear();
         this.signature = '';
         this.matSig = '';
         this.setDevice(this.view, this.mat);
@@ -412,6 +421,11 @@ export class HardwareScene {
                 holder.add(arrow);
             }
             if (item.cat === 'peripheral') this.placePeripheral(holder, item, p, view, cd);
+        }
+        for (const item of view.items) {
+            if (item.cat !== 'monitor' && item.cat !== 'peripheral') continue;
+            const h = this.groups.get(item.iid);
+            if (h) this.keepPending(item.iid, h);
         }
         // A webcam clipped onto the monitor sits on the top edge of the bezel.
         for (const item of view.items) {
@@ -780,7 +794,32 @@ export class HardwareScene {
             lines.push(this.poseCommand(id));
         }
         if (notes.length) this.ev.hover(notes[0]);
+        for (const id of ids) this.remember(id);
         if (lines.length) this.ev.commands(lines);
+    }
+
+    private remember(id: string) {
+        const g = this.groups.get(id);
+        if (g) this.pending.set(id, { pos: g.position.clone(), quat: g.quaternion.clone(), t: performance.now() });
+    }
+
+    /**
+     * After a redraw: an object whose new pose the engine has not confirmed yet
+     * keeps the pose the student gave it (a slow or stale answer must not make
+     * it jump back). Held for 15 s, so an out-of-date answer cannot undo it; any other
+     * command (undo, arrange...) clears the hold first.
+     */
+    private keepPending(id: string, holder: THREE_NS.Object3D) {
+        const p = this.pending.get(id);
+        if (!p) return;
+        const fresh = performance.now() - p.t < 15000;
+        const same = holder.position.distanceTo(p.pos) < 0.3 && holder.quaternion.angleTo(p.quat) < 0.02;
+        if (!fresh) { this.pending.delete(id); return; }
+        if (same) return;
+        holder.position.copy(p.pos);
+        holder.quaternion.copy(p.quat);
+        const h = this.home.get(id);
+        if (h) h.copy(p.pos);
     }
 
     /** An installed part was let go at its holder's position: slot, mat, or back. */
@@ -945,6 +984,7 @@ export class HardwareScene {
                     if (g.quaternion.angleTo(st.quat) > 0.01 || g.position.distanceTo(st.pos) > 0.01) {
                         this.restOnSurfaces([id]);
                         lines.push(this.poseCommand(id));
+                        this.remember(id);
                     }
                     continue;
                 }
@@ -1020,6 +1060,7 @@ export class HardwareScene {
                 if (!g) continue;
                 g.rotation.y -= step * Math.PI / 180;
                 lines.push(this.poseCommand(id));
+                this.remember(id);
             } else if (it?.cat === 'case_fan') lines.push(`orient ${id} ${it.dir === 'exhaust' ? 'intake' : 'exhaust'}`);
             else if (it?.cat === 'cooler' && it.dir) lines.push(`orient ${id} ${it.dir === 'front' ? 'rear' : 'front'}`);
         }
@@ -1078,6 +1119,7 @@ export class HardwareScene {
             holder.position.set(row.x, 0, row.z);
             this.snap(holder, { minY: (row.y || 0) + 0.02 });
             holder.userData.loose = row.lid;
+            this.keepPending('mat:' + row.lid, holder);
             holder.userData.name = `${p.name} (loose on the mat)`;
             holder.userData.labels = model.userData.labels || [];
             model.traverse((o: any) => { o.userData.owner = 'mat:' + row.lid; });

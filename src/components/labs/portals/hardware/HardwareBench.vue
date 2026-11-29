@@ -526,6 +526,7 @@ function modelsFor(type: string) {
 
 async function run(words: (string | number)[], flags: Record<string, any> = {}, success = '') {
   const line = cli(words as any, flags);
+  scene.value?.clearPending();
   const res = await props.api.exec(line, { success, quiet: false });
   const text = String(res.ok ? res.output || '' : res.error || res.output || '');
   if (text && !line.startsWith('hw use')) output.value = text;

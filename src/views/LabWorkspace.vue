@@ -1295,12 +1295,19 @@ async function runPortal(toolId: string,
   return result;
 }
 
+// Every refresh is numbered and only the NEWEST one may land. Two commands in
+// quick succession start two reads; when the older one answered last it put
+// back the state from before the second command - in a 3D portal that is an
+// object jumping back to where it was moved from.
+let viewsSeq = 0;
 async function refreshViews() {
   if (!lab.value) return;
+  const mine = ++viewsSeq;
   viewsBusy.value = true;
   try {
     const fresh = await labsService.getViews(username.value, lab.value.id,
                                             lab.value.families);
+    if (mine !== viewsSeq) return;
     if (fresh && Object.keys(fresh).length) {
       views.value = fresh;
       /*
@@ -1315,7 +1322,7 @@ async function refreshViews() {
       */
     }
   } finally {
-    viewsBusy.value = false;
+    if (mine === viewsSeq) viewsBusy.value = false;
   }
 }
 
