@@ -48,11 +48,11 @@ import {
     applyLocale, initialLocaleId, writeStoredLocale,
 } from './apply';
 import {
-    formatCurrency, formatDate, formatNumber, formatRelative, register,
-    translate, type Params,
+    catalogueFor, formatCurrency, formatDate, formatNumber, formatRelative, register,
+    translate, type Catalogue, type Params,
 } from './index';
 import {
-    DEFAULT_LOCALE_ID, LOCALES, getLocale, type Locale, type LocaleId,
+    BUNDLED_LOCALES, DEFAULT_LOCALE_ID, LOCALES, getLocale, type Locale, type LocaleId,
 } from './locales';
 import {
     field as recordField, matches as recordMatches, byField as byRecordField,
@@ -78,6 +78,38 @@ import zh from './messages/zh';
 register('ar', ar);
 register('zh', zh);
 
+// The other twelve (added 2026-11-29) are JSON files, one chunk each, loaded
+// only for the reader who picks that language. Eager, they would put ~1.2 MB
+// of catalogues nobody reads into the entry chunk every visitor downloads
+// (working rule 47). `_i18n/fill_ui.py` writes them; a key not there yet
+// renders in English, exactly as an untranslated ar/zh key does.
+const LAZY = import.meta.glob<Catalogue>('./messages/*.json', { import: 'default' });
+const loading = new Map<string, Promise<void>>();
+
+/** Bumped when a catalogue arrives, so every `t()` re-evaluates. */
+const catalogueVersion = ref(0);
+
+/** Load one locale's catalogue. Never rejects: a failure leaves English. */
+export function loadCatalogue(id: LocaleId): Promise<void> {
+    if (id === DEFAULT_LOCALE_ID || BUNDLED_LOCALES.includes(id) || catalogueFor(id)) {
+        return Promise.resolve();
+    }
+    const cached = loading.get(id);
+    if (cached) return cached;
+    const loader = LAZY[`./messages/${id}.json`];
+    const promise = loader
+        ? loader().then(catalogue => {
+            register(id, catalogue || {});
+            catalogueVersion.value += 1;
+        }).catch(error => {
+            loading.delete(id);
+            console.warn(`i18n: the ${id} catalogue did not load`, error);
+        })
+        : Promise.resolve();
+    loading.set(id, promise);
+    return promise;
+}
+
 /* ------------------------------------------------------------------ *
  * The state
  * ------------------------------------------------------------------ */
@@ -91,9 +123,10 @@ const current = ref<LocaleId>(DEFAULT_LOCALE_ID);
  * right way round before Vue exists; this brings the reactive state into line
  * with what is on the document rather than applying it a second time.
  */
-export function initLocale(): void {
+export function initLocale(): Promise<void> {
     current.value = initialLocaleId();
     applyLocale(getLocale(current.value));
+    return loadCatalogue(current.value);
 }
 
 /**
@@ -104,9 +137,18 @@ export function initLocale(): void {
  */
 export function setLocale(id: LocaleId): void {
     const locale = getLocale(id);
+    const changed = locale.id !== current.value;
+    writeStoredLocale(locale.id);
+    if (changed && typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+        // RELOAD, deliberately. Records now arrive carrying only the reader's
+        // language (`?lang=` on every GET, see api.ts), so the data already on
+        // screen has no copy in the new one; and the catalogue may be a chunk
+        // that is not loaded yet. A reload re-fetches both in one clean pass.
+        window.location.reload();
+        return;
+    }
     current.value = locale.id;
     applyLocale(locale);
-    writeStoredLocale(locale.id);
 }
 
 export const localeId = computed<LocaleId>(() => current.value);
@@ -120,6 +162,7 @@ export const dir = computed<'ltr' | 'rtl'>(() => locale.value.direction);
 
 /** Translate. The key is the English text — see `index.ts`. */
 export function t(key: string, params?: Params): string {
+    void catalogueVersion.value;
     return translate(current.value, key, params);
 }
 
@@ -132,6 +175,7 @@ export function t(key: string, params?: Params): string {
  * than by anything the caller does.
  */
 export function tc(key: string, count: number, params?: Params): string {
+    void catalogueVersion.value;
     return translate(current.value, key, { n: count, ...params }, count);
 }
 

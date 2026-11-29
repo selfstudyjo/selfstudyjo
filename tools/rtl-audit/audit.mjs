@@ -85,7 +85,7 @@ const WIDTHS = (process.env.AUDIT_WIDTHS || '320,360,390,430,768,1024')
     .split(',').map(Number);
 
 const rtl = !process.argv.includes('--ltr');
-const locale = rtl ? 'ar' : 'en';
+const locale = (process.env.AUDIT_LOCALE || '').trim() || (rtl ? 'ar' : 'en');
 /** Which galaxy. Empty means whatever `defaultThemeFor()` picks — Andromeda. */
 const theme = (process.env.AUDIT_THEME || '').trim();
 const BASE = process.env.AUDIT_URL || 'http://127.0.0.1:4173';

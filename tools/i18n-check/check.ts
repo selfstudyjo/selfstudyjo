@@ -336,8 +336,9 @@ const untranslatedSet = new Set(untranslated);
 
 section('1. The three locales');
 
-ok('there are exactly three, and `en` is the source language',
-    LOCALES.length === 3 && LOCALES[0].id === DEFAULT_LOCALE_ID);
+ok('there are fifteen, and `en` is the source language',
+    LOCALES.length === 15 && LOCALES[0].id === DEFAULT_LOCALE_ID
+    && new Set(LOCALES.map(l => l.id)).size === LOCALES.length);
 
 ok('every locale has a native name written in its own script',
     LOCALES.every(l => l.nativeName.length > 0)
@@ -347,8 +348,8 @@ ok('every locale has a native name written in its own script',
 ok('Arabic is the only right-to-left locale',
     LOCALES.filter(l => l.direction === 'rtl').map(l => l.id).join() === 'ar');
 
-ok('Chinese is the only wordless script',
-    LOCALES.filter(l => l.wordless).map(l => l.id).join() === 'zh');
+ok('Chinese, Japanese and Thai are the wordless scripts',
+    LOCALES.filter(l => l.wordless).map(l => l.id).sort().join() === 'ja,th,zh');
 
 ok('an unknown id resolves to English rather than throwing',
     getLocale('klingon').id === 'en' && getLocale(null).id === 'en');
@@ -365,7 +366,8 @@ ok('a browser tag is matched generously',
     && matchLocale('en-GB')?.id === 'en');
 
 ok('an unrelated tag matches nothing rather than guessing',
-    matchLocale('fr-FR') === null && matchLocale('') === null && matchLocale(null) === null);
+    matchLocale('sw-KE') === null && matchLocale('') === null && matchLocale(null) === null
+    && matchLocale('fr-FR')?.id === 'fr' && matchLocale('pt_BR')?.id === 'pt');
 
 ok('isRtl agrees with the direction field',
     isRtl('ar') && !isRtl('en') && !isRtl('zh'));

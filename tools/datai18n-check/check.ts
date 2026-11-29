@@ -223,13 +223,15 @@ ok('an untranslated row sorts on its English without falling to the bottom',
 section('5. What is missing, named rather than counted');
 
 ok('a fully translated record has no gaps',
-   missingLocales(full, ['title'], LOCALES.map(l => l.id)).length === 0);
+   missingLocales(full, ['title'], ['en', 'ar', 'zh']).length === 0);
 ok('a half-translated record names the language that is missing',
-   JSON.stringify(missingLocales(partial, ['title'], LOCALES.map(l => l.id)))
+   JSON.stringify(missingLocales(partial, ['title'], ['en', 'ar', 'zh']))
    === JSON.stringify(['zh']));
 ok('an untranslated record names both',
-   JSON.stringify(missingLocales(legacy, ['title'], LOCALES.map(l => l.id)))
+   JSON.stringify(missingLocales(legacy, ['title'], ['en', 'ar', 'zh']))
    === JSON.stringify(['ar', 'zh']));
+ok('with every locale, an untranslated record names all fourteen',
+   missingLocales(legacy, ['title'], LOCALES.map(l => l.id)).length === LOCALES.length - 1);
 ok('English is never reported as a gap - it is the record\'s own field',
    !missingLocales(legacy, ['title'], LOCALES.map(l => l.id))
        .includes('en' as LocaleId));
@@ -251,8 +253,8 @@ section('6. The invariants');
 
 ok('English is the base locale', BASE_LOCALE === 'en');
 ok('the base locale is one of the three', LOCALES.some(l => l.id === BASE_LOCALE));
-ok('there are three languages, which is what the backends declare',
-   LOCALES.length === 3);
+ok('there are fifteen languages, which is what the backends declare',
+   LOCALES.length === 15);
 
 /* ------------------------------------------------------------------ *
  * 7. The template global, not just the module

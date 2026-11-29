@@ -1,5 +1,6 @@
 // services/api.ts
 import { serviceRegistry } from './config';
+import { aiLanguage } from '../i18n/runtime';
 
 export interface ApiResponse<T = any> {
     success: boolean;
@@ -224,7 +225,15 @@ export class ApiService {
         data?: any,
         headers: Record<string, string> = {}
     ): Promise<T> {
-        const url = `${baseUrl}${endpoint}`;
+        let url = `${baseUrl}${endpoint}`;
+        // Every READ names the reader's language, so a record answers with
+        // that one translation instead of all fifteen (`?lang=` in each
+        // service's utils/translations.py; unknown elsewhere, and ignored).
+        // A query parameter, never a header: a custom header forces a CORS
+        // preflight that twenty backends here would refuse (working rule 38).
+        if (method === 'GET' && !/[?&]lang=/.test(url)) {
+            url += (url.includes('?') ? '&' : '?') + 'lang=' + encodeURIComponent(aiLanguage());
+        }
 
         // Get base headers
         const baseHeaders = this.getHeaders();

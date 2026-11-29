@@ -87,5 +87,6 @@ app.use(router)
 
 // Brings the reactive locale into line with what `bootstrapLocale()` already
 // wrote onto the document, rather than applying it a second time.
-initLocale()
-app.mount('#app')
+// Waits for a lazily loaded catalogue, so the first paint is already in the
+// reader's language; a failed load still mounts, in English.
+initLocale().finally(() => app.mount('#app'))

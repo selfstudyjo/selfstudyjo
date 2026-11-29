@@ -46,8 +46,26 @@
             </button>
           </header>
 
+          <!--
+            Search, because fifteen languages is a list somebody scans rather
+            than reads. It matches the native name, the English name and the
+            code, so a reader can type the word for their language in their own
+            script or in English. Its placeholder stays untranslated for the
+            reason the whole picker does.
+          -->
+          <input
+            ref="searchBox"
+            v-model="query"
+            class="lp-search"
+            type="search"
+            dir="auto"
+            placeholder="Search · بحث · 搜索 · Поиск"
+            aria-label="Search languages"
+            autocomplete="off"
+          />
+
           <ul class="lp-list" role="listbox">
-            <li v-for="(item, i) in locales" :key="item.id">
+            <li v-for="(item, i) in shown" :key="item.id">
               <button
                 class="lp-option"
                 :class="{ 'lp-current': item.id === locale.id, 'lp-cursor': i === cursor }"
@@ -79,6 +97,8 @@
               </button>
             </li>
           </ul>
+
+          <p v-if="!shown.length" class="lp-note" dir="ltr">No language matches.</p>
 
           <p class="lp-note" dir="ltr">
             Applies everywhere, including the AI interviewer and the speakers.
@@ -129,7 +149,7 @@
  * and no async catalogue fetch — see `i18n/runtime.ts` for why the catalogues
  * are registered eagerly.
  */
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import { LOCALES, useI18n, type LocaleId } from '@/i18n/runtime';
 
@@ -141,15 +161,35 @@ const locales = LOCALES;
 const open = ref(false);
 const cursor = ref(0);
 const panel = ref<HTMLElement | null>(null);
+const searchBox = ref<HTMLInputElement | null>(null);
+const query = ref('');
+
+function fold(text: string): string {
+  return text.toLocaleLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+const shown = computed(() => {
+  const q = fold(query.value.trim());
+  if (!q) return locales;
+  return locales.filter(l =>
+    [l.nativeName, l.name, l.id, l.tag].some(field => fold(field).includes(q)));
+});
+
+watch(query, () => { cursor.value = 0; });
+
+function move(step: number): void {
+  const count = shown.value.length;
+  if (count) cursor.value = (cursor.value + step + count) % count;
+}
 
 watch(open, async isOpen => {
   if (!isOpen) return;
+  query.value = '';
   cursor.value = Math.max(0, locales.findIndex(l => l.id === locale.value.id));
-  // Focus the panel so Escape and the arrow keys reach `onKeydown` — without
-  // it the keyboard is still on the trigger and the dialog is unreachable
-  // without a mouse.
+  // Focus the search box (inside the panel, so Escape and the arrow keys still
+  // reach `onKeydown`) — typing is the fastest way through fifteen languages.
   await nextTick();
-  panel.value?.focus();
+  (searchBox.value ?? panel.value)?.focus();
 });
 
 function choose(id: LocaleId): void {
@@ -160,8 +200,10 @@ function choose(id: LocaleId): void {
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') { open.value = false; return; }
   if (event.key === 'Enter' || event.key === ' ') {
+    if (event.key === ' ' && event.target === searchBox.value) return;
     event.preventDefault();
-    choose(locales[cursor.value].id);
+    const item = shown.value[cursor.value];
+    if (item) choose(item.id);
     return;
   }
   // Up/Down rather than Left/Right, deliberately: the list is vertical, and
@@ -170,7 +212,7 @@ function onKeydown(event: KeyboardEvent): void {
   const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
   if (!step) return;
   event.preventDefault();
-  cursor.value = (cursor.value + step + locales.length) % locales.length;
+  move(step);
 }
 
 // Referenced so the prop is not reported unused by the template-only read.
@@ -311,6 +353,22 @@ void props;
 .lp-close:hover {
   background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.1);
   color: var(--sfs-text, #e8eaf6);
+}
+
+.lp-search {
+  width: 100%;
+  margin-block-end: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.18);
+  border-radius: 10px;
+  background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.25);
+  color: var(--sfs-text, #e8eaf6);
+  font: inherit;
+  min-height: max(2.4rem, 40px);
+}
+
+.lp-search::placeholder {
+  color: var(--sfs-text-muted, #a5b4fc);
 }
 
 .lp-list {

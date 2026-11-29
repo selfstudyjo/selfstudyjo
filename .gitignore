@@ -214,3 +214,4 @@ tools/search-preview/shots/
 
 # tools/topicinterview-check/smoke.mjs output
 tools/topicinterview-check/shots/
+tools/i18n-export/dist/

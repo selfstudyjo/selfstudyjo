@@ -26,7 +26,13 @@
  */
 
 /** Every locale the app can be in. `en` is the source language. */
-export type LocaleId = 'en' | 'ar' | 'zh';
+export type LocaleId =
+    | 'en' | 'ar' | 'zh'
+    | 'ru' | 'tr' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'pt' | 'hi' | 'ms' | 'th' | 'pl';
+
+/** Catalogues compiled into the entry chunk. Every other one is a JSON file
+ * loaded on demand (`runtime.ts`), filled by `_i18n/fill_ui.py`. */
+export const BUNDLED_LOCALES: readonly string[] = ['ar', 'zh'];
 
 export type Direction = 'ltr' | 'rtl';
 
@@ -155,6 +161,164 @@ export const LOCALES: readonly Locale[] = [
         // which reads to `require_complete` as a reply that was cut off.
         terminators: '。！？.!?',
     },
+    // Added 2026-11-29. A key missing from one of these catalogues renders
+    // in English, exactly as it does for ar/zh.
+    {
+        id: 'ru',
+        tag: 'ru',
+        name: 'Russian',
+        nativeName: 'Русский',
+        direction: 'ltr',
+        badge: 'Ру',
+        speechPrefix: 'ru',
+        whisper: 'ru',
+        aiName: 'Russian (русский)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'tr',
+        tag: 'tr',
+        name: 'Turkish',
+        nativeName: 'Türkçe',
+        direction: 'ltr',
+        badge: 'Tr',
+        speechPrefix: 'tr',
+        whisper: 'tr',
+        aiName: 'Turkish (Türkçe)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'ja',
+        tag: 'ja',
+        name: 'Japanese',
+        nativeName: '日本語',
+        direction: 'ltr',
+        badge: '日',
+        speechPrefix: 'ja',
+        whisper: 'ja',
+        aiName: 'Japanese (日本語, polite です/ます form)',
+        wordless: true,
+        terminators: '。！？.!?',
+    },
+    {
+        id: 'ko',
+        tag: 'ko',
+        name: 'Korean',
+        nativeName: '한국어',
+        direction: 'ltr',
+        badge: '한',
+        speechPrefix: 'ko',
+        whisper: 'ko',
+        aiName: 'Korean (한국어, polite 해요체)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'fr',
+        tag: 'fr',
+        name: 'French',
+        nativeName: 'Français',
+        direction: 'ltr',
+        badge: 'Fr',
+        speechPrefix: 'fr',
+        whisper: 'fr',
+        aiName: 'French (français)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'de',
+        tag: 'de',
+        name: 'German',
+        nativeName: 'Deutsch',
+        direction: 'ltr',
+        badge: 'De',
+        speechPrefix: 'de',
+        whisper: 'de',
+        aiName: 'German (Deutsch, Sie-form)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'es',
+        tag: 'es',
+        name: 'Spanish',
+        nativeName: 'Español',
+        direction: 'ltr',
+        badge: 'Es',
+        speechPrefix: 'es',
+        whisper: 'es',
+        aiName: 'Spanish (español, neutral international)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'pt',
+        tag: 'pt',
+        name: 'Portuguese',
+        nativeName: 'Português',
+        direction: 'ltr',
+        badge: 'Pt',
+        speechPrefix: 'pt',
+        whisper: 'pt',
+        aiName: 'Portuguese (português)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'hi',
+        tag: 'hi',
+        name: 'Hindi',
+        nativeName: 'हिन्दी',
+        direction: 'ltr',
+        badge: 'हि',
+        speechPrefix: 'hi',
+        whisper: 'hi',
+        aiName: 'Hindi (हिन्दी, Devanagari script)',
+        wordless: false,
+        terminators: '।.!?',
+    },
+    {
+        id: 'ms',
+        tag: 'ms',
+        name: 'Malay',
+        nativeName: 'Bahasa Melayu',
+        direction: 'ltr',
+        badge: 'Ms',
+        speechPrefix: 'ms',
+        whisper: 'ms',
+        aiName: 'Malay (Bahasa Melayu)',
+        wordless: false,
+        terminators: '.!?',
+    },
+    {
+        id: 'th',
+        tag: 'th',
+        name: 'Thai',
+        nativeName: 'ไทย',
+        direction: 'ltr',
+        badge: 'ท',
+        speechPrefix: 'th',
+        whisper: 'th',
+        aiName: 'Thai (ภาษาไทย)',
+        wordless: true,
+        terminators: '.!?',
+    },
+    {
+        id: 'pl',
+        tag: 'pl',
+        name: 'Polish',
+        nativeName: 'Polski',
+        direction: 'ltr',
+        badge: 'Pl',
+        speechPrefix: 'pl',
+        whisper: 'pl',
+        aiName: 'Polish (polski)',
+        wordless: false,
+        terminators: '.!?',
+    },
 ] as const;
 
 export const DEFAULT_LOCALE_ID: LocaleId = 'en';
@@ -214,7 +378,10 @@ export function isRtl(id: string): boolean {
 export function countWords(text: string, locale: Locale): number {
     const spaced = (text.match(/[^\s　]+/g) || []).length;
     if (!locale.wordless) return spaced;
-    const cjk = (text.match(/[㐀-䶿一-鿿豈-﫿]/g) || []).length;
+    // CJK ideographs and Japanese kana count one each; Thai letters run ~3
+    // to a word, so they are divided rather than counted.
+    const cjk = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/g) || []).length
+        + Math.ceil((text.match(/[\u0e00-\u0e7f]/g) || []).length / 3);
     // A wholly Latin string in a `zh` session is still a sentence somebody can
     // read, so the spaced count is not discarded — it is the floor.
     return Math.max(cjk, spaced);
