@@ -30,7 +30,7 @@ type T3 = typeof THREE_NS;
 
 export interface SlotRow { id: string; label: string; accepts: string[]; iid: string; part: string; seated: boolean }
 export interface ItemRow { iid: string; part: string; cat: string; name: string; slot: string; seated: boolean; dir?: string; plug?: string; pending?: boolean; pos?: (number | null)[] | null; mount?: string }
-export interface MatRow { lid: string; part: string; x: number; z: number; rot: number }
+export interface MatRow { lid: string; part: string; x: number; z: number; rot: number; y?: number; rx?: number; rz?: number }
 export interface DeviceView {
     name: string; type: string; model: string; items: ItemRow[]; slots: SlotRow[]; cables: string[];
     opened: boolean; stage: string; led: string; booted: boolean; posted: boolean; adhesive: boolean;
@@ -109,8 +109,9 @@ export class HardwareScene {
     private gizmoHelper: any = null;
     private gizmoStart = 0;
     private gizmoPivot: THREE_NS.Object3D | null = null;
-    private gizmoStarts = new Map<string, { x: number; z: number; ry: number }>();
-    private gizmoPivotStart = { x: 0, z: 0, ry: 0 };
+    private gizmoStarts = new Map<string, { pos: THREE_NS.Vector3; quat: THREE_NS.Quaternion }>();
+    private gizmoPivotStart: { pos: THREE_NS.Vector3; quat: THREE_NS.Quaternion } | null = null;
+    private lastBottom = new Map<string, number>();
     private airflow = true;
     private selection = new Set<string>();
     private marquee: { x: number; y: number; el: HTMLDivElement; add: boolean } | null = null;
@@ -207,7 +208,6 @@ export class HardwareScene {
         this.bindPointer();
         const gz = new TransformControls(this.camera, r.domElement);
         gz.setMode('translate');
-        gz.showY = false;
         gz.setSize(1.6);
         gz.addEventListener('dragging-changed', (e: any) => {
             this.controls.enabled = !e.value;
@@ -545,9 +545,11 @@ export class HardwareScene {
     }
 
     private placeAt(holder: THREE_NS.Object3D, pos: (number | null)[]) {
-        holder.rotation.y = pos[2] != null ? -Number(pos[2]) * Math.PI / 180 : holder.rotation.y;
+        const D = Math.PI / 180;
+        const ry = pos[2] != null ? -Number(pos[2]) * D : holder.rotation.y;
+        holder.rotation.set(Number(pos[4] || 0) * D, ry, Number(pos[5] || 0) * D);
         holder.position.set(Number(pos[0]), 0, Number(pos[1]));
-        this.snap(holder, { minY: 0 });
+        this.snap(holder, { minY: Number(pos[3] || 0) });
     }
 
     setAirflow(on: boolean) { this.airflow = on; this.applyAirflow(); }
@@ -560,9 +562,9 @@ export class HardwareScene {
         this.tool = t;
         if (this.gizmo) {
             this.gizmo.setMode(t === 'rotate' ? 'rotate' : 'translate');
-            this.gizmo.showX = t !== 'rotate';
-            this.gizmo.showZ = t !== 'rotate';
-            this.gizmo.showY = t === 'rotate';
+            this.gizmo.showX = true;
+            this.gizmo.showY = true;
+            this.gizmo.showZ = true;
         }
         this.applySnaps();
         this.attachGizmo();
@@ -613,6 +615,15 @@ export class HardwareScene {
         if (h) { h.x = x; h.z = z; }
     }
 
+    private setPose3(id: string, pos: THREE_NS.Vector3, quat?: THREE_NS.Quaternion) {
+        const g = this.groups.get(id);
+        if (!g) return;
+        g.position.copy(pos);
+        if (quat) g.quaternion.copy(quat);
+        const h = this.home.get(id);
+        if (h) h.copy(pos);
+    }
+
     /** Where nothing may be put down: the case (or the open board / laptop). */
     private keepOut(): THREE_NS.Box3 | null {
         const T = this.T;
@@ -630,13 +641,80 @@ export class HardwareScene {
         return box;
     }
 
+    /** Solid things a lowered object can come to rest on (besides the desk). */
+    private obstacles(moving: Set<string>): THREE_NS.Box3[] {
+        const T = this.T;
+        const out: THREE_NS.Box3[] = [];
+        if (this.caseBox) {
+            const c = this.caseBox;
+            out.push(new T.Box3(new T.Vector3(-c.w / 2, 0, -c.d / 2), new T.Vector3(c.w / 2, c.h, c.d / 2)));
+        }
+        for (const [id, g] of this.groups) {
+            if (moving.has(id) || id === '__inspect') continue;
+            // With a case, the case box stands for everything inside it.
+            if (this.caseBox && !this.isFree(id) && id !== '__testmonitor') continue;
+            const b = this.solidBox(g);
+            if (!b.isEmpty()) out.push(b);
+        }
+        return out;
+    }
+
+    /**
+     * Lowering stops on contact: the highest surface under the object that it
+     * was above before this step (the desk is 0). Raised as one group.
+     */
+    private restOnSurfaces(ids: string[]) {
+        const moving = new Set(ids);
+        const obs = this.obstacles(moving);
+        let lift = 0;
+        const boxes = new Map<string, THREE_NS.Box3>();
+        for (const id of ids) {
+            const g = this.groups.get(id);
+            if (!g) continue;
+            const b = this.solidBox(g);
+            boxes.set(id, b);
+            const last = this.lastBottom.get(id) ?? b.min.y;
+            let floor = 0;
+            for (const o of obs) {
+                const overlap = b.max.x > o.min.x + 0.05 && b.min.x < o.max.x - 0.05 && b.max.z > o.min.z + 0.05 && b.min.z < o.max.z - 0.05;
+                if (overlap && o.max.y <= last + 0.05) floor = Math.max(floor, o.max.y);
+            }
+            lift = Math.max(lift, floor - b.min.y);
+        }
+        for (const id of ids) {
+            const g = this.groups.get(id);
+            const b = boxes.get(id);
+            if (!g || !b) continue;
+            if (lift > 0) {
+                g.position.y += lift;
+                const h = this.home.get(id);
+                if (h) h.y = g.position.y;
+            }
+            this.lastBottom.set(id, b.min.y + Math.max(0, lift));
+        }
+    }
+
+    /** The nearest free slot for this part within reach of where it is now. */
+    private nearestSlot(partId: string, cat: string, center: THREE_NS.Vector3, reach = 9): string {
+        this.showTargets(cat, partId);
+        let best = '';
+        let bestD = reach;
+        for (const t of this.targets) {
+            const d = t.position.distanceTo(center);
+            if (d < bestD) { bestD = d; best = String(t.userData.slot); }
+        }
+        this.clearTargets();
+        return best;
+    }
+
     /** Push a free object out of the keep-out zone; returns a message when moved. */
     private pushOut(id: string): string {
         const g = this.groups.get(id);
         const ko = this.keepOut();
         if (!g || !ko) return '';
-        const b = this.bbox(g);
+        const b = this.solidBox(g);
         if (b.max.x <= ko.min.x || b.min.x >= ko.max.x || b.max.z <= ko.min.z || b.min.z >= ko.max.z) return '';
+        if (b.min.y >= ko.max.y - 1.5) return '';   // standing on top of the case
         const moves = [
             { dx: ko.max.x - b.min.x + 0.5, dz: 0 }, { dx: ko.min.x - b.max.x - 0.5, dz: 0 },
             { dx: 0, dz: ko.max.z - b.min.z + 0.5 }, { dx: 0, dz: ko.min.z - b.max.z - 0.5 },
@@ -650,9 +728,20 @@ export class HardwareScene {
     /** The hw command that stores a free object's current pose. */
     private poseCommand(id: string): string {
         const g = this.groups.get(id)!;
-        const deg = ((Math.round(-g.rotation.y * 180 / Math.PI) % 360) + 360) % 360;
+        const R = 180 / Math.PI;
+        const e = new this.T.Euler().setFromQuaternion(g.quaternion, 'XYZ');
+        const norm = (v: number) => ((Math.round(v) % 360) + 360) % 360;
+        const deg = norm(-e.y * R), rx = norm(e.x * R), rz = norm(e.z * R);
         const x = round(g.position.x), z = round(g.position.z);
-        if (id.startsWith('mat:')) return `mat move ${id.slice(4)} --x ${x} --z ${z} --rot ${deg}`;
+        const y = Math.max(0, round(this.solidBox(g).min.y));
+        let stored: { y?: number; rx?: number; rz?: number } = {};
+        if (id.startsWith('mat:')) stored = this.mat.find(m => 'mat:' + m.lid === id) || {};
+        else { const pos = this.itemOf(id)?.pos || []; stored = { y: Number(pos[3] || 0), rx: Number(pos[4] || 0), rz: Number(pos[5] || 0) }; }
+        let extra = '';
+        if (y > 0.05 || (stored.y || 0) > 0) extra += ` --y ${y}`;
+        if (rx || stored.rx) extra += ` --rx ${rx}`;
+        if (rz || stored.rz) extra += ` --rz ${rz}`;
+        if (id.startsWith('mat:')) return `mat move ${id.slice(4)} --x ${x} --z ${z} --rot ${deg}${extra}`;
         const it = this.itemOf(id)!;
         if (it.cat === 'peripheral' && this.part(it.part)?.spec.kind === 'webcam') {
             const mon = this.view!.items.find(i => i.cat === 'monitor');
@@ -662,11 +751,26 @@ export class HardwareScene {
                 if (x > mb.min.x - 2 && x < mb.max.x + 2 && z > mb.min.z - 4 && z < mb.max.z + 4) return `place ${id} --on monitor`;
             }
         }
-        return `place ${id} --x ${x} --z ${z} --rot ${deg}`;
+        return `place ${id} --x ${x} --z ${z} --rot ${deg}${extra}`;
     }
 
     /** Store the poses of free objects after a drag (one undo step). */
     private commitFree(ids: string[]) {
+        // A loose part let go inside the case goes into the nearest matching slot.
+        if (ids.length === 1 && ids[0].startsWith('mat:') && this.caseBox) {
+            const id = ids[0];
+            const g = this.groups.get(id);
+            const row = this.mat.find(m => 'mat:' + m.lid === id);
+            const p = row ? this.part(row.part) : null;
+            const ko = this.keepOut();
+            if (g && p && ko) {
+                const c = this.solidBox(g).getCenter(new this.T.Vector3());
+                if (c.x > ko.min.x && c.x < ko.max.x && c.z > ko.min.z && c.z < ko.max.z && c.y < ko.max.y) {
+                    const slot = this.nearestSlot(row!.part, p.cat, c);
+                    if (slot) { this.ev.commands([`install ${row!.lid} --slot ${slot}`]); return; }
+                }
+            }
+        }
         const notes: string[] = [];
         const lines: string[] = [];
         for (const id of ids) {
@@ -684,27 +788,18 @@ export class HardwareScene {
         const it = this.itemOf(id);
         const g = this.groups.get(id);
         if (!it || !g) return;
-        const b = this.bbox(g);
-        const c = b.getCenter(new this.T.Vector3());
-        this.showTargets(it.cat, it.part);
-        let best: THREE_NS.Mesh | null = null;
-        let bestD = 7;
-        for (const t of this.targets) {
-            const d = Math.hypot(t.position.x - c.x, t.position.z - c.z);
-            if (d < bestD) { bestD = d; best = t; }
-        }
-        const slot = best ? String(best.userData.slot) : '';
-        this.clearTargets();
+        const c = this.solidBox(g).getCenter(new this.T.Vector3());
+        const slot = this.nearestSlot(it.part, it.cat, c);
         const ko = this.keepOut();
         const outside = !ko || c.x < ko.min.x || c.x > ko.max.x || c.z < ko.min.z || c.z > ko.max.z;
-        const home = this.home.get(id);
+        const st = this.gizmoStarts.get(id);
         if (slot && slot !== it.slot) {
             this.ev.commands([`remove ${id}`, `install ${it.part} --slot ${slot}`]);
         } else if (outside) {
-            this.ev.commands([`remove ${id} --to-mat --x ${round(c.x)} --z ${round(c.z)}`]);
+            this.ev.commands([`remove ${id} --to-mat --x ${round(Math.max(-70, Math.min(70, c.x)))} --z ${round(Math.max(-45, Math.min(46, c.z)))}`]);
         } else {
-            if (home) g.position.copy(home);
-            this.ev.hover(`${it.name} only fits a matching slot - drop it on a glowing slot, or outside the case to take it out.`);
+            if (st) this.setPose3(id, st.pos, st.quat);
+            this.ev.hover(`${it.name} only fits a matching slot - bring it to a glowing slot, or out of the case to take it out.`);
         }
     }
 
@@ -762,8 +857,8 @@ export class HardwareScene {
         const box = new T.Box3();
         for (const id of ids) box.union(this.bbox(this.groups.get(id)!));
         const c = box.getCenter(new T.Vector3());
-        this.gizmoPivot.position.set(c.x, 0, c.z);
-        this.gizmoPivot.rotation.set(0, 0, 0);
+        this.gizmoPivot.position.copy(c);
+        this.gizmoPivot.quaternion.identity();
         gz.attach(this.gizmoPivot);
     }
 
@@ -773,53 +868,97 @@ export class HardwareScene {
 
     private beginGizmo() {
         this.gizmoStarts.clear();
-        for (const id of this.gizmoIds()) this.gizmoStarts.set(id, this.holderPose(id));
+        this.lastBottom.clear();
+        for (const id of this.gizmoIds()) {
+            const g = this.groups.get(id)!;
+            this.gizmoStarts.set(id, { pos: g.position.clone(), quat: g.quaternion.clone() });
+            this.lastBottom.set(id, this.solidBox(g).min.y);
+        }
         const o = this.gizmo?.object as THREE_NS.Object3D | undefined;
-        if (o) this.gizmoPivotStart = { x: o.position.x, z: o.position.z, ry: o.rotation.y };
-        this.gizmoStart = o?.rotation.y || 0;
+        this.gizmoPivotStart = o ? { pos: o.position.clone(), quat: o.quaternion.clone() } : null;
+        // One loose part: light the slots it could go into while it is carried.
+        const ids = this.gizmoIds();
+        if (ids.length === 1 && ids[0].startsWith('mat:') && this.tool === 'move') {
+            const row = this.mat.find(m => 'mat:' + m.lid === ids[0]);
+            const p = row ? this.part(row.part) : null;
+            if (row && p) this.showTargets(p.cat, row.part);
+        }
     }
 
     private gizmoMoved() {
         const o = this.gizmo?.object as THREE_NS.Object3D | undefined;
         if (!o) return;
-        o.position.y = o === this.gizmoPivot ? 0 : o.position.y;
-        if (o !== this.gizmoPivot) {
-            const id = o.userData.iid ? String(o.userData.iid) : o.userData.loose ? 'mat:' + o.userData.loose : '';
+        const ids = this.gizmoIds();
+        if (o === this.gizmoPivot && this.gizmoPivotStart) {
+            const p0 = this.gizmoPivotStart;
+            const dq = o.quaternion.clone().multiply(p0.quat.clone().invert());
+            const dp = o.position.clone().sub(p0.pos);
+            for (const [id, st] of this.gizmoStarts) {
+                const rel = st.pos.clone().sub(p0.pos).applyQuaternion(dq);
+                const pos = p0.pos.clone().add(dp).add(rel);
+                this.setPose3(id, pos, this.isFree(id) ? dq.clone().multiply(st.quat) : undefined);
+            }
+        } else {
+            const id = ids[0];
             const h = id && this.isFree(id) ? this.home.get(id) : null;
-            if (h) { h.x = o.position.x; h.z = o.position.z; }
-            return;
+            if (h) h.copy(o.position);
         }
-        const p0 = this.gizmoPivotStart;
-        const dx = o.position.x - p0.x, dz = o.position.z - p0.z, dr = o.rotation.y - p0.ry;
-        const cos = Math.cos(dr), sin = Math.sin(dr);
-        for (const [id, st] of this.gizmoStarts) {
-            const rx = st.x - p0.x, rz = st.z - p0.z;
-            const nx = p0.x + dx + rx * cos + rz * sin;
-            const nz = p0.z + dz - rx * sin + rz * cos;
-            this.setPose(id, nx, nz, this.isFree(id) ? st.ry + dr : undefined);
+        const free = ids.filter(id => this.isFree(id));
+        if (free.length) this.restOnSurfaces(free);
+        if (this.targets.length && ids.length === 1) {
+            const g = this.groups.get(ids[0]);
+            if (g) {
+                const c = this.solidBox(g).getCenter(new this.T.Vector3());
+                let best: THREE_NS.Mesh | null = null;
+                let bestD = 9;
+                for (const t of this.targets) { const d = t.position.distanceTo(c); if (d < bestD) { bestD = d; best = t; } }
+                this.setHoverTarget(best);
+            }
         }
+    }
+
+    /** The airflow direction of a fan / cooler holder, in its own frame. */
+    private airflowLocal(g: THREE_NS.Object3D): THREE_NS.Vector3 | null {
+        let arrow: THREE_NS.Object3D | null = null;
+        g.traverse(o => { if (!arrow && o.userData.airArrow && o.children.length) arrow = o; });
+        if (!arrow) return null;
+        g.updateMatrixWorld(true);
+        const qa = (arrow as THREE_NS.Object3D).getWorldQuaternion(new this.T.Quaternion());
+        const qg = g.getWorldQuaternion(new this.T.Quaternion()).invert();
+        return new this.T.Vector3(0, 1, 0).applyQuaternion(qg.multiply(qa));
     }
 
     /** The gizmo was let go: turn the new poses into engine commands. */
     private commitGizmo() {
         const o = this.gizmo?.object as THREE_NS.Object3D | undefined;
+        this.clearTargets();
+        this.hoverTarget = null;
         if (!o) return;
         const ids = this.gizmoIds();
         if (this.tool === 'rotate') {
-            const d0 = o === this.gizmoPivot ? this.gizmoPivotStart.ry : this.gizmoStart;
-            let d = Math.round((o.rotation.y - d0) * 180 / Math.PI);
-            d = ((d % 360) + 360) % 360;
-            if (!d) return;
             const lines: string[] = [];
             for (const id of ids) {
-                if (this.isFree(id)) { lines.push(this.poseCommand(id)); continue; }
-                const st = this.gizmoStarts.get(id);
                 const g = this.groups.get(id);
-                if (g && st) { g.rotation.y = st.ry; this.setPose(id, st.x, st.z); }
+                const st = this.gizmoStarts.get(id);
+                if (!g || !st) continue;
+                if (this.isFree(id)) {
+                    if (g.quaternion.angleTo(st.quat) > 0.01 || g.position.distanceTo(st.pos) > 0.01) {
+                        this.restOnSurfaces([id]);
+                        lines.push(this.poseCommand(id));
+                    }
+                    continue;
+                }
                 const it = this.itemOf(id);
-                if (!it) continue;
-                if (it.cat === 'case_fan' || (it.cat === 'cooler' && it.dir)) {
-                    if (Math.abs(d - 180) > 20) { this.ev.hover('A fan has to face along the airflow path - turn it a full 180 degrees to reverse it.'); continue; }
+                const turned = g.quaternion.clone();
+                const a = this.airflowLocal(g);
+                this.setPose3(id, st.pos, st.quat);
+                if (!it || turned.angleTo(st.quat) < 0.05) continue;
+                if (a && (it.cat === 'case_fan' || (it.cat === 'cooler' && it.dir))) {
+                    const v0 = a.clone().applyQuaternion(st.quat);
+                    const v1 = a.clone().applyQuaternion(turned);
+                    const dot = v0.dot(v1);
+                    if (dot > 0.7) continue;   // spun about its own axis: same airflow
+                    if (dot > -0.7) { this.ev.hover('A fan has to face along the airflow path - flip it over (180 degrees) to reverse it.'); continue; }
                     const next = it.cat === 'case_fan' ? (it.dir === 'exhaust' ? 'intake' : 'exhaust') : (it.dir === 'front' ? 'rear' : 'front');
                     lines.push(`orient ${id} ${next}`);
                 } else {
@@ -836,7 +975,7 @@ export class HardwareScene {
         if (fixed.length) {
             for (const id of fixed) {
                 const st = this.gizmoStarts.get(id);
-                if (st) this.setPose(id, st.x, st.z);
+                if (st) this.setPose3(id, st.pos, st.quat);
             }
             this.ev.hover('Installed parts move one at a time (into another slot, or out onto the mat).');
         }
@@ -933,10 +1072,11 @@ export class HardwareScene {
             model.traverse((o: any) => { if (o.userData.screen && o.material) o.material = new T.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.2 }); });
             const holder = new T.Group();
             holder.add(model);
-            holder.rotation.y = -(row.rot || 0) * Math.PI / 180;
+            const D = Math.PI / 180;
+            holder.rotation.set((row.rx || 0) * D, -(row.rot || 0) * D, (row.rz || 0) * D);
             this.matGroup.add(holder);
-            const b = this.bbox(holder);
-            holder.position.set(row.x, -b.min.y + 0.02, row.z);
+            holder.position.set(row.x, 0, row.z);
+            this.snap(holder, { minY: (row.y || 0) + 0.02 });
             holder.userData.loose = row.lid;
             holder.userData.name = `${p.name} (loose on the mat)`;
             holder.userData.labels = model.userData.labels || [];

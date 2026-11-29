@@ -18,8 +18,8 @@
       <span class="hb-sep" />
       <div class="hb-seg" role="group" aria-label="Tool">
         <button type="button" :class="{ on: tool === 'select' }" :aria-pressed="tool === 'select'" title="Select (Q or Ctrl+1): click a part, Shift+click to add, drag on empty space to box-select. Drag any part to move it." @click="setTool('select')">Select <kbd>Q</kbd></button>
-        <button type="button" :class="{ on: tool === 'move' }" :aria-pressed="tool === 'move'" title="Move (W or Ctrl+2): arrows on the selection move it along X / Z in snap steps" @click="setTool('move')">Move <kbd>W</kbd></button>
-        <button type="button" :class="{ on: tool === 'rotate' }" :aria-pressed="tool === 'rotate'" title="Rotate (E or Ctrl+4): turn the ring around the selection. Turn a fan 180 degrees to reverse its airflow" @click="setTool('rotate')">Rotate <kbd>E</kbd></button>
+        <button type="button" :class="{ on: tool === 'move' }" :aria-pressed="tool === 'move'" title="Move (W or Ctrl+2): drag the red / blue arrows to slide it, the green arrow to lift or lower it (it stops on the desk or on whatever is below). Carry a loose part into the case to install it in the nearest glowing slot" @click="setTool('move')">Move <kbd>W</kbd></button>
+        <button type="button" :class="{ on: tool === 'rotate' }" :aria-pressed="tool === 'rotate'" title="Rotate (E or Ctrl+4): three rings turn it about any axis (tilt, flip, turn). Flip an installed fan over to reverse its airflow" @click="setTool('rotate')">Rotate <kbd>E</kbd></button>
       </div>
       <label class="hb-snap" title="Move snap: grid step in cm (off = free)">
         <span>Move</span>
@@ -141,7 +141,7 @@
             <button type="button" aria-label="Dismiss" @click="api.dismiss(f.id)">×</button>
           </div>
         </div>
-        <p class="hb-help">Left-drag a part to move it · drag on empty space to box-select, Shift+click to add · right-drag orbits, middle-drag pans, wheel zooms · R rotates · Del deletes · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicates · F frames the selection · drop on a <span class="hb-glow">glowing</span> slot to install</p>
+        <p class="hb-help">Left-drag a part to move it · Move tool: green arrow lifts / lowers · Rotate tool: three rings, any direction · drag on empty space to box-select, Shift+click to add · right-drag orbits, middle-drag pans, wheel zooms · R rotates · Del deletes · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicates · F frames the selection · drop on a <span class="hb-glow">glowing</span> slot to install</p>
       </section>
 
       <!-- ===== Status, assistant, tools ===== -->
