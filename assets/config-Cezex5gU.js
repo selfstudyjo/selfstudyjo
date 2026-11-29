@@ -1,0 +1,1 @@
+import{Ur as e}from"./index-BpeKkapr.js";export{e as serviceRegistry};
