@@ -24,11 +24,14 @@ const studio: Catalogue = {
     /* ---------------------------------------------------------------- *
      * Roblox — the two tools
      * ---------------------------------------------------------------- */
-    '🎨 Part Designer': '🎨 部件设计器',
     'Part Designer': '部件设计器',
-    'Roblox Animation Studio': 'Roblox 动画工作室',
-    'Create, preview & export Lua animation scripts for Roblox':
-        '为 Roblox 创建、预览并导出 Lua 动画脚本',
+    'Roblox Creator Studio': 'Roblox 创作者工作室',
+    'Create items and maps with AI, build in Studio, publish and sell on Roblox':
+        '用 AI 创建物品和地图，在 Studio 中搭建，并在 Roblox 上发布和出售',
+    'Create Item': '创建物品',
+    'Map Builder': '地图生成器',
+    'Publish & Sell': '发布与出售',
+    'Roblox tools': 'Roblox 工具',
     '🤖 AI Part Generator': '🤖 AI 部件生成器',
     '🤖 AI Generate': '🤖 AI 生成',
     'Describe what to build. AI creates it with hierarchy (root + children), proper shapes and materials. All parts anchored.':
@@ -54,7 +57,6 @@ const studio: Catalogue = {
     'Best For': '最适合',
     '💀 Kill Player on Touch': '💀 触碰即淘汰玩家',
 
-    '🎬 Animations': '🎬 动画',
     'Animations': '动画',
     'Animation': '动画',
     'Custom Animation': '自定义动画',

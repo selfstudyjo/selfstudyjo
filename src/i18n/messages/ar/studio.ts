@@ -30,11 +30,14 @@ const studio: Catalogue = {
     /* ---------------------------------------------------------------- *
      * Roblox — the two tools
      * ---------------------------------------------------------------- */
-    '🎨 Part Designer': '🎨 مصمّم الأجزاء',
     'Part Designer': 'مصمّم الأجزاء',
-    'Roblox Animation Studio': 'استوديو التحريك لـ Roblox',
-    'Create, preview & export Lua animation scripts for Roblox':
-        'أنشئ نصوص تحريك Lua لـ Roblox وعاينها وصدّرها',
+    'Roblox Creator Studio': 'استوديو صنّاع Roblox',
+    'Create items and maps with AI, build in Studio, publish and sell on Roblox':
+        'أنشئ العناصر والخرائط بالذكاء الاصطناعي، وابنِها في الاستوديو، ثم انشرها وبِعها على Roblox',
+    'Create Item': 'إنشاء عنصر',
+    'Map Builder': 'منشئ الخرائط',
+    'Publish & Sell': 'النشر والبيع',
+    'Roblox tools': 'أدوات Roblox',
     '🤖 AI Part Generator': '🤖 مُنشئ الأجزاء بالذكاء الاصطناعي',
     '🤖 AI Generate': '🤖 إنشاء بالذكاء الاصطناعي',
     'Describe what to build. AI creates it with hierarchy (root + children), proper shapes and materials. All parts anchored.':
@@ -60,7 +63,6 @@ const studio: Catalogue = {
     'Best For': 'الأفضل لـ',
     '💀 Kill Player on Touch': '💀 قتل اللاعب عند اللمس',
 
-    '🎬 Animations': '🎬 الحركات',
     'Animations': 'الحركات',
     'Animation': 'حركة',
     'Custom Animation': 'حركة مخصَّصة',

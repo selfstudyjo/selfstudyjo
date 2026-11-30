@@ -1,35 +1,42 @@
 <template>
   <div class="roblox-tool">
     <!-- ═══ Header ═══ -->
-    <div class="roblox-header">
+    <header class="roblox-header rk-header">
       <div class="header-content">
         <div class="header-left">
-          <div class="header-icon">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v16H4V4zm2 2v12h12V6H6zm3 3h6v6H9V9z"/></svg>
+          <div class="header-icon rk-logo" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M5.2 2 2 18.8 18.8 22 22 5.2 5.2 2Zm8.3 13.9-5.4-1 1-5.4 5.4 1-1 5.4Z"/></svg>
           </div>
           <div>
-            <h1>{{ $t('Roblox Animation Studio') }}</h1>
-            <p class="header-subtitle">{{ $t('Create, preview & export Lua animation scripts for Roblox') }}</p>
+            <h1>{{ $t('Roblox Creator Studio') }}</h1>
+            <p class="header-subtitle">{{ $t('Create items and maps with AI, build in Studio, publish and sell on Roblox') }}</p>
           </div>
-        </div>
-        <div class="header-actions">
-          <div class="tool-tabs-header">
-            <button :class="['tool-tab-btn',{active:activeTool==='animations'}]" @click="switchTool('animations')">{{ $t('🎬 Animations') }}</button>
-            <button :class="['tool-tab-btn',{active:activeTool==='design'}]" @click="switchTool('design')">{{ $t('🎨 Part Designer') }}</button>
-          </div>
-          <template v-if="activeTool==='animations'">
-            <button class="btn-secondary" @click="showCustomRequest=true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-              {{ $t('Custom Animation') }}
-            </button>
-            <button v-if="isAdmin" class="btn-secondary admin-btn" @click="showAdminCreate=true">{{ $t('⚙️ Add Animation') }}</button>
-            <select v-model="selectedCharacter" class="character-select" @change="updateCharacter">
-              <option v-for="c in characters" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
-          </template>
         </div>
       </div>
-    </div>
+      <nav class="rk-nav" role="tablist" :aria-label="$t('Roblox tools')">
+        <button v-for="tb in tabs" :key="tb.id" type="button" role="tab" :aria-selected="activeTool===tb.id"
+                :class="['rk-nav__tab',{ 'is-on': activeTool===tb.id }]" @click="switchTool(tb.id)">
+          <span class="rk-nav__i" aria-hidden="true">{{ tb.icon }}</span><span>{{ $t(tb.label) }}</span>
+        </button>
+      </nav>
+      <div v-if="activeTool==='animations'" class="header-actions rk-subbar">
+        <button class="btn-secondary" @click="showCustomRequest=true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          {{ $t('Custom Animation') }}
+        </button>
+        <button v-if="isAdmin" class="btn-secondary admin-btn" @click="showAdminCreate=true">{{ $t('⚙️ Add Animation') }}</button>
+        <select v-model="selectedCharacter" class="character-select" @change="updateCharacter">
+          <option v-for="c in characters" :key="c.id" :value="c.id">{{ c.name }}</option>
+        </select>
+      </div>
+    </header>
+
+    <!-- ═══ HOME / STUDIO / CREATE / MAPS / GUIDES (lazy, kept alive once opened) ═══ -->
+    <div v-if="opened.has('home')" v-show="activeTool==='home'" class="rk-tabpanel"><RobloxHome @go="switchTool($event as ToolId)" /></div>
+    <div v-if="opened.has('studio')" v-show="activeTool==='studio'" class="rk-tabpanel"><RobloxStudio :initial="studioDesign" @guide="openGuide" /></div>
+    <div v-if="opened.has('create')" v-show="activeTool==='create'" class="rk-tabpanel"><RobloxCreateItem @studio="openStudio" @guide="openGuide" /></div>
+    <div v-if="opened.has('maps')" v-show="activeTool==='maps'" class="rk-tabpanel"><RobloxMapBuilder @studio="openStudio" @guide="openGuide" /></div>
+    <div v-if="opened.has('guides')" v-show="activeTool==='guides'" class="rk-tabpanel"><RobloxGuides :design="guideDesign" :guide-id="guideId" /></div>
 
     <!-- ═══ ANIMATIONS TAB ═══ -->
     <div v-show="activeTool==='animations'" class="roblox-content">
@@ -327,7 +334,35 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent, reactive, shallowRef } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import type { KitDesign } from '@/services/robloxKit.service';
+
+// Each new tool is its own chunk, fetched the first time its tab is opened.
+const RobloxHome = defineAsyncComponent(() => import('@/components/roblox/RobloxHome.vue'));
+const RobloxStudio = defineAsyncComponent(() => import('@/components/roblox/RobloxStudio.vue'));
+const RobloxCreateItem = defineAsyncComponent(() => import('@/components/roblox/RobloxCreateItem.vue'));
+const RobloxMapBuilder = defineAsyncComponent(() => import('@/components/roblox/RobloxMapBuilder.vue'));
+const RobloxGuides = defineAsyncComponent(() => import('@/components/roblox/RobloxGuides.vue'));
+type ToolId = 'home'|'studio'|'create'|'maps'|'guides'|'animations'|'design';
+const tabs: Array<{ id: ToolId; icon: string; label: string }> = [
+  { id: 'home', icon: '🏠', label: 'Home' }, { id: 'studio', icon: '🛠', label: 'Studio' },
+  { id: 'create', icon: '✨', label: 'Create Item' }, { id: 'maps', icon: '🗺️', label: 'Map Builder' },
+  { id: 'guides', icon: '💰', label: 'Publish & Sell' }, { id: 'animations', icon: '🎬', label: 'Animations' },
+  { id: 'design', icon: '🎨', label: 'Part Designer' },
+];
+const route = useRoute();
+const router = useRouter();
+const opened = reactive(new Set<ToolId>());
+const studioDesign = shallowRef<KitDesign | null>(null);
+const guideDesign = shallowRef<KitDesign | null>(null);
+const guideId = ref<string | null>(null);
+function openStudio(d: KitDesign) { studioDesign.value = JSON.parse(JSON.stringify(d)); switchTool('studio'); }
+function openGuide(d: KitDesign) {
+  guideDesign.value = d;
+  guideId.value = d.meta?.kind === 'map' ? 'publish-map' : d.className === 'Tool' ? 'sell-gamepass' : 'sell-store';
+  switchTool('guides');
+}
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
@@ -352,7 +387,7 @@ const characters: CharDef[] = [
 ];
 
 // State
-const activeTool = ref<'animations'|'design'>('animations');
+const activeTool = ref<ToolId>('home');
 const toastMsg = ref(''); const toastType = ref('success');
 const loadingAnimations = ref(false);
 const allSystemAnimations = ref<RobloxAnimation[]>([]);
@@ -794,7 +829,15 @@ async function execDesignAI(){
 
 async function copyCode(){if(!currentAnim.value)return;try{await navigator.clipboard.writeText(currentAnim.value.luaCode);copySuccess.value=true;showToast('Copied!');setTimeout(()=>{copySuccess.value=false},2000)}catch{showToast('Failed','error')}}
 
-async function switchTool(t:'animations'|'design'){activeTool.value=t;await nextTick();if(t==='animations')ensureAnimScene();else{ensureDesignScene();await loadDesigns()}}
+async function switchTool(t:ToolId){
+  if(!tabs.some(x=>x.id===t))t='home';
+  activeTool.value=t;opened.add(t);
+  if(route.query.tab!==t)router.replace({query:{...route.query,tab:t}}).catch(()=>{});
+  await nextTick();
+  if(t==='animations'){ensureAnimScene();onResize()}
+  else if(t==='design'){ensureDesignScene();onResize();await loadDesigns()}
+}
+watch(()=>route.query.tab,(q)=>{if(typeof q==='string'&&q!==activeTool.value)switchTool(q as ToolId)});
 
 function onResize(){
   if(threeContainer.value&&aRenderer&&aCamera){aCamera.aspect=threeContainer.value.clientWidth/threeContainer.value.clientHeight;aCamera.updateProjectionMatrix();aRenderer.setSize(threeContainer.value.clientWidth,threeContainer.value.clientHeight)}
@@ -803,8 +846,9 @@ function onResize(){
 
 watch(designParts,()=>{if(designReady)rebuildDesignPreview()},{deep:true});
 
-onMounted(async()=>{await nextTick();initAnimScene();await loadAnimations();window.addEventListener('resize',onResize)});
+onMounted(async()=>{window.addEventListener('resize',onResize);await switchTool(((route.query.tab as string)||'home') as ToolId);await loadAnimations()});
 onUnmounted(()=>{window.removeEventListener('resize',onResize);disposeAnimScene();disposeDesignScene()});
 </script>
 
 <style src="@/assets/css/roblox-tool.css"></style>
+<style src="@/assets/css/roblox-kit.css"></style>

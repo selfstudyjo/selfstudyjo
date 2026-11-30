@@ -1,0 +1,240 @@
+/* src/assets/css/roblox-kit.css
+ *
+ * The Creator Kit tabs (Home, Create Item, Map Builder, Publish & Sell) and the
+ * page header. Loaded with a bare <style src> from RobloxTool.vue, so it is
+ * global once loaded: EVERY selector is anchored on `.roblox-tool` and every
+ * class is `rk-`-prefixed (see roblox-tool.css for why that matters here).
+ * Colours are theme tokens with fallbacks, so all ten galaxies - the light ones
+ * included - stay readable. The Studio and the guide's mock UI are product
+ * replicas and carry their own palette in their scoped styles.
+ */
+
+.roblox-tool { --rk-radius: 16px; --rk-gap: clamp(0.75rem, 1.6vw, 1.25rem);
+  --rk-surface: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.07); --rk-line: rgb(var(--sfs-line-rgb, 255 255 255) / 0.14);
+  --rk-accent: var(--sfs-accent, #667eea); }
+
+/* ─── header + tab bar ─── */
+.roblox-tool .rk-header { display: grid; gap: 0.8rem; padding: clamp(0.9rem, 2.2vw, 1.5rem) clamp(0.9rem, 3vw, 2rem) 0.7rem;
+  background: linear-gradient(120deg, rgb(var(--sfs-accent-rgb, 102 126 234) / 0.22), rgb(var(--sfs-tint-rgb, 255 255 255) / 0.03) 60%);
+  border-bottom: 1px solid var(--rk-line); position: relative; overflow: hidden; }
+.roblox-tool .rk-header::after { content: ''; position: absolute; inset: auto -10% -60% 40%; height: 140%; pointer-events: none;
+  background: radial-gradient(closest-side, rgb(var(--sfs-accent-rgb, 102 126 234) / 0.18), transparent); }
+.roblox-tool .rk-logo { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 14px; color: var(--sfs-on-accent, #fff);
+  background: linear-gradient(135deg, var(--sfs-accent, #667eea), var(--sfs-accent-2, #764ba2)); box-shadow: 0 8px 24px rgb(var(--sfs-shade-rgb, 0 0 0) / 0.3);
+  transform: rotate(-8deg); }
+.roblox-tool .rk-nav { position: relative; z-index: 1; display: flex; gap: 0.35rem; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.2rem; }
+.roblox-tool .rk-nav__tab { display: inline-flex; align-items: center; gap: 0.45rem; flex: 0 0 auto; padding: 0.55rem 0.95rem; border-radius: 999px;
+  border: 1px solid var(--rk-line); background: var(--rk-surface); color: var(--sfs-text, #e8e8f0); font-weight: 600; font-size: 0.92rem; cursor: pointer;
+  transition: background 0.18s, border-color 0.18s, transform 0.18s, box-shadow 0.18s; }
+.roblox-tool .rk-nav__tab:hover { transform: translateY(-1px); border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.6); }
+.roblox-tool .rk-nav__tab.is-on { background: var(--sfs-accent, #667eea); border-color: transparent; color: var(--sfs-on-accent, #fff);
+  box-shadow: 0 6px 18px rgb(var(--sfs-accent-rgb, 102 126 234) / 0.35); }
+.roblox-tool .rk-nav__tab:focus-visible { outline: 2px solid var(--sfs-accent-text, #a5b4fc); outline-offset: 2px; }
+.roblox-tool .rk-nav__i { font-size: 1.05em; }
+.roblox-tool .rk-subbar { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.roblox-tool .rk-tabpanel { padding: var(--rk-gap) clamp(0.6rem, 2.4vw, 1.75rem) 2rem; animation: rk-in 0.35s ease both; min-width: 0; }
+
+/* ─── layout ─── */
+.roblox-tool .rk-page { display: grid; gap: var(--rk-gap); grid-template-columns: minmax(0, clamp(280px, 30%, 400px)) minmax(0, 1fr); align-items: start; }
+.roblox-tool .rk-side, .roblox-tool .rk-main { display: grid; gap: var(--rk-gap); min-width: 0; }
+.roblox-tool .rk-side { position: sticky; top: 0.75rem; max-height: calc(100dvh - 1.5rem); overflow-y: auto; overscroll-behavior: contain; padding-inline-end: 0.15rem; scrollbar-width: thin; }
+.roblox-tool .rk-card, .roblox-tool .rk-stagecard { background: var(--rk-surface); border: 1px solid var(--rk-line); border-radius: var(--rk-radius);
+  padding: clamp(0.85rem, 1.6vw, 1.15rem); min-width: 0; box-shadow: 0 6px 22px rgb(var(--sfs-shade-rgb, 0 0 0) / 0.12); }
+.roblox-tool .rk-stagecard { display: grid; gap: 0.75rem; }
+.roblox-tool .rk-stagecard__head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.6rem; align-items: flex-start; }
+.roblox-tool .rk-grid2 { display: grid; gap: var(--rk-gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.roblox-tool .rk-grid3 { display: grid; gap: var(--rk-gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.roblox-tool .rk-grid3 ul, .roblox-tool .rk-grid3 ol { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: 0.3rem; }
+.roblox-tool .rk-h { margin: 0 0 0.7rem; font-size: 1rem; font-weight: 700; color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-subh { margin: 0.8rem 0 0.4rem; font-size: 0.9rem; color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-title { margin: 0; font-size: clamp(1.1rem, 2.2vw, 1.45rem); color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-muted { margin: 0.2rem 0 0; color: var(--sfs-text-muted, #b5b8d0); font-size: 0.9rem; }
+.roblox-tool .rk-hint { margin: 0.6rem 0 0; color: var(--sfs-text-muted, #b5b8d0); font-size: 0.84rem; line-height: 1.5; }
+.roblox-tool .rk-error { color: var(--sfs-danger-text, #fca5a5); margin: 0.4rem 0; }
+.roblox-tool .rk-warnText { color: var(--sfs-warning-text, #fcd34d); }
+.roblox-tool .rk-okText, .roblox-tool .rk-ok { color: var(--sfs-success-text, #86efac); }
+.roblox-tool .rk-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; margin-top: 0.6rem; }
+.roblox-tool .rk-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.4rem; }
+.roblox-tool .rk-skel { height: 7rem; border-radius: 12px; background: linear-gradient(90deg, var(--rk-surface), rgb(var(--sfs-tint-rgb, 255 255 255) / 0.14), var(--rk-surface)); background-size: 200% 100%; animation: rk-shimmer 1.2s linear infinite; }
+
+/* ─── buttons + inputs ─── */
+.roblox-tool .rk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.4rem; padding: 0.5rem 0.95rem;
+  border-radius: 11px; border: 1px solid var(--rk-line); background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.09);
+  color: var(--sfs-text, #f0f0f8); font-weight: 600; font-size: 0.9rem; cursor: pointer; white-space: nowrap;
+  transition: transform 0.15s, background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+.roblox-tool .rk-btn:hover:not(:disabled) { transform: translateY(-1px); border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.6); }
+.roblox-tool .rk-btn:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+.roblox-tool .rk-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.roblox-tool .rk-btn:focus-visible { outline: 2px solid var(--sfs-accent-text, #a5b4fc); outline-offset: 2px; }
+.roblox-tool .rk-btn--primary { background: linear-gradient(135deg, var(--sfs-accent, #667eea), var(--sfs-accent-2, #764ba2)); color: var(--sfs-on-accent, #fff); border-color: transparent;
+  box-shadow: 0 6px 18px rgb(var(--sfs-accent-rgb, 102 126 234) / 0.35); }
+.roblox-tool .rk-btn--accent { background: var(--sfs-success, #22c55e); color: var(--sfs-on-success, #062e16); border-color: transparent; }
+.roblox-tool .rk-btn--ghost { background: transparent; }
+.roblox-tool .rk-btn--sm { min-height: 1.9rem; padding: 0.25rem 0.6rem; font-size: 0.8rem; }
+.roblox-tool .rk-btn--lg { min-height: 2.9rem; padding: 0.7rem 1.3rem; font-size: 1rem; }
+.roblox-tool .rk-link { background: none; border: 0; color: var(--sfs-accent-text, #a5b4fc); text-decoration: underline; cursor: pointer; font: inherit; }
+.roblox-tool .rk-iconbtn { width: 2.2rem; height: 2.2rem; border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.25); background: rgb(0 0 0 / 0.45); color: #fff; cursor: pointer; font-size: 1rem; }
+.roblox-tool .rk-iconbtn.is-on { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.85); }
+.roblox-tool .rk-input, .roblox-tool .rk-field input:not([type="range"]):not([type="color"]):not([type="checkbox"]), .roblox-tool .rk-field select, .roblox-tool .rk-params textarea {
+  width: 100%; min-width: 0; padding: 0.55rem 0.7rem; border-radius: 10px; border: 1px solid var(--rk-line);
+  background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.28); color: var(--sfs-text, #f0f0f8); font: inherit; }
+.roblox-tool textarea.rk-input { resize: vertical; line-height: 1.5; }
+.roblox-tool .rk-input:focus, .roblox-tool .rk-field input:focus, .roblox-tool .rk-field select:focus { outline: none; border-color: var(--sfs-accent, #667eea); box-shadow: 0 0 0 3px rgb(var(--sfs-accent-rgb, 102 126 234) / 0.25); }
+.roblox-tool .rk-check { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--sfs-text, #f0f0f8); font-size: 0.9rem; }
+.roblox-tool .rk-pill { display: inline-block; padding: 0.15rem 0.6rem; margin: 0 0.25rem 0.25rem 0; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+  background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.18); color: var(--sfs-accent-text, #c7d2fe); }
+.roblox-tool .rk-badge-line { margin: 0.5rem 0 0; }
+.roblox-tool .rk-seg { display: flex; gap: 0.25rem; padding: 0.2rem; border-radius: 12px; background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.25); margin-bottom: 0.6rem; }
+.roblox-tool .rk-seg button { flex: 1; padding: 0.4rem; border: 0; border-radius: 9px; background: none; color: var(--sfs-text-muted, #b5b8d0); font-weight: 600; cursor: pointer; }
+.roblox-tool .rk-seg button.is-on { background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); }
+
+/* ─── blueprint tiles ─── */
+.roblox-tool .rk-group + .rk-group { margin-top: 0.7rem; }
+.roblox-tool .rk-group__h { margin: 0 0 0.35rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--sfs-text-muted, #b5b8d0); }
+.roblox-tool .rk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 92px), 1fr)); gap: 0.45rem; }
+.roblox-tool .rk-tile { display: grid; justify-items: center; gap: 0.25rem; padding: 0.6rem 0.35rem; border-radius: 12px; border: 1px solid var(--rk-line);
+  background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.05); color: var(--sfs-text, #f0f0f8); cursor: pointer; text-align: center;
+  transition: transform 0.18s, border-color 0.18s, background 0.18s, box-shadow 0.18s; }
+.roblox-tool .rk-tile:hover { transform: translateY(-2px); border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.6); }
+.roblox-tool .rk-tile.is-on { border-color: var(--sfs-accent, #667eea); background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.18); box-shadow: 0 0 0 2px rgb(var(--sfs-accent-rgb, 102 126 234) / 0.3); }
+.roblox-tool .rk-tile__icon { font-size: 1.6rem; line-height: 1; transition: transform 0.25s cubic-bezier(.2, 1.6, .4, 1); }
+.roblox-tool .rk-tile:hover .rk-tile__icon, .roblox-tool .rk-tile.is-on .rk-tile__icon { transform: scale(1.18) rotate(-6deg); }
+.roblox-tool .rk-tile__name { font-size: 0.78rem; font-weight: 600; line-height: 1.2; }
+.roblox-tool .rk-tiles--maps { grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr)); }
+
+/* ─── params ─── */
+.roblox-tool .rk-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 0.7rem; }
+.roblox-tool .rk-field { display: grid; gap: 0.3rem; min-width: 0; }
+.roblox-tool .rk-field--wide { grid-column: 1 / -1; }
+.roblox-tool .rk-field--inline { display: flex; align-items: center; gap: 0.5rem; flex: 1 1 12rem; }
+.roblox-tool .rk-field label, .roblox-tool .rk-field--inline { font-size: 0.82rem; font-weight: 600; color: var(--sfs-text-muted, #b5b8d0); }
+.roblox-tool .rk-range { display: flex; align-items: center; gap: 0.5rem; }
+.roblox-tool .rk-range input { flex: 1; min-width: 0; accent-color: var(--sfs-accent, #667eea); }
+.roblox-tool .rk-range output { min-width: 2.6rem; text-align: end; font-variant-numeric: tabular-nums; color: var(--sfs-text, #f0f0f8); font-size: 0.85rem; }
+.roblox-tool .rk-color { display: flex; align-items: center; gap: 0.5rem; }
+.roblox-tool .rk-color input { width: 2.6rem; height: 2rem; padding: 0; border: 1px solid var(--rk-line); border-radius: 8px; background: none; cursor: pointer; }
+.roblox-tool .rk-color code { font-size: 0.8rem; color: var(--sfs-text-muted, #b5b8d0); }
+.roblox-tool .rk-themes { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.roblox-tool .rk-theme { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.55rem; border-radius: 999px; border: 1px solid var(--rk-line);
+  background: none; color: var(--sfs-text, #f0f0f8); cursor: pointer; font-size: 0.8rem; }
+.roblox-tool .rk-theme.is-on { border-color: var(--sfs-accent, #667eea); background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.18); }
+.roblox-tool .rk-theme__sw { width: 1rem; height: 1rem; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.3); }
+
+/* ─── rarity + power ─── */
+.roblox-tool .rk-rarities { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.8rem; }
+.roblox-tool .rk-rarity { padding: 0.35rem 0.7rem; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--rk-rar) 70%, transparent);
+  background: color-mix(in srgb, var(--rk-rar) 12%, transparent); color: var(--sfs-text, #f0f0f8); font-weight: 700; font-size: 0.8rem; cursor: pointer; transition: transform 0.15s; }
+.roblox-tool .rk-rarity:hover { transform: translateY(-1px); }
+.roblox-tool .rk-rarity.is-on { background: var(--rk-rar); color: #111; box-shadow: 0 0 14px color-mix(in srgb, var(--rk-rar) 60%, transparent); }
+.roblox-tool .rk-rar-tag { padding: 0.25rem 0.8rem; border-radius: 999px; background: var(--rk-rar); color: #111; font-weight: 800; font-size: 0.8rem; box-shadow: 0 0 18px color-mix(in srgb, var(--rk-rar) 55%, transparent); }
+.roblox-tool .rk-power { margin-top: 0.6rem; }
+.roblox-tool .rk-power__bar { height: 0.6rem; border-radius: 999px; background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.35); overflow: hidden; }
+.roblox-tool .rk-power__bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--sfs-success, #22c55e), var(--sfs-warning, #f59e0b), var(--sfs-danger, #ef4444)); transition: width 0.5s cubic-bezier(.2, .8, .2, 1); }
+.roblox-tool .rk-power p { margin: 0.35rem 0 0; font-size: 0.82rem; color: var(--sfs-text-muted, #b5b8d0); }
+
+/* ─── viewport ─── */
+.roblox-tool .rk-viewport { position: relative; height: clamp(300px, 52vh, 620px); border-radius: 14px; overflow: hidden; background: #1a2436; isolation: isolate; }
+.roblox-tool .rk-viewport__host { position: absolute; inset: 0; }
+.roblox-tool .rk-viewport__empty, .roblox-tool .rk-viewport__fallback { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.5rem;
+  color: #dfe7f5; text-align: center; padding: 1rem; background: radial-gradient(circle at 50% 40%, rgb(255 255 255 / 0.08), transparent 60%); }
+.roblox-tool .rk-viewport__emptyIcon { font-size: 2.6rem; animation: rk-bob 2.4s ease-in-out infinite; }
+.roblox-tool .rk-viewport__tools { position: absolute; top: 0.6rem; right: 0.6rem; display: flex; gap: 0.35rem; }
+.roblox-tool .rk-viewport__busy { position: absolute; left: 50%; bottom: 0.8rem; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 0.5rem;
+  padding: 0.4rem 0.9rem; border-radius: 999px; background: rgb(0 0 0 / 0.7); color: #fff; font-size: 0.85rem; }
+.roblox-tool .rk-spinner { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid rgb(255 255 255 / 0.3); border-top-color: #fff; animation: rk-spin 0.8s linear infinite; }
+
+/* ─── report ─── */
+.roblox-tool .rk-report__head { display: flex; align-items: center; gap: 0.9rem; }
+.roblox-tool .rk-report__head h4 { margin: 0; color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-score { --c: var(--sfs-success, #22c55e); position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 3.6rem; height: 3.6rem; border-radius: 50%;
+  background: conic-gradient(var(--c) var(--rk-score), rgb(var(--sfs-sink-rgb, 0 0 0) / 0.35) 0); }
+.roblox-tool .rk-score.is-fail { --c: var(--sfs-danger, #ef4444); }
+.roblox-tool .rk-score::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--sfs-surface, #1d2140); }
+.roblox-tool .rk-score span { position: relative; font-weight: 800; color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-issues { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.roblox-tool .rk-issues li { display: flex; gap: 0.5rem; align-items: baseline; font-size: 0.85rem; color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-issues__tag { flex: 0 0 auto; padding: 0.05rem 0.45rem; border-radius: 6px; font-size: 0.7rem; font-weight: 800; text-transform: uppercase; }
+.roblox-tool .rk-issues .is-error .rk-issues__tag { background: var(--sfs-danger, #ef4444); color: var(--sfs-on-danger, #fff); }
+.roblox-tool .rk-issues .is-warning .rk-issues__tag { background: var(--sfs-warning, #f59e0b); color: var(--sfs-on-warning, #1a1200); }
+.roblox-tool .rk-issues .is-info .rk-issues__tag { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.3); color: var(--sfs-accent-text, #c7d2fe); }
+.roblox-tool .rk-stats { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.roblox-tool .rk-standards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; color: var(--sfs-text, #f0f0f8); font-size: 0.88rem; }
+.roblox-tool .rk-drop { display: block; margin-top: 0.4rem; padding: 0.8rem; border: 2px dashed var(--rk-line); border-radius: 12px; text-align: center; cursor: pointer;
+  color: var(--sfs-text-muted, #b5b8d0); font-size: 0.86rem; transition: border-color 0.18s, background 0.18s; }
+.roblox-tool .rk-drop:hover, .roblox-tool .rk-drop:focus-within { border-color: var(--sfs-accent, #667eea); background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.08); }
+.roblox-tool .rk-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+/* ─── guides ─── */
+.roblox-tool .rk-guidelist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.roblox-tool .rk-guidelist button { display: flex; gap: 0.6rem; width: 100%; padding: 0.6rem; border-radius: 12px; border: 1px solid transparent; background: none;
+  color: var(--sfs-text, #f0f0f8); text-align: start; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.roblox-tool .rk-guidelist button:hover { background: var(--rk-surface); }
+.roblox-tool .rk-guidelist button.is-on { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.16); border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.5); }
+.roblox-tool .rk-guidelist__i { font-size: 1.4rem; }
+.roblox-tool .rk-guidelist small { display: block; color: var(--sfs-text-muted, #b5b8d0); font-size: 0.78rem; margin-top: 0.1rem; }
+.roblox-tool .rk-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.roblox-tool .rk-steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.7rem; padding: 0.6rem; border-radius: 12px; border: 1px solid transparent; transition: background 0.2s, border-color 0.2s; color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-steps li.is-now { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.12); border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.45); }
+.roblox-tool .rk-steps p { margin: 0.2rem 0 0; line-height: 1.5; }
+.roblox-tool .rk-steps__go { width: 2rem; height: 2rem; border-radius: 50%; border: 0; background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); font-weight: 800; cursor: pointer; }
+.roblox-tool .rk-steps kbd { padding: 0.05rem 0.35rem; border-radius: 5px; border: 1px solid var(--rk-line); font-family: Consolas, monospace; }
+.roblox-tool .rk-code { position: relative; margin-top: 0.5rem; }
+.roblox-tool .rk-code .rk-btn { position: absolute; top: 0.4rem; right: 0.4rem; }
+.roblox-tool .rk-code pre { margin: 0; padding: 0.8rem; padding-top: 2.4rem; border-radius: 10px; background: #12141d; color: #d6deeb; overflow-x: auto; font: 0.8rem/1.5 Consolas, monospace; direction: ltr; text-align: left; }
+.roblox-tool .rk-advice { display: grid; gap: 0.6rem; margin-top: 0.8rem; }
+.roblox-tool .rk-advice__row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 0.6rem; align-items: center; color: var(--sfs-text, #f0f0f8); }
+.roblox-tool .rk-advice__row--top { align-items: start; }
+.roblox-tool .rk-advice__row > span { color: var(--sfs-text-muted, #b5b8d0); font-size: 0.82rem; font-weight: 700; }
+.roblox-tool .rk-advice__row p { margin: 0; line-height: 1.5; unicode-bidi: plaintext; }
+
+/* ─── home ─── */
+.roblox-tool .rk-home { display: grid; gap: calc(var(--rk-gap) * 1.3); }
+.roblox-tool .rk-hero { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--rk-gap); align-items: center; padding: clamp(1rem, 3vw, 2.2rem);
+  border-radius: 22px; border: 1px solid var(--rk-line); overflow: hidden;
+  background: radial-gradient(120% 140% at 100% 0%, rgb(var(--sfs-accent-rgb, 102 126 234) / 0.35), transparent 55%), var(--rk-surface); }
+.roblox-tool .rk-hero h2 { margin: 0.3rem 0 0.7rem; font-size: clamp(1.4rem, 3.4vw, 2.3rem); line-height: 1.15; color: var(--sfs-text, #fff); text-wrap: balance; }
+.roblox-tool .rk-hero p { color: var(--sfs-text-muted, #c4c7dd); line-height: 1.6; max-width: 60ch; }
+.roblox-tool .rk-eyebrow { margin: 0; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--sfs-accent-text, #a5b4fc) !important; }
+.roblox-tool .rk-hero__art { position: relative; height: clamp(160px, 26vw, 260px); perspective: 700px; }
+.roblox-tool .rk-cube { position: absolute; border-radius: 14px; box-shadow: inset -14px -14px 0 rgb(0 0 0 / 0.22), 0 20px 40px rgb(0 0 0 / 0.3); animation: rk-float 5s ease-in-out infinite; }
+.roblox-tool .rk-cube.c1 { left: 12%; top: 30%; width: 34%; height: 46%; background: #e74c3c; transform: rotate(-12deg); }
+.roblox-tool .rk-cube.c2 { left: 46%; top: 8%; width: 26%; height: 34%; background: #3498db; animation-delay: -1.6s; transform: rotate(10deg); }
+.roblox-tool .rk-cube.c3 { left: 58%; top: 52%; width: 30%; height: 30%; background: #f1c40f; animation-delay: -3s; transform: rotate(-4deg); }
+.roblox-tool .rk-orb { position: absolute; left: 30%; top: 2%; width: 15%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #00e5ff 40%, #0277bd);
+  box-shadow: 0 0 30px #00e5ff; animation: rk-float 3.6s ease-in-out infinite; }
+.roblox-tool .rk-flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 0.6rem; counter-reset: s; }
+.roblox-tool .rk-flow__step { position: relative; display: grid; gap: 0.2rem; padding: 0.9rem; border-radius: 14px; background: var(--rk-surface); border: 1px solid var(--rk-line);
+  color: var(--sfs-text, #f0f0f8); animation: rk-in 0.45s ease both; }
+.roblox-tool .rk-flow__step small { color: var(--sfs-text-muted, #b5b8d0); line-height: 1.4; }
+.roblox-tool .rk-flow__n { position: absolute; top: 0.6rem; right: 0.7rem; font-weight: 800; color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.7); }
+.roblox-tool .rk-flow__i { font-size: 1.5rem; }
+.roblox-tool .rk-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: var(--rk-gap); }
+.roblox-tool .rk-feature { display: grid; gap: 0.4rem; align-content: start; padding: 1.1rem; border-radius: 18px; border: 1px solid var(--rk-line); background: var(--rk-surface);
+  color: var(--sfs-text, #f0f0f8); text-align: start; cursor: pointer; transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s; }
+.roblox-tool .rk-feature:hover { transform: translateY(-3px); border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.6); box-shadow: 0 14px 30px rgb(var(--sfs-shade-rgb, 0 0 0) / 0.22); }
+.roblox-tool .rk-feature > span { color: var(--sfs-text-muted, #b5b8d0); line-height: 1.5; }
+.roblox-tool .rk-feature__i { font-size: 1.9rem; color: inherit !important; }
+.roblox-tool .rk-feature b { font-size: 1.05rem; }
+.roblox-tool .rk-feature__go { color: var(--sfs-accent-text, #a5b4fc) !important; font-weight: 700; }
+.roblox-tool .rk-rules p { margin: 0; line-height: 1.55; color: var(--sfs-text-muted, #b5b8d0); }
+
+@keyframes rk-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes rk-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -10px; } }
+@keyframes rk-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes rk-spin { to { transform: rotate(360deg); } }
+@keyframes rk-shimmer { to { background-position: -200% 0; } }
+
+@media (max-width: 1100px) {
+  .roblox-tool .rk-page { grid-template-columns: minmax(0, 1fr); }
+  .roblox-tool .rk-side { position: static; max-height: none; overflow: visible; order: 2; }
+  .roblox-tool .rk-main { order: 1; }
+}
+@media (max-width: 720px) {
+  .roblox-tool .rk-hero { grid-template-columns: minmax(0, 1fr); }
+  .roblox-tool .rk-hero__art { display: none; }
+  .roblox-tool .rk-advice__row { grid-template-columns: minmax(0, 1fr); }
+  .roblox-tool .rk-viewport { height: clamp(260px, 48vh, 460px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .roblox-tool .rk-tabpanel, .roblox-tool .rk-flow__step, .roblox-tool .rk-cube, .roblox-tool .rk-orb, .roblox-tool .rk-viewport__emptyIcon { animation: none; }
+}

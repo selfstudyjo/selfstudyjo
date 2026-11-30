@@ -646,7 +646,7 @@ const routes = [
                 path: 'roblox-tool',
                 name: 'RobloxTool',
                 component: RobloxTool,
-                meta: { title: 'Roblox Animation Studio', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+                meta: { title: 'Roblox Creator Studio', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
             },
 
             // CV Builder (gated by ai_feature)
