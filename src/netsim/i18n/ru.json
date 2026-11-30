@@ -165,6 +165,28 @@
     "Разберите процесс выбора корневого моста (root bridge)",
     "Предскажите, какой порт заблокируется, и повлияйте на это намеренно"
    ],
+   "quiz": [
+    {
+     "options": [
+      "The one with the highest MAC",
+      "The one with the lowest MAC",
+      "The one with more ports",
+      "Neither — the election fails"
+     ],
+     "q": "Two switches both have the default priority 32768. Which becomes root?",
+     "why": "The MAC address is the tiebreaker and lowest wins."
+    },
+    {
+     "options": [
+      "Layer 2 is slower",
+      "Frames have no TTL, so they never expire",
+      "Switches have less memory",
+      "It is not worse"
+     ],
+     "q": "Why is a Layer-2 loop worse than a Layer-3 loop?",
+     "why": "IP packets die when the TTL reaches zero. Ethernet frames have no such field, so they circulate forever."
+    }
+   ],
    "subtitle": "Redundancy without a meltdown",
    "tasks": {
     "e3t1": {
@@ -176,6 +198,7 @@
      "text": "Убедитесь, что spanning tree заблокировал хотя бы один порт"
     },
     "e3t3": {
+     "hint": "In config mode: spanning-tree vlan 1 priority 4096",
      "text": "Сделайте выбранный вами коммутатор корневым мостом, снизив его приоритет"
     }
    },
@@ -408,7 +431,9 @@
      "term": "Домен широковещания"
     },
     {}
-   ]
+   ],
+   "subtitle": "Separating traffic without separating hardware",
+   "title": "VLANs: one switch, many networks"
   },
   "v2": {
    "quiz": [
