@@ -59,6 +59,7 @@ import playground from './playground';
 import roadmap from './roadmap';
 import search from './search';
 import topicinterview from './topicinterview';
+import languages from './languages';
 
 /**
  * Assembled in one place so a duplicate key is a visible conflict rather than a
@@ -109,6 +110,8 @@ const zh: Catalogue = {
     ...search,
     // "Interview on this topic": a short oral check on one lesson, lab, quiz or exam.
     ...topicinterview,
+    // SelfStudy Languages: the language-learning app.
+    ...languages,
 };
 
 export default zh;

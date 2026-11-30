@@ -664,6 +664,15 @@ const routes = [
                 props: true
             },
 
+            // SelfStudy Languages (app 27, languages.py): learn any of the
+            // platform's 15 languages. Free with an account; lazy (rule 47).
+            {
+                path: 'languages/:tool?',
+                name: 'Languages',
+                component: () => import('../views/LanguageLearning.vue'),
+                meta: { title: 'Languages', requiresAuth: true }
+            },
+
             // The Roadmap Provider (app 27, roadmaps.py). Free with an ACCOUNT,
             // like Drawing Papers and Messages: `requiresAuth` and no subscription
             // or feature gate. Lazy, so neither the view nor three.js (which its

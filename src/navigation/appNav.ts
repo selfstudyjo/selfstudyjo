@@ -62,7 +62,7 @@ export type IconName =
     | 'proctor'
     | 'list' | 'plus' | 'search' | 'library' | 'users' | 'write' | 'import'
     | 'globe' | 'play' | 'calendar' | 'check' | 'layers' | 'learn' | 'idCard'
-    | 'database' | 'terminal' | 'python' | 'newscast' | 'leaderboard' | 'car' | 'roadmap' | 'game' | 'cpu';
+    | 'database' | 'terminal' | 'python' | 'newscast' | 'leaderboard' | 'car' | 'roadmap' | 'language' | 'game' | 'cpu';
 
 /** The live counters the sidebar can hang off an entry. */
 export type BadgeKind = 'notifications' | 'messages';
@@ -373,6 +373,7 @@ const LEADERBOARD: NavEntry = { to: '/leaderboard', text: 'Leaderboard', icon: '
   The Roadmap Provider (app 27). Free with an ACCOUNT, like Drawing Papers and
   Messages: no `requires`, which resolves to "any signed-in user".
 */
+const LANGUAGES: NavEntry = { to: '/languages', text: 'Languages', icon: 'language', keywords: 'language learn english arabic turkish spanish french german chinese japanese korean vocabulary grammar speaking listening conversation pronunciation translate words' };
 const ROADMAPS: NavEntry = { to: '/roadmaps', text: 'Roadmap Provider', icon: 'roadmap', keywords: 'roadmap career path plan job role specialization field learning path track 3d map skills free' };
 
 // -- Results -------------------------------------------------------------
@@ -417,7 +418,7 @@ const SIMULATOR: NavEntry = { to: '/simulator', text: 'Self-Driving Simulator', 
 const PLAYGROUNDS: NavEntry = { to: '/playgrounds', text: 'Playgrounds', icon: 'grid', keywords: 'playground sandbox practice free workspace aws azure fabric snowflake terraform jenkins docker kubernetes hive spark hadoop git ansible puppet chef django flask sql python linux postgres kafka airflow dbt jira servicenow mlflow claude mcp wireshark portal console', requires: 'lab' };
 const AI_CHAT: NavEntry = { to: '/ai-chat', text: 'AI Chat Assistant', icon: 'ai', keywords: 'chatbot gpt llm ask question assistant', requires: 'ai' };
 const RESEARCH: NavEntry = { to: '/research', text: 'Research Flow', icon: 'research', keywords: 'papers sources literature review academic citation', requires: 'research' };
-const TOASTMASTERS: NavEntry = { to: '/toastmasters', text: 'Toastmasters', icon: 'toastmasters', keywords: 'public speaking speech presentation pathways', requires: 'toastmasters' };
+const TOASTMASTERS: NavEntry = { to: '/toastmasters', text: 'Toastmasters', icon: 'toastmasters', keywords: 'public speaking speech presentation pathways language communication skills fluency', requires: 'toastmasters' };
 const JOB_INTERVIEW: NavEntry = { to: '/job-interview', text: 'Job Interview', icon: 'jobInterview', keywords: 'hiring practice questions mock career recruiter', requires: 'ai' };
 /*
   SelfStudy Products: every desktop application, one tab each (SelfStudyCode,
@@ -652,7 +653,7 @@ export const APP_SECTIONS: AppSection[] = [
             { to: '/toastmasters/pre-session', text: 'Prepare Session', icon: 'play', keywords: 'new speech begin setup topic warm up', requires: 'toastmasters' },
             { to: '/toastmasters/results', text: 'My Results', icon: 'results', keywords: 'scores feedback history evaluation', requires: 'toastmasters' },
         ],
-        related: [JOB_INTERVIEW, AI_CHAT],
+        related: [JOB_INTERVIEW, LANGUAGES, AI_CHAT],
     },
     {
         id: 'interview',
@@ -717,6 +718,16 @@ export const APP_SECTIONS: AppSection[] = [
         home: '/messages',
         items: [{ ...MESSAGES, text: 'Conversations' }],
         related: [NOTIFICATIONS, DRAW, PROFILE],
+    },
+    {
+        id: 'languages',
+        title: 'Languages',
+        subtitle: 'Learn any language, step by step, free with an account',
+        icon: 'language',
+        match: ['/languages'],
+        home: '/languages',
+        items: [{ ...LANGUAGES, text: 'My language course' }],
+        related: [TOASTMASTERS, COURSES],
     },
     {
         id: 'roadmaps',
@@ -804,7 +815,7 @@ export const APP_SECTIONS: AppSection[] = [
 export function globalGroups(access: Access): NavGroup[] {
     return pruneGroups([
         { label: 'Main', items: [MESSAGES, NOTIFICATIONS, NEWSCAST] },
-        { label: 'Learn', items: [COURSES, ROADMAPS, EXAMS, RUNBOOKS, LABS, ALL_CERTIFICATES, LEADERBOARD] },
+        { label: 'Learn', items: [COURSES, LANGUAGES, ROADMAPS, EXAMS, RUNBOOKS, LABS, ALL_CERTIFICATES, LEADERBOARD] },
         { label: 'Tools', items: [PLAYGROUNDS, TOOL_LINUX, TOOL_SQL, TOOL_PYTHON, DRAW, NETSIM, SIMULATOR, HW_STUDIO, AI_CHAT, RESEARCH, TOASTMASTERS, JOB_INTERVIEW, CV_BUILDER, ROBLOX, FOOTBALL, PRODUCTS] },
         { label: 'Account', items: [MY_PLANS, PLANS, MY_CERTIFICATES, MY_RESULTS, PROFILE] },
         { label: 'Proctoring', items: [PROCTOR_DASHBOARD] },

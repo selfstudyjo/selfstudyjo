@@ -432,6 +432,11 @@ const icons: Record<IconName, any> = {
     h('circle', { cx: '18', cy: '19', r: '2.2' }),
     h('path', { d: 'M6 7.2v2.3a3 3 0 003 3h6a3 3 0 013 3v1.3' }),
   ]),
+  // A speech bubble with a globe line: SelfStudy Languages.
+  language: stroked('LanguageIcon', '1.8', () => [
+    h('path', { d: 'M4 5h16v11H9l-5 4z' }),
+    h('path', { d: 'M8 9h8M10 9c0 3 2 5 4 5M14 9c0 3-2 5-4 5' }),
+  ]),
   // A gamepad: Self-Study Football.
   game: stroked('GameIcon', '1.8', () => [
     h('path', { d: 'M6 9h12a4 4 0 014 4v1.5a3 3 0 01-5.4 1.8L15 14H9l-1.6 2.3A3 3 0 012 14.5V13a4 4 0 014-4z' }),
