@@ -225,6 +225,27 @@ export class ApiService {
         data?: any,
         headers: Record<string, string> = {}
     ): Promise<T> {
+        try {
+            return await this.requestOnce<T>(method, baseUrl, endpoint, data, headers);
+        } catch (error) {
+            // No answer at all (fetch rejected - a crashed or cold replica shows
+            // up in the browser as a CORS error, because PythonAnywhere's error
+            // page carries no CORS headers) or a 5xx: stop using this replica
+            // for a while, so the next call - often a poller - picks a healthy
+            // one instead of failing on the same host for the life of the tab.
+            const status = error instanceof ApiError ? error.status : 0;
+            if (!status || status >= 500) serviceRegistry.forgetReplica(baseUrl);
+            throw error;
+        }
+    }
+
+    private async requestOnce<T>(
+        method: string,
+        baseUrl: string,
+        endpoint: string,
+        data?: any,
+        headers: Record<string, string> = {}
+    ): Promise<T> {
         let url = `${baseUrl}${endpoint}`;
         // Every READ names the reader's language, so a record answers with
         // that one translation instead of all fifteen (`?lang=` in each

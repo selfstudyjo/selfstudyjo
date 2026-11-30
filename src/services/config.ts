@@ -118,6 +118,20 @@ class ServiceRegistry {
      * replica can answer for the whole service.
      */
     private pinned = new Map<number, string>();
+    private failedAt = new Map<string, number>();
+
+    private recentlyFailed(url: string): boolean {
+        return Date.now() - (this.failedAt.get(url.replace(/\/+$/, '')) || 0) < 120000;
+    }
+
+    /** A request to this replica got no answer or a 5xx: unpin it for every
+     *  service and avoid it for two minutes (see ApiService.request). */
+    forgetReplica(baseUrl: string) {
+        const key = (baseUrl || '').replace(/\/+$/, '');
+        if (!key) return;
+        this.failedAt.set(key, Date.now());
+        for (const [app, url] of this.pinned) if (url.replace(/\/+$/, '') === key) this.pinned.delete(app);
+    }
 
     getRandomReplica(replicas: string[], appId?: number): string | null {
         if (!replicas || replicas.length === 0) return null;
@@ -126,10 +140,13 @@ class ServiceRegistry {
             const current = this.pinned.get(appId);
             // Only reuse a pin that is still in the registry's list: a retired
             // replica must not keep being chosen after the list has moved on.
-            if (current && replicas.includes(current)) return current;
+            if (current && replicas.includes(current) && !this.recentlyFailed(current)) return current;
         }
 
-        const chosen = replicas[Math.floor(Math.random() * replicas.length)];
+        // avoid a replica that failed in the last two minutes, if there is another
+        const healthy = replicas.filter((r) => !this.recentlyFailed(r));
+        const pool = healthy.length ? healthy : replicas;
+        const chosen = pool[Math.floor(Math.random() * pool.length)];
         if (appId !== undefined) this.pinned.set(appId, chosen);
         return chosen;
     }
