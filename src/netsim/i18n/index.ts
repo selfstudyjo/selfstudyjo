@@ -57,6 +57,8 @@
 
 import { ref } from 'vue';
 
+const CATALOGUES = import.meta.glob<unknown>('./*.json', { import: 'default' });
+
 import type { Lesson, Track } from '../types';
 
 /** One lesson's translated text. Every field optional -- a partial is normal. */
@@ -139,8 +141,10 @@ export function ensureNetsimI18n(localeId: string): void {
             // A static map rather than a template literal, so the bundler can
             // see both chunks. `import(`./${id}.json`)` produces a glob import
             // of every file in the directory, which defeats the whole point.
-            if (localeId === 'ar') loaded = (await import('./ar.json')).default as NetsimCatalogue;
-            else if (localeId === 'zh') loaded = (await import('./zh.json')).default as NetsimCatalogue;
+            // A lazy glob: one chunk per language, none loaded until asked for
+            // (added 2026-11-29 for the twelve new locales).
+            const loader = CATALOGUES[`./${localeId}.json`];
+            if (loader) loaded = (await loader()) as NetsimCatalogue;
         } catch {
             // Cached as "no catalogue" rather than retried -- see the note
             // above. A chunk that 404s after a deploy is not going to appear
