@@ -1,5 +1,9 @@
 {
  "lessons": {
+  "e1": {
+   "subtitle": "MAC address table, her seferinde bir frame oluşturulur",
+   "title": "Bir switch nasıl öğrenir"
+  },
   "f1": {
    "keyTerms": [
     {
@@ -141,9 +145,93 @@
    "title": "Doğru şekilde kullanılan OSI modeli"
   },
   "f3": {
+   "keyTerms": [
+    {
+     "meaning": "Mesafe boyunca sinyal kaybı — kabloların uzunluk sınırlarının olma nedeni.",
+     "term": "Zayıflama (Attenuation)"
+    },
+    {
+     "meaning": "İletim/alma çiftlerinin otomatik olarak algılanması ve değiştirilmesi; bu özellik crossover kablo kullanımını ortadan kaldırır.",
+     "term": "Auto-MDIX"
+    },
+    {
+     "meaning": "Bir uç full, diğeri half. Küçük testleri geçer, yük altında başarısız olur.",
+     "term": "Duplex uyumsuzluğu"
+    },
+    {
+     "meaning": "Power over Ethernet: 802.3af 15.4 W, at 30 W, bt port başına 90 W'a kadar.",
+     "term": "PoE"
+    },
+    {
+     "meaning": "Bir seri bağlantıda, DCE saat sinyalini sağlar ve DTE bunu takip eder.",
+     "term": "DCE/DTE"
+    }
+   ],
+   "objectives": [
+    "Belirli bir mesafe ve hız için doğru ortamı seçin",
+    "Duplex veya hız uyumsuzluğunun teşhis edilmesinin neden bu kadar zor olduğunu açıklayın",
+    "Hangi hataların tamamen fiziksel olduğunu ayırt edin"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "Cat5e",
+      "Cat6",
+      "Cat6a",
+      "OM4 fibre"
+     ],
+     "q": "90 m bakır kablo üzerinden 10 Gbps hıza ihtiyacınız var. Hangi kablo?",
+     "why": "Cat6a supports 10GBASE-T over the full 100 m. Cat6 is limited to roughly 30–55 m at 10 G."
+    },
+    {
+     "options": [
+      "Wrong VLAN",
+      "Duplex uyumsuzluğu",
+      "Missing default gateway",
+      "DNS failure"
+     ],
+     "q": "Küçük pings çalışır, büyük aktarımlar late collisions nedeniyle başarısız olur. En olası neden?",
+     "why": "Late collisions, bir duplex mismatch durumunun göstergesidir."
+    }
+   ],
    "subtitle": "Bakır, fiber ve radyo — ve her birinin ne zaman arızalandığı",
+   "tasks": {
+    "f3t1": {
+     "hint": "Her ikisinde de TenGigabitEthernet portlarını kullanın.",
+     "text": "İki switch'i 10G uplink portu ile bağlayın"
+    },
+    "f3t2": {
+     "hint": "Issues panelini açın ve \"error\" olarak işaretlenmiş her şeyi temizleyin.",
+     "text": "Doğrulama hatası olmayan bir topoloji oluşturun"
+    }
+   },
    "theory": "Layer 1, mesafe sınırlarınızı, hız tavanınızı ve beklenmedik bir şekilde birçok kesintinizi belirler.\n\n**Copper (twisted pair).** 100 m maksimum 1000BASE-T için. 10GBASE-T tam 100 m için Cat6a gerektirir (Cat6 yaklaşık 30–55 m yönetir). Ucuz, PoE destekler ve elektriksel gürültüye duyarlıdır.\n\n**Fibre.** Bina içi hatlar için birkaç yüz metreye kadar Multi-mode (OM4); kilometreler için single-mode. Elektriksel parazite bağışıklıdır, güç taşımaz ve ışık yolu kırılmadan dinlenemez. Binalar ve katlar arasında — her zaman — kullanın.\n\n**Radio.** Yarı-dupleks ve paylaşımlı. Bir radyo üzerindeki her istemci aynı yayın süresi için yarışır, bu yüzden bir AP'de 20 istemci başına başlık hızı elde edilmez. Duvarlar, mesafe ve diğer ağlar bunu daha da azaltır.\n\n**Serial.** DCE/DTE ve saatleme öğrettiği için hâlâ öğrenmeye değerdir: bir uç saati sağlar (`clock rate 64000`), diğeri takip eder. Unutursanız hat hattı aşağı kalır ve faydalı bir hata mesajı olmaz.\n\n**The classic silent killer** bir duplex uyumsuzluudur: bir taraf sabit olarak full, diğer taraf otomatik olarak half müzakere eder. Küçük pingler başarılı olur, bu yüzden \"iyi görünüyor\" ve ardından gerçek yük altında geç gecikmeli çarpışmalarla bağlantı çökertir. Her iki ucu da otomatik yapın veya ikisini de sabit kodlayın.\n\nStraight-through ve crossover eskiden önemliydi (host-to-switch düz, switch-to-switch çapraz). Auto-MDIX modern ekipmanda bunu önemsiz kılar — ancak kuralı bilin, çünkü sınavlar hâlâ sorar ve eski ekipman hâlâ mevcuttur.",
    "title": "Kablolar, konektörler ve ortam"
+  },
+  "r2": {
+   "quiz": [
+    {},
+    {
+     "options": [
+      null,
+      null,
+      "Wrong VLAN",
+      "Duplex uyumsuzluğu"
+     ]
+    }
+   ]
+  },
+  "wan2": {
+   "keyTerms": [
+    {
+     "term": "DCE/DTE"
+    },
+    {},
+    {},
+    {},
+    {},
+    {}
+   ]
   }
  }
 }
