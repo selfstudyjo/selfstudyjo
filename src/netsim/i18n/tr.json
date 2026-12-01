@@ -73,8 +73,77 @@
    "title": "Ağ dediğimiz şey aslında nedir?"
   },
   "f2": {
+   "keyTerms": [
+    {
+     "meaning": "Veri yığınının altına indikçe başlık (ve bazen de ek) eklemek.",
+     "term": "Kapsülleme"
+    },
+    {
+     "meaning": "Protokol Veri Birimi — bir katmandaki verinin adı: bit, çerçeve, paket, segment.",
+     "term": "PDU"
+    },
+    {
+     "meaning": "Alıcıda geri yukarı doğru başlıkları kaldırmak.",
+     "term": "Kapsülleme kaldırma"
+    },
+    {
+     "meaning": "Segmentin ait olduğu uygulamayı belirten sayı.",
+     "term": "Katman 4 portu"
+    },
+    {
+     "meaning": "4 katmanlı pratik model: Ağ Erişimi, İnternet, Taşıma, Uygulama.",
+     "term": "TCP/IP modeli"
+    }
+   ],
+   "objectives": [
+    "Gerçek bir paketi yedi katmana eşleştir",
+    "Kapsülleme ve kapsülleme kaldırmayı kendi kelimelerinizle açıklayın",
+    "Modeli kullanarak arızayı tespit edin"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "Katman 1 — kablo",
+      "Katman 2 — anahtar",
+      "Katman 3 — yönlendirme tablosu",
+      "Katman 7 — DNS"
+     ],
+     "q": "IP ile ping çalışıyor ama tarayıcıda hiçbir şey yüklenmiyor. İlk olarak nereye bakarsınız?",
+     "why": "Başarılı ping ile Katman 3'ün çalıştığı kanıtlanmıştır. Adözümleme, klasik bir sonraki şüphelidir."
+    },
+    {
+     "options": [
+      "Fiziksel",
+      "Veri Bağlantısı",
+      "Ağ",
+      "Taşıma"
+     ],
+     "q": "MAC adreslerini hangi katman ekler?",
+     "why": "MAC adresleme Katman 2'dir, Veri Bağlantısı katmanıdır."
+    }
+   ],
    "subtitle": "Bir hafıza testi değil, sorun giderme aracı olarak yedi katman",
+   "tasks": {
+    "f2t1": {
+     "hint": "Şablon zaten bunu yapıyor — sadece ping'i çalıştırın.",
+     "text": "Ping başarılı olan herhangi bir ağ kurun"
+    },
+    "f2t2": {
+     "hint": "Ping'i çalıştırın, ardından Simülasyon paneline bakın.",
+     "text": "En az bir paket izinin bulunduğu bir simülasyon çalıştırın"
+    },
+    "f2t3": {
+     "hint": "Bir Web Sunucusu bırakın, adresini verin, HTTP'yi etkinleştirin, ardından PC'den \"curl http://<ip>\" komutunu çalıştırın.",
+     "text": "Bir sunucu ekleyin ve HTTP üzerinden bir sayfa alın"
+    }
+   },
+   "theory": "OSI modeli bir gereksiz bilgi değildir. Ağlarda en faydalı sorun giderme aracıdır, çünkü bir sonraki neyi test edeceğinizi söyler.\n\nVeri Katman 7'de üretilir ve altındaki her katman **kendi başlığını ekler** aşağı doğru giderken — bu kapsüllemedir. Alıcıda her katman **kendi başlığını çıkarır** yukarı doğru giderken — kapsülleme çözülür. Her katman yalnızca kendi başlığını okur ve geri kalanını iletir.\n\nSomut olarak, bir HTTP isteği kabloda şu şekilde görünür:\n\n    [ Ethernet | IPv4 | TCP | TLS | HTTP GET ]  →  bits\n\nPratik değer: semptomlar katmanlara eşlenir.\n- Bağlantı ışığı yok → Katman 1. Üstteki hiçbir şey önemli değildir.\n- Bağlantı var ama yinelenen MAC veya yanlış VLAN → Katman 2.\n- IP ile ping başarısız ama bağlantı var → Katman 3 (maske, ağ geçidi, rota).\n- Ping çalışıyor, uygulama çalışmıyor → Katman 4 ve üzeri (port kapalı, güvenlik duvarı, hizmet kapalı).\n- IP ile çalışıyor ama isimle çalışmıyor → Katman 7 (DNS).\n\n**Alt-üst** (Katman 1'den başla — hiçbir şey bilmediğinde en iyisi) ya da **üst-alt** (uygulamadan başla — yalnızca bir uygulama bozukken en iyisi) yöntemlerinden birini kullanın. Katmanlar arasında rastgele atlama yapmayın.\n\nBu stüdyodaki Paket İnceleyicisi, gerçek simüle edilmiş paketin gerçek başlıklarını gösterir. Bir ping gönderin, bir atlama noktasına tıklayın ve hangi alanların değiştiğini izleyin.",
    "title": "Doğru şekilde kullanılan OSI modeli"
+  },
+  "f3": {
+   "subtitle": "Bakır, fiber ve radyo — ve her birinin ne zaman arızalandığı",
+   "theory": "Layer 1, mesafe sınırlarınızı, hız tavanınızı ve beklenmedik bir şekilde birçok kesintinizi belirler.\n\n**Copper (twisted pair).** 100 m maksimum 1000BASE-T için. 10GBASE-T tam 100 m için Cat6a gerektirir (Cat6 yaklaşık 30–55 m yönetir). Ucuz, PoE destekler ve elektriksel gürültüye duyarlıdır.\n\n**Fibre.** Bina içi hatlar için birkaç yüz metreye kadar Multi-mode (OM4); kilometreler için single-mode. Elektriksel parazite bağışıklıdır, güç taşımaz ve ışık yolu kırılmadan dinlenemez. Binalar ve katlar arasında — her zaman — kullanın.\n\n**Radio.** Yarı-dupleks ve paylaşımlı. Bir radyo üzerindeki her istemci aynı yayın süresi için yarışır, bu yüzden bir AP'de 20 istemci başına başlık hızı elde edilmez. Duvarlar, mesafe ve diğer ağlar bunu daha da azaltır.\n\n**Serial.** DCE/DTE ve saatleme öğrettiği için hâlâ öğrenmeye değerdir: bir uç saati sağlar (`clock rate 64000`), diğeri takip eder. Unutursanız hat hattı aşağı kalır ve faydalı bir hata mesajı olmaz.\n\n**The classic silent killer** bir duplex uyumsuzluudur: bir taraf sabit olarak full, diğer taraf otomatik olarak half müzakere eder. Küçük pingler başarılı olur, bu yüzden \"iyi görünüyor\" ve ardından gerçek yük altında geç gecikmeli çarpışmalarla bağlantı çökertir. Her iki ucu da otomatik yapın veya ikisini de sabit kodlayın.\n\nStraight-through ve crossover eskiden önemliydi (host-to-switch düz, switch-to-switch çapraz). Auto-MDIX modern ekipmanda bunu önemsiz kılar — ancak kuralı bilin, çünkü sınavlar hâlâ sorar ve eski ekipman hâlâ mevcuttur.",
+   "title": "Kablolar, konektörler ve ortam"
   }
  }
 }
