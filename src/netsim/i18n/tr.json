@@ -689,20 +689,131 @@
    "title": "Varsayılan gateway ve ilk yol"
   },
   "r2": {
+   "keyTerms": [
+    {
+     "meaning": "Elle yapılandırılmış bir yol. Idari mesafe 1.",
+     "term": "Statik rota"
+    },
+    {
+     "meaning": "0.0.0.0/0 — son çare geçidi.",
+     "term": "Varsayılan rota"
+    },
+    {
+     "meaning": "Komşu yönlendiricinin adresi. Bağlı bir alt ağa ait olmalı.",
+     "term": "Sonraki atlayıcı"
+    },
+    {
+     "meaning": "En belirgin eşleşen rota her zaman kazanır.",
+     "term": "En uzun önek eşlemesi"
+    },
+    {
+     "meaning": "Yönlendirme kaynakları arasındaki güven derecesi. Düşük değer kazanır.",
+     "term": "Idari mesafe"
+    },
+    {
+     "meaning": "Trafik tek yönlü akıyor ama geri dönüş yolu eksik. Hedefin kapalı gibi görünüyor.",
+     "term": "Asimetrik yönlendirme"
+    }
+   ],
+   "objectives": [
+    "Doğru sonraki atlayıcı ile statik rotaları yapılandırın",
+    "Internet'e doğru bir varsayılan rota yapılandırın",
+    "En uzun önek eşlemesini ve idari mesafeyi uygulayın"
+   ],
    "quiz": [
-    {},
     {
      "options": [
-      null,
-      null,
+      "0.0.0.0/0",
+      "10.1.0.0/16",
+      "10.1.1.0/24",
+      "Üçü de, yük dengelemeli"
+     ],
+     "q": "10.1.1.5 için bir paket 10.1.1.0/24, 10.1.0.0/16 ve 0.0.0.0/0 ile eşleşiyor. Hangisi kullanılır?",
+     "why": "En uzun önek kazanır — /24 en spesifik olanıdır."
+    },
+    {
+     "options": [
+      "Bozuk kablo",
+      "Eksik dönüş rotası",
       "Wrong VLAN",
       "Duplex uyumsuzluğu"
-     ]
+     ],
+     "q": "Ping yalnızca tek yönde başarısız oluyor. En muhtemel neden?",
+     "why": "ICMP her iki yönü de gerektirir. Eksik bir dönüş rotası, klasik asimetrik yönlendirme belirtisidir."
     }
    ],
    "subtitle": "Bir yönlendiricinin göremediği ağlar hakkında bilgi vermek",
+   "tasks": {
+    "r2t1": {
+     "text": "En az iki yönlendiriciyle bir topoloji oluşturun"
+    },
+    "r2t2": {
+     "hint": "ip route <far-network> <mask> <neighbour-address>",
+     "text": "Her yönlendiricide uzak taraf ağ için bir statik rota ekleyin"
+    },
+    "r2t3": {
+     "text": "Her iki yönlendirici arasında uçtan uca ping atın"
+    },
+    "r2t4": {
+     "text": "Bir Internet bulutu ekleyin ve ona doğru bir varsayılan rota ekleyin"
+    }
+   },
    "theory": "Bir router yalnızca **connected** ağlarını bilir. Geri kalan her şeyi ya siz söylersiniz ya da bir protokol söyler.\n\n    ip route 10.2.0.0 255.255.255.0 172.16.1.2\n\nBunu şu şekilde okuyun: \"10.2.0.0/24 adresine ulaşmak için paketi 172.16.1.2 adresine teslim et\". Sonraki hop doğrudan bağlı bir alt ağda **olmalıdır** — bir router, yolu olmayan bir konuma paket gönderemez. Eğer öyle değilse, recursive lookup başarısız olur ve rota işe yaramaz hale gelir.\n\nBir **default route**, her yere giden statik bir rotadır:\n\n    ip route 0.0.0.0 0.0.0.0 203.0.113.1\n\nÖnek uzunluğu sıfırdır, bu nedenle her hedefle eşleşir — ve bu yüzden daha spesifik her rotaya karşı her zaman kaybeder. Tam olarak istediğiniz şey de budur: eğer varsa spesifik rotayı kullanın, aksi takdirde yukarı yöne gönderin.\n\n**Longest-prefix match**, rotalar arasında karar verir. 10.1.1.5 için:\n- 10.1.1.0/24 (24 bit) — en spesifik, kazanır\n- 10.1.0.0/16 (16 bit)\n- 0.0.0.0/0 (0 bit) — son çare\n\n**Administrative distance**, iki *protokol* aynı öneki sunduğunda eşitliği bozar: connected 0, static 1, eBGP 20, OSPF 110, RIP 120. Daha düşük olan daha güvenilirdir. Statik bir rota, aynı önek için OSPF'i yener; bu, bir protokolü bilinçli olarak nasıl geçersiz kılacağınızın ve trafiği yanlışlıkla nasıl karadeliğe (black-hole) düşüreceğinizin yoludur.\n\nDikkat edilmesi gereken hata **asymmetric routing** durumudur: rotayı tek yönde yapılandırıp dönüş yolunu unutursunuz. Ping başarısız olur ve hedef kapalı gibi görünür. Bu simülatörde ping çalıştırın ve nedeni okuyun; yanıtın gidecek yeri olmadığını size açıkça söyleyecektir.",
    "title": "Statik ve varsayılan yönlendirmeler"
+  },
+  "r3": {
+   "keyTerms": [
+    {
+     "meaning": "Yönlendiriciler özetlenmiş erişilebilirliği değiş tokuş eder. RIP. Basit, yavaş, döngüye yatkın.",
+     "term": "Mesafe-vektör"
+    },
+    {
+     "meaning": "Yönlendiriciler bağlantı tanımlarını yayar ve her biri tam haritayı oluşturur. OSPF. Hızlı, ölçeklenebilir.",
+     "term": "Bağlantı-durumu"
+    },
+    {
+     "meaning": "OSPF metrik, bant genişliğinden türetilir. Düşükse daha iyidir.",
+     "term": "Maliyet"
+    },
+    {
+     "meaning": "Alt ağ maskesinin tersi. 0 = eşleşmek zorundadır, 255 = yok sayılır.",
+     "term": "Yıldız maskesi"
+    },
+    {
+     "meaning": "OSPF omurgası. Diğer tüm bölgeler ona bağlanmak zorundadır.",
+     "term": "Bölge 0"
+    },
+    {
+     "meaning": "Bir değişiklikten sonra tüm yönlendiricilerin topoloji üzerinde yeniden anlaştığı süre.",
+     "term": "Yakınsama"
+    }
+   ],
+   "objectives": [
+    "OSPF'yi etkinleştir ve yönlerin öğrenildiğini doğrula",
+    "Mesafe-vektör ve bağlantı-durumu davranışlarını karşılaştır",
+    "Metrikleri, yakınsama sürecini ve neden OSPF'nin RIP'i geçtiğini açıkla"
+   ],
+   "quiz": [
+    {
+     "q": "Bir ağda 2 atlama 10 Mbps yol ve 4 atlama 1 Gbps yol var. OSPF hangisini seçer?"
+    },
+    {}
+   ],
+   "subtitle": "Ağ protokolünün kendi kendini çözmesine izin vermek",
+   "tasks": {
+    "r3t1": {
+     "hint": "router ospf 1 → network <net> <wildcard> area 0",
+     "text": "En az iki yönlendiricide OSPF'yi etkinleştir"
+    },
+    "r3t2": {
+     "text": "En az bir yönlendiricinin dinamik olarak bir yön öğrendiğini doğrula"
+    },
+    "r3t3": {
+     "text": "Tek tek statik bir yönlendirme yapılandırmadan WAN üzerinden uçtan uca ping at"
+    }
+   },
+   "theory": "Statik yönlendirmeler ölçeklenemez ve tepki vermez. On yönlendirici, elle bakım yapılması gereken doksan ifade demektir ve hiçbiri arızalı bir bağlantıyı fark etmez.\n\n**RIP** bir mesafe‑vektör protokolüdür: her yönlendirici komşularına \"X'i N atlamada ulaşabilirim\" der. Ölçüt atlama sayısıdır, maksimum 15 (16 = ulaşılamaz), bu da ağ boyutunu sınırlar. Yavaşça yakınsar ve bu süreçte döngü oluşturabilir. İdari mesafe 120. Kavramı anlamak için öğrenin; dağıtmayın.\n\n**OSPF** bir link‑state protokolüdür: her yönlendirici kendi bağlantılarının bir tanımını yayar, her yönlendirici aynı tam haritayı oluşturur ve her biri bağımsız olarak Dijkstra’yı çalıştırır. Ölçüt **cost**, bant genişliğinden türetilir (referans 100 Mbps ÷ arayüz Mbps, minimum 1) — böylece kısa bir yoldan çok hızlı bir yolu tercih eder, bu da aslında istediğiniz şeydir. İdari mesafe 110. Saniyeler içinde yakınsar, VLSM’i destekler, alanlarla ölçeklenir.\n\n    router ospf 1\n     router-id 1.1.1.1\n     network 10.0.0.0 0.0.0.255 area 0\n\n**wildcard mask** alt ağ maskesinin tersidir: 0.0.0.255 bir /24 ile eşleşir. Sıfır \"eşleşmeli\", 255 \"önemsiz\" anlamına gelir.\n\nAlanlar, yayılmayı sınırlamak için vardır. Alan 0 omurgadır; diğer tüm alanlar ona dokunmalıdır. Küçük bir laboratuvarda, her şeyi alan 0’a koyun.\n\nÜç noktalı WAN şablonunda OSPF’i yapılandırın, simülasyonu çalıştırın ve bir şubede `show ip route` komutunu okuyun: seri bağlantı hızından türetilen bir maliyetle işaretlenmiş `O` rotalarını göreceksiniz. Ardından bir bağlantıyı kapatın ve yeniden çalıştırın — topoloji etrafında yeniden yakınsar. İşte tüm nokta bu.",
+   "title": "Dinamik yönlendirme: RIP ve OSPF"
   },
   "s1": {
    "keyTerms": [
@@ -727,6 +838,17 @@
     {}
    ]
   },
+  "sec1": {
+   "keyTerms": [
+    {},
+    {
+     "term": "Yıldız maskesi"
+    },
+    {},
+    {},
+    {}
+   ]
+  },
   "sec3": {
    "keyTerms": [
     {},
@@ -734,6 +856,17 @@
     {},
     {
      "term": "VLAN hopping"
+    },
+    {},
+    {}
+   ]
+  },
+  "t2": {
+   "keyTerms": [
+    {},
+    {},
+    {
+     "term": "Asimetrik yönlendirme"
     },
     {},
     {}
