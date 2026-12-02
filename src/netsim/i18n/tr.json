@@ -868,12 +868,22 @@
      "options": [
       "Yalnızca Discover",
       "Discover ve Request",
-      null,
-      null
+      "Teklif ve Onay",
+      "Dört tanesi"
      ],
-     "q": "Hangi DORA mesajları yayın (broadcast) niteliğindedir?"
+     "q": "Hangi DORA mesajları yayın (broadcast) niteliğindedir?",
+     "why": "Discover ve Request istemci tarafından yayınlanır. Request yayınlandığı için diğer sunucular tekliflerinin reddedildiğini öğrenir."
     },
-    {}
+    {
+     "options": [
+      "Yanlış DNS",
+      "DHCP teklifi alınmadı",
+      "Yinelenen IP",
+      "Yanlış VLAN etiketi"
+     ],
+     "q": "Bir istemcinin 169.254.9.14 IP'si var. Hata nedir?",
+     "why": "APIPA, DHCP Discover mesajının yanıt almadığını ifade eder — VLAN içinde sunucu yoktur veya çalışan bir röle yoktur."
+    }
    ],
    "subtitle": "DORA, seçenekler, röleler ve APIPA",
    "tasks": {
@@ -899,7 +909,10 @@
      "term": "TTL"
     },
     {}
-   ]
+   ],
+   "subtitle": "İlk bozulup en son suçlanan hizmet",
+   "theory": "Modern bir ağda DNS olmadan hiçbir şey çalışmaz ve \"İnternet kesildi\" raporlarının yaklaşık yarısının nedeni DNS'tir.\n\n**Çözüm.** Host'unuz yapılandırılmış resolver'ına sorar. Resolver'ın önbelleğe alınmış bir yanıtı yoksa hiyerarşide aşağı doğru ilerler: root → TLD (`.com`) → zone için yetkili sunucu. Yanıtı record'un **TTL** süresi boyunca önbelleğe alır ve döndürür. Normal sorgular için UDP 53; büyük yanıtlar ve zone transferleri için TCP 53 kullanılır.\n\n**Record tipleri.** A (IPv4), AAAA (IPv6), CNAME (başka bir adı işaret eden alias), MX (mail exchanger), TXT (SPF/DKIM doğrulaması), PTR (reverse lookup).\n\n**TTL operasyonel bir araçtır.** 24 saatlik bir TTL, bir değişikliğin her yerde görülmesinin bir güne kadar sürebileceği anlamına gelir. Planlı bir migrasyon *öncesinde* TTL'i düşürün, sonrasında değil.\n\n**Tek testlik teşhis.** Bir IP adresine ping atın. Bu çalışıyor ve bir isim çalışmıyorsa, sorun DNS'tir. Başka hiçbir şey tam olarak bu deseni ortaya çıkarmaz. On saniye sürer ve bir saat kazandırır.\n\nTanınmaya değer diğer belirtiler:\n- Çözümleme bir host'ta çalışıyor ancak diğerinde çalışmıyor → ikisinde farklı resolver'lar yapılandırılmıştır.\n- Her şey yavaş çözümleniyor, ardından çalışıyor → birincil resolver'a ulaşılamıyor ve client ikincil olana geçmeden önce zaman aşımına uğruyor.\n- Dahili bir isim genel bir adrese çözümleniyor → split-horizon DNS eksik veya yanlış yapılandırılmış.",
+   "title": "DNS: adların adreslere nasıl dönüştüğü"
   },
   "sec1": {
    "keyTerms": [
@@ -927,7 +940,9 @@
   "t2": {
    "keyTerms": [
     {},
-    {},
+    {
+     "term": "Yinelenen IP"
+    },
     {
      "term": "Asimetrik yönlendirme"
     },
