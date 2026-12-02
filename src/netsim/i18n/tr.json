@@ -211,6 +211,11 @@
    "theory": "IPv6 128 bitten oluşur ve dört onaltılık basamaktan oluşan sekiz grup olarak yazılır. İki sıkıştırma kuralı vardır ve sadece iki tanedir:\n1. Bir gruptaki önde gelen sıfırları atın: `0db8` → `db8`.\n2. **Bir** sıfır grup dizisini `::` ile değiştirin. Sadece bir kez — aksi takdirde adres belirsiz olur.\n\n    2001:0db8:0000:0000:0000:0000:0000:0001\n    → 2001:db8::1\n\nTanımanız gereken adres türleri:\n- **Global unicast** `2000::/3` — İnternette yönlendirilebilir, genel bir IPv4 adresine eşdeğerdir.\n- **Link-local** `fe80::/10` — her arayüz otomatik olarak bir tane alır, her zaman. Asla yönlendirilmez. IPv6 yönlendirme protokolleri ve komşu keşfi bunun üzerinden çalışır.\n- **Unique local** `fc00::/7` — iç kullanım için RFC 1918’e benzer bir eşdeğer.\n- **Multicast** `ff00::/8`. IPv6'da **yayın (broadcast) yoktur**; görevleri iyi seçilmiş multicast grupları tarafından yerine getirilir.\n\nPratikte gerçekten değişenler:\n- **ARP ortadan kalktı.** NDP (Neighbour Discovery Protocol), ICMPv6 üzerinden yayın yerine multicast kullanarak aynı işi yapar. Sonuç: tüm ICMPv6'yı engellemek IPv6'yı tamamen bozar. Bunu yapmayın.\n- **SLAAC**: yönlendirici bir /64 önekini duyurur ve ana bilgisayar bu önek ile bir arayüz tanımlayıcısını (tarihsel olarak MAC'ten EUI-64, şimdi genellikle gizlilik için rastgele) birleştirerek kendi adresini oluşturur. Sunucu gerekmez.\n- **NAT gerekmez.** Her cihaz bir global adrese sahip olabilir. Bu bir özelliktir ve artık iç ana bilgisayarları koruyan tek şey, adres kıtlığı değil, güvenlik duvarı politikanızdır.\n- **Önekler LAN'lar için /64'tür**, etkili olarak her zaman. IPv6 alt ağ oluşturma, tasarruf etmekten ziyade organizasyonla ilgilidir.",
    "title": "IPv6 uygulamada"
   },
+  "dc1": {
+   "subtitle": "Veri merkezinin spanning tree kullanmayı bırakmasının nedeni",
+   "theory": "Klasik üç katmanlı tasarım (access → distribution → core), istemcilerin sunucularla konuştuğu north-south trafiği için üretilmişti. Sanallaştırma bu kalıbı **east-west** olarak değiştirdi: sunucuların sürekli birbiriyle konuşması. Üç katmanlı mimari bunu kötü yönetir ve spanning tree, bağlantılarınızın yarısını bloke ederek durumu daha da kötüleştirir.\n\n**Leaf-spine** mimarisi her ikisini de çözer. Her leaf her spine'a bağlanır; leaf'ler asla birbirine bağlanmaz; spine'lar asla birbirine bağlanmaz ve host portu taşımaz. Sonuçları:\n- **Herhangi bir sunucu, diğerine tam olarak iki hop mesafededir.** Gecikme öngörülebilir hale gelir; bu durum dağıtık depolama ve veritabanları için son derece önemlidir.\n- **Her bağlantı etkindir.** Fabric bir routing protokolü (genellikle eBGP) çalıştırır ve akışları tüm uplink'lere dağıtmak için **ECMP** kullanır. Hiçbir şey bloke edilmez.\n- **Ölçek doğrusaldır.** Bir spine eklersiniz ve her leaf daha fazla uplink bant genişliği elde eder. Bir leaf eklersiniz ve rack kapasitesi eklersiniz. Yeniden tasarıma gerek yoktur.\n\n**VXLAN** kalan problemi çözer. Uygulamalar ve VM hareketliliği hâlâ Layer-2 bitişikliği ister, ancak siz henüz routable bir fabric inşa ettiniz. VXLAN, Ethernet'i UDP içinde kapsüller; böylece bir Layer-2 segmenti routable bir underlay üzerinde uzatılabilir. **EVPN**, MAC ve IP erişilebilirliğini flooding yerine BGP üzerinden dağıtır. Yani: kararlılık ve ECMP için routable underlay, ihtiyaç duyan uygulamalar için bridged overlay.\n\n**Oversubscription** önemli olan sayıdır. 48 adet 25 G sunucu, 4 × 100 G uplink'e girdiğinde 1200 G down, 400 G up demektir — 3:1. Genel iş yükleri için iyidir, depolama veya AI eğitimi için kabul edilemez. Sahip olduğunuz gerçek trafiğe göre boyutlandırın.\n\n**AI clusters**, 2026'nın özel durumudur: PFC ve ECN ile kayıpsız, RoCE veya InfiniBand; çünkü düşen tek bir paket bütün bir collective operasyonu durdurur. Bunlar adanmış fabric'ler olarak kurulur ve asla genel trafikle karıştırılmaz.",
+   "title": "Leaf-spine ve modern fabric"
+  },
   "e1": {
    "keyTerms": [
     {
@@ -1224,18 +1229,52 @@
   },
   "sec3": {
    "keyTerms": [
-    {},
     {
+     "meaning": "Ağları işlevlerine göre bölerek bir ihlalin yayılmasını önleyin.",
+     "term": "Segmentasyon"
+    },
+    {
+     "meaning": "Port tabanlı kimlik doğrulama. Supplicant, authenticator, RADIUS sunucusu.",
      "term": "802.1X"
     },
-    {},
     {
+     "meaning": "MAC Authentication Bypass — 802.1X supplicant'ı olmayan cihazlar için yedek.",
+     "term": "MAB"
+    },
+    {
+     "meaning": "DTP müzakeresi veya çift etiketleme yoluyla VLAN'ınızdan kaçmak.",
      "term": "VLAN hopping"
     },
-    {},
-    {}
+    {
+     "meaning": "Güvenilmeyen portlardan DHCP tekliflerini engellemek — kötü amaçlı sunucuları durdurur.",
+     "term": "DHCP snooping"
+    },
+    {
+     "meaning": "OT'yi IT'den ayırmak için katmanlı referans modeli.",
+     "term": "Purdue modeli"
+    }
+   ],
+   "objectives": [
+    "IoT, OT ve misafir popülasyonları için segmentasyon tasarlayın",
+    "802.1X'teki üç rolü açıklayın",
+    "VLAN atlamayı tanıyın ve nasıl önleneceğini öğrenin"
    ],
    "subtitle": "VLAN'lar, 802.1X ve IoT'yi uygun yerde tutma",
+   "tasks": {
+    "sec3t1": {
+     "hint": "Bir switch'te: VLAN'lar & STP sekmesi → VLAN ekle, ya da CLI'da \"vlan 20\".",
+     "text": "Farklı popülasyonları temsil eden en az üç VLAN oluşturun"
+    },
+    "sec3t2": {
+     "text": "IoT cihazlarını kendi segmentlerine yerleştirin"
+    },
+    "sec3t3": {
+     "text": "IoT'nin kurumsal segmente ulaşmasını engelleyen bir ACL uygulayın"
+    },
+    "sec3t4": {
+     "text": "IoT cihazının engellendiğini ancak yine de ağ geçidine ulaştığını kanıtlayın"
+    }
+   },
    "theory": "**Segmentasyon uygulayabileceğiniz en değerli güvenlik kontrolüdür** ve tasarım çabasından başka bir maliyeti yoktur. Temel ilke: cihazları kiminle iletişim kurmaları gerektiğine göre gruplayın, ardından yalnızca buna izin verin.\n\nGerçekçi bir segment kümesi: kurumsal kullanıcılar, sunucular, ses, yazıcılar, kameralar, bina yönetimi/OT, misafir ve ağ yönetimi. Kameralar NVR ile iletişim kurar ve başka hiç kimseyle kurmaz. PLC, kendi kontrolörü ile iletişim kurar ve başka hiç kimseyle kurmaz. Misafirler Internet'e erişir ve başka hiçbir yere.\n\n**802.1X**, port açılmadan önce cihazı veya kullanıcıyı kimlik doğrulamasına tabi tutar. Üç rol bulunur:\n- **Supplicant** — istemci.\n- **Authenticator** — switch veya AP. Yalnızca aktarım yapar.\n- **Authentication server** — RADIUS. Kararı verir.\n\nBaşarılı kimlik doğrulamasında RADIUS bir **VLAN** döndürebilir; böylece port, nereye takıldıklarına değil *kimin* bağlandığına bağlı olarak doğru segmente düşer. Her zaman bir yedek yapılandırın (yazıcılar için MAB veya bir misafir VLAN'ı), aksi takdirde tek bir RADIUS kesintisi tüm katı çevrimdışı bırakır.\n\n**VLAN hopping** iki biçime sahiptir ve her ikisinin de basit çözümleri vardır:\n- **Switch spoofing** — bir saldırgan DTP ile bir trunk müzakere eder. Çözüm: access port'ları sabitleyin (`switchport mode access`) ve dinamik müzakereyi devre dışı bırakın.\n- **Double tagging** — native VLAN uyumsuzluğunu kötüye kullanır. Çözüm: native VLAN'ı her trunk'ın her iki ucunda da kullanılmayan bir VLAN olarak açıkça ayarlayın ve kullanıcı trafiği için asla VLAN 1 kullanmayın.\n\n**Bilinmesi gereken diğer port sertleştirme yöntemleri:** port security her port başına MAC adreslerini sınırlar; DHCP snooping sahte DHCP sunucularını engeller; dynamic ARP inspection ARP spoofing'i durdurur; BPDU guard bir edge port üzerinde BPDU alan bir portu kapatır. Bunların her biri belirli, gerçek bir saldırıyı engeller.",
    "title": "Segmentasyon ve erişim kontrolü"
   },
@@ -1562,26 +1601,90 @@
   },
   "wan1": {
    "keyTerms": [
-    {},
-    {},
-    {},
     {
+     "meaning": "Ethernet ile erişim teknolojisi arasında medya dönüştürücü. Yönlendirme yapmaz.",
+     "term": "Modem"
+    },
+    {
+     "meaning": "Optik Ağ Uç Birimi — fiber sınır noktası.",
+     "term": "ONT"
+    },
+    {
+     "meaning": "Kaç tesisin bir besleme fiberini paylaştığını gösterir. Rekabeti belirler.",
+     "term": "PON bölme oranı"
+    },
+    {
+     "meaning": "100.64.0.0/10. Taşıyıcı NAT; üzerinden port yönlendirme mümkün değildir.",
      "term": "CGNAT"
     },
-    {}
-   ]
+    {
+     "meaning": "Sözleşmesel garanti. Genellikle başlık hızından daha önemlidir.",
+     "term": "SLA"
+    }
+   ],
+   "objectives": [
+    "Belirli bir site için bir erişim teknolojisi seçin",
+    "Bir modemun ne yaptığını ve ne yapmadığını açıklayın",
+    "CGNAT'ı ve sonuçlarını tanıyın"
+   ],
+   "subtitle": "DSL, DOCSIS, GPON, 5G ve LEO uydu",
+   "tasks": {
+    "wan1t1": {
+     "text": "Yönlendirici ile İnternet arasında bir modem veya ONT bulunan bir site oluşturun"
+    },
+    "wan1t2": {
+     "text": "İç hostun bir genel adrese ulaşmasını sağlayın"
+    }
+   },
+   "theory": "Son mil, fiziğin yaşadığı yerdir.\n\n**DSL** telefon çift üzerinden çalışır. Mesafe sınırlı: santrale ne kadar uzakta olursanız, senkronizasyon hızı o kadar düşük olur. Asimetriktir.\n\n**DOCSIS (cable)** koaksiyel üzerinden çalışır ve **mahallenizde paylaşımlıdır**. Akşam yavaşlaması komşularınızla yaşanan rekabetten kaynaklanır, Wi‑Fi'nizden değil. DOCSIS 4.0 nihayet yukarı yönü önemli ölçüde iyileştiriyor.\n\n**GPON/XGS-PON (fibre)** pasif bir optik ağaçtır: santraldan gelen bir fiber optik, optik olarak birçok tesise bölünür. Bölünme oranı rekabeti belirler. XGS-PON simetrik 10 Gbps'dir. **ONT**, sizin sınır noktanızdır ve size saf Ethernet sağlar.\n\n**5G sabit kablosuz** fiber gelmediği yerlerde gerçekten iyidir — 20–40 ms gecikme, yüksek aktarım hızı. İki uyarı: jitter fiberden daha kötüdür ve muhtemelen **CGNAT** (100.64.0.0/10) arkasındasınız, bu yüzden gelen bağlantılar ve port yönlendirme asla mümkün değildir, kendi yönlendirici ayarlarınız ne olursa olsun.\n\n**LEO uydu** gecikmeyi ~600 ms (jeostasyoner) yerine 25–60 ms'ye düşürür çünkü yörünge ~550 km, 36 000 km değil. Uydu devretmeleri periyodik kayıplara neden olur; bu uzun ömürlü TCP'yi rahatsız ederken QUIC/BBR bunu iyi tolere eder.\n\n**Modem bir medya dönüştürücüdür, yönlendirici değildir.** Fiziksel kodlamayı değiştirir ve başka bir şey yapmaz. Yönlendirici adresleme, NAT ve güvenlik duvarı işlevlerini yapar. Evdeki hepsi bir arada cihazda bunlar tek bir plastik kutuda ayrı işlevlerdir — ve hangi işlevin arızalı olduğunu bilmek tanılamanın büyük bir kısmıdır.\n\nBir iş sitesinde gerçek soru tepe hızı değil **SLA**'dır: garantili aktarım hızı, taahhüt edilen onarım süresi ve ikinci bir yolunuzun olup olmadığı. Farklı sağlayıcılardan iki tüketici hattı, genellikle tek pahalı hattı yener, çünkü bağımsız olarak arızalanırlar.",
+   "title": "Son hat teknolojileri"
   },
   "wan2": {
    "keyTerms": [
     {
+     "meaning": "Seri bağlantıda, DCE saati sağlar. Saat hızı eksik = hat düşer.",
      "term": "DCE/DTE"
     },
-    {},
-    {},
-    {},
-    {},
-    {}
-   ]
+    {
+     "meaning": "QoS'lu etiket anahtarlamalı sağlayıcı ağı. Özel, pahalı.",
+     "term": "MPLS"
+    },
+    {
+     "meaning": "IKE müzakere eder; ESP şifreler. ~60 bayt ek yük.",
+     "term": "IPsec IKE/ESP"
+    },
+    {
+     "meaning": "Parçalanma kara deliklerini önlemek için tünel üzerinden MSS'yi düşürmek.",
+     "term": "TCP MSS kısıtlaması"
+    },
+    {
+     "meaning": "Birden fazla taşıma üzerinden uygulama farkındalıklı yol seçimi.",
+     "term": "SD-WAN"
+    },
+    {
+     "meaning": "BGP'deki kimliğiniz. Çoklu bağlantı için gereklidir.",
+     "term": "AS numarası"
+    }
+   ],
+   "objectives": [
+    "Kiralanmış hatları, MPLS'i, Internet VPN'i ve SD-WAN'ı karşılaştırın",
+    "Doğru DCE saatleme ile bir seri bağlantıyı yapılandırın",
+    "SD-WAN'in ne ölçtüğünü ve neden ölçtüğünü açıklayın"
+   ],
+   "subtitle": "Siteleri bağlamak ve yolları akıllıca seçmek",
+   "tasks": {
+    "wan2t1": {
+     "text": "İki yönlendiriciyi bir seri bağlantı üzerinden bağlayın"
+    },
+    "wan2t2": {
+     "text": "Her iki seri arayüzü aynı /30 içinde adresleyin"
+    },
+    "wan2t3": {
+     "text": "Uzak sitedeki bir ana bilgisayara ulaşın"
+    }
+   },
+   "theory": "**Leased line / serial.** Ayrı bir devre. DCE/DTE'yi öğrettiği için bir kez yapılandırmaya değer: bir uç saat sağlar (`clock rate 64000`), diğeri takip eder. Unutursanız hatalı bir mesaj olmadan hat düşer.\n\n**MPLS.** Sağlayıcı, IP sorgulamaları yerine etiketler üzerinden yönlendirir, size QoS garantili özel bir her-yerden-her-yer ağı verir. Pahalı, sağlanması yavaş ve yavaş yavaş yerini kaybediyor.\n\n**Internet VPN.** IPsec tünelleri sıradan geniş bant üzerinden. Kurulumu ucuz ve hızlı. IKE yönetim tünelini oluşturur, ESP veriyi şifreler. Bir tünel yaklaşık 60 bayt ek yük ekler, bu yüzden etkili MTU düşer — **set TCP MSS to about 1350** ya da kara delik parçalanması yaşarsınız: küçük paketler çalışır, büyük transferler takılır. Bu belirti neredeyse her zaman MTU'dur.\n\n**SD-WAN** şu anki cevaptır. Geniş bant, MPLS ve LTE/5G'yi birleştir; kayıp, gecikme ve jitter'ı **tünel başına, sürekli** ölç; her uygulamayı gerçek zamanlı en iyi yola yönlendir. Ses düşük jitter yolunu alır, büyük yedekleme ucuz yolu alır. Politika merkezi olarak tanımlanır ve kenarlara itilir; kenar kutusu sadece tünelleri oluşturur ve kendisine söylenenleri uygular.\n\n**BGP, kısaca.** Tek bir sağlayıcıya bağlıysanız, sağlayıcınızdan bir varsayılan rota alın ve durun. Çoklu sağlayıcıya bağlıysanız BGP ve kendi AS numaranıza ihtiyacınız var ve iki yönde de filtreleme yapmalısınız: sağlayıcınızın göndermesi gerekeni sadece kabul edin, sadece kendi öneklerinizi ilan edin. Bu filtrelemeyi yanlış yapmak, yönlendirme sızıntılarının Internet'in büyük bölümlerini çevrim dışı bırakmasının yoludur.",
+   "title": "Kurumsal WAN ve SD-WAN"
   }
  },
  "tracks": {
