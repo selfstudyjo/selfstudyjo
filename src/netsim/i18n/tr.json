@@ -795,9 +795,25 @@
    ],
    "quiz": [
     {
-     "q": "Bir ağda 2 atlama 10 Mbps yol ve 4 atlama 1 Gbps yol var. OSPF hangisini seçer?"
+     "options": [
+      "2 atlamalı yol",
+      "4 atlamalı yol",
+      "Yük dengelemektedir",
+      "Hiçbiri"
+     ],
+     "q": "Bir ağda 2 atlama 10 Mbps yol ve 4 atlama 1 Gbps yol var. OSPF hangisini seçer?",
+     "why": "OSPF maliyetleri bant genişliğine göre belirlenir, bu yüzden daha hızlı yol daha fazla atlama olmasına rağmen kazanır. RIP 2 atlamalı yolu seçecek ve yanılacaktır."
     },
-    {}
+    {
+     "options": [
+      "10",
+      "15",
+      "16",
+      "255"
+     ],
+     "q": "RIP'in maksimum kullanılabilir atlama sayısı nedir?",
+     "why": "15 maksimum kullanılabilir değerdir; 16 ulaşılamaz anlamına gelir."
+    }
    ],
    "subtitle": "Ağ protokolünün kendi kendini çözmesine izin vermek",
    "tasks": {
@@ -817,15 +833,62 @@
   },
   "s1": {
    "keyTerms": [
-    {},
-    {},
-    {},
-    {},
-    {},
     {
+     "meaning": "Discover, Offer, Request, Acknowledge.",
+     "term": "DORA"
+    },
+    {
+     "meaning": "Router / default gateway.",
+     "term": "Option 3"
+    },
+    {
+     "meaning": "DNS server.",
+     "term": "Option 6"
+    },
+    {
+     "meaning": "Lease time.",
+     "term": "Option 51"
+    },
+    {
+     "meaning": "DHCP relay — istemci yayınını uzak bir sunucuya yönelik bir tekli yayına (unicast) dönüştürür.",
+     "term": "ip helper-address"
+    },
+    {
+     "meaning": "169.254.0.0/16. Herhangi bir offer gelmediği için otomatik olarak atanmıştır.",
      "term": "APIPA"
     }
-   ]
+   ],
+   "objectives": [
+    "DORA mesajlarının dördünü de inceleyin ve hangilerinin yayın (broadcast) olduğunu belirtin",
+    "Çalışan bir yapılandırma dağıtan bir DHCP havuzu yapılandırın",
+    "169.254.x.x adresini doğru şekilde teşhis edin"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "Yalnızca Discover",
+      "Discover ve Request",
+      null,
+      null
+     ],
+     "q": "Hangi DORA mesajları yayın (broadcast) niteliğindedir?"
+    },
+    {}
+   ],
+   "subtitle": "DORA, seçenekler, röleler ve APIPA",
+   "tasks": {
+    "s1t1": {
+     "text": "Bir ağ, aralık, ağ geçidi ve DNS sunucusu içeren bir DHCP havuzu yapılandırın"
+    },
+    "s1t2": {
+     "text": "Bir istemcinin başarıyla bir lease almasını sağlayın"
+    },
+    "s1t3": {
+     "text": "DHCP tarafından sağlanan yapılandırmayı kullanarak istemcinin ağ geçidine ping atabildiğini doğrulayın"
+    }
+   },
+   "theory": "DHCP bir istemciye aynı anda dört şey verir: bir adres, bir maske, bir varsayılan ağ geçidi (seçenek 3) ve bir DNS sunucusu (seçenek 6). Bunlardan herhangi birini kaçırırsanız istemci karışık bir şekilde yarı çalışır.\n\n**DORA**:\n1. **Discover** — istemci 0.0.0.0’dan 255.255.255.255’e yayın yapar. Adresi yoktur, bu yüzden tekli gönderim (unicast) yapamaz ve kime soracağını bilmez.\n2. **Offer** — bir sunucu bir adres ve seçenekleri önerir.\n3. **Request** — istemci tekrar yayın yapar, resmi olarak kabul eder. Yayın, teklif veren *diğer* sunuculara teklifinin reddedildiğini bildirir.\n4. **Acknowledge** — sunucu kirayı onaylar ve kaydeder.\n\nDiscover ve Request **broadcasts** olduğundan, DHCP bir VLAN ile sınırlıdır. Sunucusu başka bir yerde olan bir VLAN’a hizmet vermek için istemcileri yönlendiren router arayüzünde bir relay yapılandırırsınız:\n\n    interface vlan 20\n     ip helper-address 10.1.30.10\n\nRouter yayını o sunucuya tekli gönderime (unicast) dönüştürür ve istemcinin alt ağını ekler, böylece sunucu hangi havuzu kullanacağını bilir.\n\n**Reading the symptom.** **169.254.x.x** gösteren bir istemci bir teklif almadı. Bu APIPA, kendiliğinden atanmış demektir. Soru her zaman aynı: bu VLAN’da bir sunucu var mı, yoksa çalışan bir relay var mı? **gateway** olmayan bir adresi olan istemci yalnızca kendi alt ağını ulaşabilir. **DNS** olmayan bir adresi olan istemci IP ile ping atabilir ancak hiçbir şey çözümlemez.\n\nSunucular, yazıcılar ve ağ ekipmanları statik veya rezerve olmalıdır. Diğer her şey DHCP olmalı — ölçekli manuel adresleme, yinelenen IP kesintilerine yol açar.",
+   "title": "DHCP uçtan uca"
   },
   "s2": {
    "keyTerms": [
