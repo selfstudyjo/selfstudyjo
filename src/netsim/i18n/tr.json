@@ -969,9 +969,79 @@
    "title": "DNS: adların adreslere nasıl dönüştüğü"
   },
   "s3": {
+   "keyTerms": [
+    {
+     "meaning": "SYN, SYN/ACK, ACK. Veri gönderilmeden önce tam bir gidiş-dönüş.",
+     "term": "Üç yönlü el sıkışma"
+    },
+    {
+     "meaning": "TCP'yi güvenilir ve sıralı yapan bayt ofsetleri.",
+     "term": "Sıra / ACK numarası"
+    },
+    {
+     "meaning": "Ani sıfırlama. Kapalı bir port bu yanıtı verir — \"connection refused\".",
+     "term": "RST"
+    },
+    {
+     "meaning": "TLS Client Hello içinde Server Name Indication. Şifrelenmemiş olarak gönderilir.",
+     "term": "SNI"
+    },
+    {
+     "meaning": "Tek bir IP adresinin birçok web sitesine hizmet vermesi.",
+     "term": "Host başlığı"
+    },
+    {
+     "meaning": "HTTP/3 taşıma: UDP 443, el sıkışma ve şifreleme tek bir gidiş-dönüşte.",
+     "term": "QUIC"
+    }
+   ],
+   "objectives": [
+    "DNS'ten FIN'e kadar tam bir HTTP alımını izleyin",
+    "Üç yönlü el sıkışmayı ve bağlantı sonlandırmayı açıklayın",
+    "\"refused\" ile \"timed out\" arasını ayırt edin ve farkına göre hareket edin"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "Ağ bozuldu",
+      "Bir güvenlik duvarı paketi düşürdü",
+      "Ana bilgisayar erişilebilir, ancak o portta hiçbir şey dinlemiyor",
+      "DNS başarısız oldu"
+     ],
+     "q": "\"Connection refused\" size ne söyler?",
+     "why": "Bir RST geri geldi, bu yüzden ana bilgisayar yanıt verdi. Port kapalı — bir hizmet sorunu, ağ sorunu değil."
+    },
+    {
+     "options": [
+      "UDP daha güvenilirdir",
+      "Bir istek ve bir yanıt, bir el sıkışmadan daha ucuzdur",
+      "TCP DNS'i taşıyamaz",
+      "Güvenlik için"
+     ],
+     "q": "DNS neden UDP kullanır?",
+     "why": "Bir TCP el sıkışması, tek bir küçük sorgunun maliyetini üç katına çıkarır."
+    }
+   ],
    "subtitle": "El sıkışmalar, portlar, TLS ve \\\"bağlantı reddedildi\\\"nin ne anlama geldiği",
+   "tasks": {
+    "s3t1": {
+     "text": "Bir web sunucusu kurun, adresleyin ve HTTP'yi etkinleştirin"
+    },
+    "s3t2": {
+     "text": "İstemciden sayfayı alın ve 200 OK alın"
+    },
+    "s3t3": {
+     "hint": "Simülasyon paneli → HTTP izlemeyi seç → adım adım geçiş yap.",
+     "text": "İzlemeyi açın ve SYN, SYN/ACK ve ACK segmentlerini bulun"
+    }
+   },
    "theory": "**TCP**, veri taşınmaya başlamadan önce gidiş-dönüş süresi maliyetiyle güvenilir ve sıralıdır: SYN → SYN/ACK → ACK. Sıra numaraları her baytı takip eder; ACK'ler alındığını onaylar; pencere boyutu akış kontrolünü yapar. Kapatma işlemi FIN → FIN/ACK → ACK şeklindedir ve her yön bağımsız olarak kapanır; bu yüzden iki FIN görürsünüz.\n\n**UDP** bunların hiçbirine sahip değildir. Sekiz baytlık başlık, el sıkışma yok, yeniden iletim yok. DNS için (her iki yönde bir paket, el sıkışmadan daha ucustur), ses ve video için (gecikmiş bir paket kayıp bir paketten daha kötüdür) ve DHCP için (henüz bir adresiniz yok) doğru seçimdir.\n\n**Tam bir sayfa yüklemesi**, sırasıyla:\n1. Ana bilgisayar adı için DNS sorgusu → adres\n2. Ağ geçidi için ARP (veya yerelse sunucu) → MAC\n3. Port 443'e TCP üçlü el sıkışması\n4. TLS 1.3 el sıkışması — SNI içeren Client Hello, sertifikayı içeren Server Hello. **SNI düz metin olarak gönderilir**, filtreleme cihazlarının şifrelenmiş bir oturumdaki ana bilgisayar adını tam olarak bu şekilde görmesinin nedeni budur.\n5. Host başlığına sahip HTTP GET — tek bir IP'nin yüzlerce siteye hizmet vermesini sağlayan budur\n6. Gövde ile birlikte 200 OK\n7. Kapatmak için FIN\n\n**En önemli teşhis:**\n- **Connection refused** = doğrudan bir TCP RST geri geldi. Bir şeye ulaşılabiliyor ve o portta hiçbir şey dinlemiyor. Ağ iyi durumda; servis çalışmıyor veya farklı bir portta.\n- **Connection timed out** = hiç yanıt yok. Bir güvenlik duvarı bunu sessizce düşürdü veya yönlendirme bozuk.\n\nBu iki kelime tamamen farklı ekiplere işaret eder. Bunları okumayı öğrenin.\n\nHTTP/3, TCP'yi UDP 443 üzerinde QUIC ile değiştirerek taşıma ve TLS el sıkışmalarını tek bir gidiş-dönüşte birleştirir. Aynı yedi katman, daha az gidiş-dönüş.",
    "title": "TCP, UDP ve tam bir web isteği"
+  },
+  "s4": {
+   "subtitle": "Bir kamu adresi tüm bir evi nasıl hizmet eder?",
+   "theory": "Yeterli IPv4 adresi yoktur, bu nedenle neredeyse her ağ dahili olarak özel adresleme (RFC 1918) kullanır ve çıkışta çeviri yapar.\n\n**PAT** (NAT overload), ev yönlendiricinizin yaptığı şeydir. **source IP** adresini yönlendiricinin genel adresine yeniden yazar ve ayrıca dönüş trafiğini ayırt edebilmesi için **source port** değerini benzersiz bir değere dönüştürür:\n\n    inside local          inside global\n    192.168.1.10:51234 →  203.0.113.10:51234\n    192.168.1.11:51234 →  203.0.113.10:51235\n\nÇeviri tablosu, yanıtın doğru konağa geri yönlendirilebilmesini sağlar. Giriş yoksa, geri dönüş yolu yoktur.\n\nYapılandırma üç kısımdan oluşur: arayüzleri işaretleyin ve çeviriyi etkinleştirin.\n\n    interface gi0/0/1\n     ip nat inside\n    interface gi0/0/0\n     ip nat outside\n    ip nat inside source list 1 interface gi0/0/0 overload\n\n**Öğrencilerin her zaman gözden kaçırdığı sonuç:** Çeviriler **outbound** trafik tarafından oluşturulur. İstemsiz bir gelen paket eşleşen bir girişe sahip değildir, bu yüzden düşürülür. NAT arkasında herhangi bir şeyi barındırmanın açık bir **port forward** (statik NAT) gerektirmesinin ve oyun konsollarının \"strict NAT\" hakkında şikayet etmesinin nedeni budur.\n\n**CGNAT** (100.64.0.0/10), ISS tarafından ikinci kez uygulanan NAT'tır. 5G ve bazı kablo servislerinde yaygındır. Kendi yönlendiricinizde ne yapılandırırsanız yapılandırın, bunun üzerinden bağlantı noktası yönlendirmesi yapamazsınız.\n\nNAT genellikle güvenlik olarak tanımlanır. Öyle değildir — yan etki olarak istemsiz gelen trafiği engelleyen bir adres koruma mekanizmasıdır. Güvenlik duvarı ilkesi (firewall policy) güvenlik sağlayan şeydir. IPv6, NAT ihtiyacını tamamen ortadan kaldırır ve geriye kalan tek şeyin bu ilke olmasını sağlar.",
+   "title": "NAT ve PAT"
   },
   "sec1": {
    "keyTerms": [
