@@ -934,11 +934,21 @@
       "Yönlendirme (Routing)",
       "DNS",
       "Varsayılan ağ geçidi (Default gateway)",
-      null
+      "Fiziksel bağlantı"
      ],
-     "q": "8.8.8.8 adresine ping atılabiliyor, google.com adresine ping atılamıyor. Ne bozuktur?"
+     "q": "8.8.8.8 adresine ping atılabiliyor, google.com adresine ping atılamıyor. Ne bozuktur?",
+     "why": "Katman 3, bir adrese başarılı ping ile kanıtlanır. Sadece ad çözümlemesi başarısız oluyor."
     },
-    {}
+    {
+     "options": [
+      "TCP 53",
+      "UDP 53",
+      "TCP 80",
+      "UDP 67"
+     ],
+     "q": "Normal bir DNS sorgusu hangi taşıyıcıyı kullanır?",
+     "why": "Sorgular için UDP 53; büyük yanıtlar ve bölge transferleri için TCP 53."
+    }
    ],
    "subtitle": "İlk bozulup en son suçlanan hizmet",
    "tasks": {
@@ -957,6 +967,11 @@
    },
    "theory": "Modern bir ağda DNS olmadan hiçbir şey çalışmaz ve \"İnternet kesildi\" raporlarının yaklaşık yarısının nedeni DNS'tir.\n\n**Çözüm.** Host'unuz yapılandırılmış resolver'ına sorar. Resolver'ın önbelleğe alınmış bir yanıtı yoksa hiyerarşide aşağı doğru ilerler: root → TLD (`.com`) → zone için yetkili sunucu. Yanıtı record'un **TTL** süresi boyunca önbelleğe alır ve döndürür. Normal sorgular için UDP 53; büyük yanıtlar ve zone transferleri için TCP 53 kullanılır.\n\n**Record tipleri.** A (IPv4), AAAA (IPv6), CNAME (başka bir adı işaret eden alias), MX (mail exchanger), TXT (SPF/DKIM doğrulaması), PTR (reverse lookup).\n\n**TTL operasyonel bir araçtır.** 24 saatlik bir TTL, bir değişikliğin her yerde görülmesinin bir güne kadar sürebileceği anlamına gelir. Planlı bir migrasyon *öncesinde* TTL'i düşürün, sonrasında değil.\n\n**Tek testlik teşhis.** Bir IP adresine ping atın. Bu çalışıyor ve bir isim çalışmıyorsa, sorun DNS'tir. Başka hiçbir şey tam olarak bu deseni ortaya çıkarmaz. On saniye sürer ve bir saat kazandırır.\n\nTanınmaya değer diğer belirtiler:\n- Çözümleme bir host'ta çalışıyor ancak diğerinde çalışmıyor → ikisinde farklı resolver'lar yapılandırılmıştır.\n- Her şey yavaş çözümleniyor, ardından çalışıyor → birincil resolver'a ulaşılamıyor ve client ikincil olana geçmeden önce zaman aşımına uğruyor.\n- Dahili bir isim genel bir adrese çözümleniyor → split-horizon DNS eksik veya yanlış yapılandırılmış.",
    "title": "DNS: adların adreslere nasıl dönüştüğü"
+  },
+  "s3": {
+   "subtitle": "El sıkışmalar, portlar, TLS ve \\\"bağlantı reddedildi\\\"nin ne anlama geldiği",
+   "theory": "**TCP**, veri taşınmaya başlamadan önce gidiş-dönüş süresi maliyetiyle güvenilir ve sıralıdır: SYN → SYN/ACK → ACK. Sıra numaraları her baytı takip eder; ACK'ler alındığını onaylar; pencere boyutu akış kontrolünü yapar. Kapatma işlemi FIN → FIN/ACK → ACK şeklindedir ve her yön bağımsız olarak kapanır; bu yüzden iki FIN görürsünüz.\n\n**UDP** bunların hiçbirine sahip değildir. Sekiz baytlık başlık, el sıkışma yok, yeniden iletim yok. DNS için (her iki yönde bir paket, el sıkışmadan daha ucustur), ses ve video için (gecikmiş bir paket kayıp bir paketten daha kötüdür) ve DHCP için (henüz bir adresiniz yok) doğru seçimdir.\n\n**Tam bir sayfa yüklemesi**, sırasıyla:\n1. Ana bilgisayar adı için DNS sorgusu → adres\n2. Ağ geçidi için ARP (veya yerelse sunucu) → MAC\n3. Port 443'e TCP üçlü el sıkışması\n4. TLS 1.3 el sıkışması — SNI içeren Client Hello, sertifikayı içeren Server Hello. **SNI düz metin olarak gönderilir**, filtreleme cihazlarının şifrelenmiş bir oturumdaki ana bilgisayar adını tam olarak bu şekilde görmesinin nedeni budur.\n5. Host başlığına sahip HTTP GET — tek bir IP'nin yüzlerce siteye hizmet vermesini sağlayan budur\n6. Gövde ile birlikte 200 OK\n7. Kapatmak için FIN\n\n**En önemli teşhis:**\n- **Connection refused** = doğrudan bir TCP RST geri geldi. Bir şeye ulaşılabiliyor ve o portta hiçbir şey dinlemiyor. Ağ iyi durumda; servis çalışmıyor veya farklı bir portta.\n- **Connection timed out** = hiç yanıt yok. Bir güvenlik duvarı bunu sessizce düşürdü veya yönlendirme bozuk.\n\nBu iki kelime tamamen farklı ekiplere işaret eder. Bunları okumayı öğrenin.\n\nHTTP/3, TCP'yi UDP 443 üzerinde QUIC ile değiştirerek taşıma ve TLS el sıkışmalarını tek bir gidiş-dönüşte birleştirir. Aynı yedi katman, daha az gidiş-dönüş.",
+   "title": "TCP, UDP ve tam bir web isteği"
   },
   "sec1": {
    "keyTerms": [
