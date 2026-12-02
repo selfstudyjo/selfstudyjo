@@ -902,15 +902,59 @@
   },
   "s2": {
    "keyTerms": [
-    {},
-    {},
-    {},
     {
+     "meaning": "Sunucunuzun sorduğu DNS sunucusu. DHCP seçenek 6 tarafından atanır.",
+     "term": "Çözücü (Resolver)"
+    },
+    {
+     "meaning": "Bir alan adı için gerçek bölge verilerini tutan sunucu.",
+     "term": "Yetkili (Authoritative)"
+    },
+    {
+     "meaning": "Çözücünün root → TLD → yetkili zincirini sizin adınıza takip etmesi.",
+     "term": "Özyineleme (Recursion)"
+    },
+    {
+     "meaning": "Bir yanıtın ne kadar süreyle önbelleğe alınabileceği. Değişikliklerin ne kadar hızlı yayılacağını kontrol eder.",
      "term": "TTL"
+    },
+    {
+     "meaning": "IPv4, IPv6, takma ad (alias) ve posta sunucusu kayıtları.",
+     "term": "A / AAAA / CNAME / MX"
+    }
+   ],
+   "objectives": [
+    "Yetkili bir kayıt yapılandırın ve bunu bir istemciden çözün",
+    "Özyineleme, önbellekleme ve TTL'yi açıklayın",
+    "Bir hatanın DNS olup olmadığını tek bir testle kanıtlayın"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "Yönlendirme (Routing)",
+      "DNS",
+      "Varsayılan ağ geçidi (Default gateway)",
+      null
+     ],
+     "q": "8.8.8.8 adresine ping atılabiliyor, google.com adresine ping atılamıyor. Ne bozuktur?"
     },
     {}
    ],
    "subtitle": "İlk bozulup en son suçlanan hizmet",
+   "tasks": {
+    "s2t1": {
+     "text": "Bir DNS sunucusu yerleştirin, adresleyin ve en az bir A kaydı ekleyin"
+    },
+    "s2t2": {
+     "text": "Bir istemciyi bu DNS sunucusuna yönlendirin"
+    },
+    "s2t3": {
+     "text": "nslookup kullanarak adı istemciden çözün"
+    },
+    "s2t4": {
+     "text": "Ana bilgisayara adres yerine adıyla ping atın"
+    }
+   },
    "theory": "Modern bir ağda DNS olmadan hiçbir şey çalışmaz ve \"İnternet kesildi\" raporlarının yaklaşık yarısının nedeni DNS'tir.\n\n**Çözüm.** Host'unuz yapılandırılmış resolver'ına sorar. Resolver'ın önbelleğe alınmış bir yanıtı yoksa hiyerarşide aşağı doğru ilerler: root → TLD (`.com`) → zone için yetkili sunucu. Yanıtı record'un **TTL** süresi boyunca önbelleğe alır ve döndürür. Normal sorgular için UDP 53; büyük yanıtlar ve zone transferleri için TCP 53 kullanılır.\n\n**Record tipleri.** A (IPv4), AAAA (IPv6), CNAME (başka bir adı işaret eden alias), MX (mail exchanger), TXT (SPF/DKIM doğrulaması), PTR (reverse lookup).\n\n**TTL operasyonel bir araçtır.** 24 saatlik bir TTL, bir değişikliğin her yerde görülmesinin bir güne kadar sürebileceği anlamına gelir. Planlı bir migrasyon *öncesinde* TTL'i düşürün, sonrasında değil.\n\n**Tek testlik teşhis.** Bir IP adresine ping atın. Bu çalışıyor ve bir isim çalışmıyorsa, sorun DNS'tir. Başka hiçbir şey tam olarak bu deseni ortaya çıkarmaz. On saniye sürer ve bir saat kazandırır.\n\nTanınmaya değer diğer belirtiler:\n- Çözümleme bir host'ta çalışıyor ancak diğerinde çalışmıyor → ikisinde farklı resolver'lar yapılandırılmıştır.\n- Her şey yavaş çözümleniyor, ardından çalışıyor → birincil resolver'a ulaşılamıyor ve client ikincil olana geçmeden önce zaman aşımına uğruyor.\n- Dahili bir isim genel bir adrese çözümleniyor → split-horizon DNS eksik veya yanlış yapılandırılmış.",
    "title": "DNS: adların adreslere nasıl dönüştüğü"
   },
@@ -1124,6 +1168,11 @@
     {},
     {}
    ]
+  }
+ },
+ "tracks": {
+  "routing": {
+   "title": "Yönlendirme (Routing)"
   }
  }
 }
