@@ -259,7 +259,49 @@
    "title": "Leaf-spine ve modern fabric"
   },
   "dc2": {
+   "keyTerms": [
+    {
+     "meaning": "Hypervisor host'un içinde bulunan yazılım Layer-2 switch.",
+     "term": "vSwitch"
+    },
+    {
+     "meaning": "Kubernetes'in pod IP'lerini atadığı yönlendirilebilir aralık. Pod'lar arasında NAT yok.",
+     "term": "Pod CIDR"
+    },
+    {
+     "meaning": "Sanal VIP, pod'lara yük dengeleyerek. Hiçbir arayüzde bulunmaz.",
+     "term": "Service VIP"
+    },
+    {
+     "meaning": "Kubernetes ACL'leri. İlk politika mevcut olana kadar her şeyi izin verir.",
+     "term": "NetworkPolicy"
+    },
+    {
+     "meaning": "Stateful, her örnek için bulut güvenlik duvarı.",
+     "term": "Security group"
+    },
+    {
+     "meaning": "Stateless, alt ağ başına bulut ACL. Dönüş trafiğini açıkça izin vermeniz gerekir.",
+     "term": "NACL"
+    }
+   ],
+   "objectives": [
+    "Sanallaştırılmış ana bilgisayarda switch'in nerede olduğunu açıklayın",
+    "Kubernetes pod ve service ağları",
+    "Bir bulut VPC'sini yerinde bir ağa karşılaştırın"
+   ],
    "subtitle": "vSwitches, Docker bridges, Kubernetes ve VPCs",
+   "tasks": {
+    "dc2t1": {
+     "text": "Bir hypervisor host ve bir container/Kubernetes düğümünü yerleştirin."
+    },
+    "dc2t2": {
+     "text": "Onlara adres verin ve birinden diğerine ulaşın."
+    },
+    "dc2t3": {
+     "text": "Bir bulut VPC ekleyin ve ona yönlendirin."
+    }
+   },
    "theory": "**Sanal switch'ler.** Bir hypervisor host'u, yazılımsal olarak gerçek bir Layer-2 switch içerir. Aynı host üzerindeki VM-ler arası trafik asla fiziksel bir kabloya değmez; bu yüzden \"ağ yavaş\" şikayeti bazen aslında ağla ilgili değildir. Fiziksel NIC genellikle VM'lerin ihtiyaç duyduğu tüm VLAN'leri taşıyan bir **trunk**'tır.\n\n**Container'lar.** Varsayılan Docker bridge'i, container'ları host IP'sinin arkasında NAT'lar; kavramsal olarak bir ev router'ının bir üst katmanındaki halinin aynısıdır. Overlay ağlar (yine VXLAN), farklı host'lardaki container'ların tek ve düz bir Layer-2 domain'ini paylaşmasını sağlar.\n\n**Kubernetes** bilinçli olarak üç seçim yapar:\n- Her pod, pod CIDR'ından **gerçek ve yönlendirilebilir bir IP** alır. Tasarım gereği **pod'lar arasında NAT yoktur**. Bu, K8s ağları hakkında anlaşılması gereken en önemli şeydir.\n- Bir **Service**, hiçbir interface'te fiziksel olarak var olmayan sanal bir IP'dir. kube-proxy veya eBPF, bu IP'yi arkasındaki pod'lara yük dengeler (load-balance).\n- **NetworkPolicy**, ACL'in karşılığıdır ve siz ilkini yazana kadar her şeye izin verir. NetworkPolicy olmayan bir cluster düz bir ağdır.\n\n**Cloud VPC'ler.** Yazılım tanımlıdır: interface'lere dokunmak yerine route table ve security group yazarsınız. İçselleştirmeniz gereken iki şey var:\n- **Security group'lar stateful, instance başına düşen** güvenlik duvarlarıdır. **NACL'ler ise stateless, subnet başına düşen** ACL'lerdir. Genellikle her ikisine de ihtiyaç duyarsınız ve NACL'lerin stateless olduğunu unutmak (bu yüzden dönüş trafiğine açıkça izin vermelisiniz) unutulmaz miktarda hata ayıklamaya (debugging) neden olur.\n- **Şirket içi (on-premises) CIDR'ınızı asla VPC CIDR'ı ile çakıştırmayın.** VPN kurulur ancak trafik asla doğru şekilde yönlendirilmez. Herhangi bir şeyi oluşturmadan önce adres alanını planlayın.\n\nTüm bunların altında temeller değişmemiştir. Farklı bir control plane ile birlikte hala IP adreslemedir, hala routing'dir, hala ACL'lerdir.",
    "title": "Sanal, container ve cloud networking"
   },
@@ -1324,6 +1366,11 @@
    },
    "theory": "**Segmentasyon uygulayabileceğiniz en değerli güvenlik kontrolüdür** ve tasarım çabasından başka bir maliyeti yoktur. Temel ilke: cihazları kiminle iletişim kurmaları gerektiğine göre gruplayın, ardından yalnızca buna izin verin.\n\nGerçekçi bir segment kümesi: kurumsal kullanıcılar, sunucular, ses, yazıcılar, kameralar, bina yönetimi/OT, misafir ve ağ yönetimi. Kameralar NVR ile iletişim kurar ve başka hiç kimseyle kurmaz. PLC, kendi kontrolörü ile iletişim kurar ve başka hiç kimseyle kurmaz. Misafirler Internet'e erişir ve başka hiçbir yere.\n\n**802.1X**, port açılmadan önce cihazı veya kullanıcıyı kimlik doğrulamasına tabi tutar. Üç rol bulunur:\n- **Supplicant** — istemci.\n- **Authenticator** — switch veya AP. Yalnızca aktarım yapar.\n- **Authentication server** — RADIUS. Kararı verir.\n\nBaşarılı kimlik doğrulamasında RADIUS bir **VLAN** döndürebilir; böylece port, nereye takıldıklarına değil *kimin* bağlandığına bağlı olarak doğru segmente düşer. Her zaman bir yedek yapılandırın (yazıcılar için MAB veya bir misafir VLAN'ı), aksi takdirde tek bir RADIUS kesintisi tüm katı çevrimdışı bırakır.\n\n**VLAN hopping** iki biçime sahiptir ve her ikisinin de basit çözümleri vardır:\n- **Switch spoofing** — bir saldırgan DTP ile bir trunk müzakere eder. Çözüm: access port'ları sabitleyin (`switchport mode access`) ve dinamik müzakereyi devre dışı bırakın.\n- **Double tagging** — native VLAN uyumsuzluğunu kötüye kullanır. Çözüm: native VLAN'ı her trunk'ın her iki ucunda da kullanılmayan bir VLAN olarak açıkça ayarlayın ve kullanıcı trafiği için asla VLAN 1 kullanmayın.\n\n**Bilinmesi gereken diğer port sertleştirme yöntemleri:** port security her port başına MAC adreslerini sınırlar; DHCP snooping sahte DHCP sunucularını engeller; dynamic ARP inspection ARP spoofing'i durdurur; BPDU guard bir edge port üzerinde BPDU alan bir portu kapatır. Bunların her biri belirli, gerçek bir saldırıyı engeller.",
    "title": "Segmentasyon ve erişim kontrolü"
+  },
+  "t1": {
+   "subtitle": "Bottom-up, top-down, böl ve fethet",
+   "theory": "Tahmin yürütmek yavaştır. Bir yöntem ise hızlıdır.\n\n**Belirtiye göre bir yaklaşım seçin.**\n- Hiçbir yerde hiçbir şey çalışmıyor → **bottom-up**. Layer 1 seviyesinden başlayın ve yukarı çıkın.\n- Yalnızca tek bir uygulama bozuk, geri kalan her şey normal → **top-down**. Layer 7 seviyesinden başlayın.\n- Bir şey A noktasından çalışıyor ancak B noktasından çalışmıyor → **divide and conquer**. Ortadan başlayın ve yolu ikiye bölün.\n\n**Araçların sırası ve her birinin neyi kanıtladığı.**\n1. `ipconfig` / `show ip interface brief` — elimde gerçekten geçerli bir adres, mask ve gateway var mı? Tüm arızaların yarısı burada çözülür. 169.254 adres eksikliği, eksik bir gateway veya \"administratively down\" durumu sizin yanıtınızdır.\n2. **Kendi gateway adresinize ping atın.** Başarılı olması Layer 1, Layer 2 ve yerel Layer 3 katmanlarının sorunsuz çalıştığını kanıtlar. Başarısız olması sorunun yerel olduğunu gösterir; kablo, VLAN, mask veya gateway'in kendisi sorunludur.\n3. **Uzak bir IP adresine ping atın.** Başarılı olması yönlendirmenin (routing) her iki yönde de çalıştığını kanıtlar. Gateway erişilebilir durumdayken ping atılamıyorsa, bir yerde rota (route) eksiktir.\n4. `traceroute` — nerede duruyor? Yanıt veren son hop sorunun olduğu yerin hemen öncesindedir.\n5. **İsme göre ping atın.** IP ile çalışıp isimle çalışmıyorsa sorun DNS'tir. Her zaman.\n6. `show ip route`, `show mac address-table`, `show arp` — cihazın neyi yapılandırdığınıza değil, şu anda gerçekte neye inandığını doğrulayın.\n\n**Her seferinde yalnızca tek bir şeyi değiştirin ve her değişiklikten sonra doğrulayın.** Aynı anda yapılan iki değişiklik, sonucu hangi hamlenin düzelttiğini anlamanızı engeller.\n\n**Ne yaptığınızı not edin.** Çoğu tekrarlayan kesinti, altı ay önce birinin belgelendirmeden yaptığı acil durum düzeltmesidir.",
+   "title": "Çalışan bir yöntem"
   },
   "t2": {
    "keyTerms": [
