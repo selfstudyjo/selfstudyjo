@@ -212,9 +212,56 @@
    "title": "IPv6 uygulamada"
   },
   "dc1": {
+   "keyTerms": [
+    {
+     "meaning": "Her leaf, her spine'e. Her iki host arasında iki atlama.",
+     "term": "leaf-spine"
+    },
+    {
+     "meaning": "Equal-Cost Multi-Path — bloklama yerine her uplink'i aynı anda kullanma.",
+     "term": "ECMP"
+    },
+    {
+     "meaning": "Ethernet in UDP, böylece L2 yönlendirilmiş underlay üzerinde uzayabilir.",
+     "term": "VXLAN"
+    },
+    {
+     "meaning": "BGP-distributed MAC/IP erişilebilirliği. Flooding'i değiştirir.",
+     "term": "EVPN"
+    },
+    {
+     "meaning": "Erişim bant genişliği ile uplink bant genişliği oranı.",
+     "term": "Oversubscription"
+    },
+    {
+     "meaning": "Server-to-server traffic. Sanallaştırmadan bu yana baskın desen.",
+     "term": "East-west traffic"
+    }
+   ],
+   "objectives": [
+    "Leaf-spine ve öngörülebilir gecikmesini açıklayın",
+    "Fabric'ın neden anahtarlama yerine yönlendirme yaptığını açıklayın",
+    "VXLAN'ın neyi çözdüğünü söyleyin"
+   ],
    "subtitle": "Veri merkezinin spanning tree kullanmayı bırakmasının nedeni",
+   "tasks": {
+    "dc1t1": {
+     "text": "En az iki spine ve iki leaf içeren bir leaf-spine fabric oluşturun."
+    },
+    "dc1t2": {
+     "text": "Her leaf'e bir compute host bağlayın."
+    },
+    "dc1t3": {
+     "text": "Hiçbir portun spanning-tree bloklama durumunda olmadığını doğrulayın."
+    }
+   },
    "theory": "Klasik üç katmanlı tasarım (access → distribution → core), istemcilerin sunucularla konuştuğu north-south trafiği için üretilmişti. Sanallaştırma bu kalıbı **east-west** olarak değiştirdi: sunucuların sürekli birbiriyle konuşması. Üç katmanlı mimari bunu kötü yönetir ve spanning tree, bağlantılarınızın yarısını bloke ederek durumu daha da kötüleştirir.\n\n**Leaf-spine** mimarisi her ikisini de çözer. Her leaf her spine'a bağlanır; leaf'ler asla birbirine bağlanmaz; spine'lar asla birbirine bağlanmaz ve host portu taşımaz. Sonuçları:\n- **Herhangi bir sunucu, diğerine tam olarak iki hop mesafededir.** Gecikme öngörülebilir hale gelir; bu durum dağıtık depolama ve veritabanları için son derece önemlidir.\n- **Her bağlantı etkindir.** Fabric bir routing protokolü (genellikle eBGP) çalıştırır ve akışları tüm uplink'lere dağıtmak için **ECMP** kullanır. Hiçbir şey bloke edilmez.\n- **Ölçek doğrusaldır.** Bir spine eklersiniz ve her leaf daha fazla uplink bant genişliği elde eder. Bir leaf eklersiniz ve rack kapasitesi eklersiniz. Yeniden tasarıma gerek yoktur.\n\n**VXLAN** kalan problemi çözer. Uygulamalar ve VM hareketliliği hâlâ Layer-2 bitişikliği ister, ancak siz henüz routable bir fabric inşa ettiniz. VXLAN, Ethernet'i UDP içinde kapsüller; böylece bir Layer-2 segmenti routable bir underlay üzerinde uzatılabilir. **EVPN**, MAC ve IP erişilebilirliğini flooding yerine BGP üzerinden dağıtır. Yani: kararlılık ve ECMP için routable underlay, ihtiyaç duyan uygulamalar için bridged overlay.\n\n**Oversubscription** önemli olan sayıdır. 48 adet 25 G sunucu, 4 × 100 G uplink'e girdiğinde 1200 G down, 400 G up demektir — 3:1. Genel iş yükleri için iyidir, depolama veya AI eğitimi için kabul edilemez. Sahip olduğunuz gerçek trafiğe göre boyutlandırın.\n\n**AI clusters**, 2026'nın özel durumudur: PFC ve ECN ile kayıpsız, RoCE veya InfiniBand; çünkü düşen tek bir paket bütün bir collective operasyonu durdurur. Bunlar adanmış fabric'ler olarak kurulur ve asla genel trafikle karıştırılmaz.",
    "title": "Leaf-spine ve modern fabric"
+  },
+  "dc2": {
+   "subtitle": "vSwitches, Docker bridges, Kubernetes ve VPCs",
+   "theory": "**Sanal switch'ler.** Bir hypervisor host'u, yazılımsal olarak gerçek bir Layer-2 switch içerir. Aynı host üzerindeki VM-ler arası trafik asla fiziksel bir kabloya değmez; bu yüzden \"ağ yavaş\" şikayeti bazen aslında ağla ilgili değildir. Fiziksel NIC genellikle VM'lerin ihtiyaç duyduğu tüm VLAN'leri taşıyan bir **trunk**'tır.\n\n**Container'lar.** Varsayılan Docker bridge'i, container'ları host IP'sinin arkasında NAT'lar; kavramsal olarak bir ev router'ının bir üst katmanındaki halinin aynısıdır. Overlay ağlar (yine VXLAN), farklı host'lardaki container'ların tek ve düz bir Layer-2 domain'ini paylaşmasını sağlar.\n\n**Kubernetes** bilinçli olarak üç seçim yapar:\n- Her pod, pod CIDR'ından **gerçek ve yönlendirilebilir bir IP** alır. Tasarım gereği **pod'lar arasında NAT yoktur**. Bu, K8s ağları hakkında anlaşılması gereken en önemli şeydir.\n- Bir **Service**, hiçbir interface'te fiziksel olarak var olmayan sanal bir IP'dir. kube-proxy veya eBPF, bu IP'yi arkasındaki pod'lara yük dengeler (load-balance).\n- **NetworkPolicy**, ACL'in karşılığıdır ve siz ilkini yazana kadar her şeye izin verir. NetworkPolicy olmayan bir cluster düz bir ağdır.\n\n**Cloud VPC'ler.** Yazılım tanımlıdır: interface'lere dokunmak yerine route table ve security group yazarsınız. İçselleştirmeniz gereken iki şey var:\n- **Security group'lar stateful, instance başına düşen** güvenlik duvarlarıdır. **NACL'ler ise stateless, subnet başına düşen** ACL'lerdir. Genellikle her ikisine de ihtiyaç duyarsınız ve NACL'lerin stateless olduğunu unutmak (bu yüzden dönüş trafiğine açıkça izin vermelisiniz) unutulmaz miktarda hata ayıklamaya (debugging) neden olur.\n- **Şirket içi (on-premises) CIDR'ınızı asla VPC CIDR'ı ile çakıştırmayın.** VPN kurulur ancak trafik asla doğru şekilde yönlendirilmez. Herhangi bir şeyi oluşturmadan önce adres alanını planlayın.\n\nTüm bunların altında temeller değişmemiştir. Farklı bir control plane ile birlikte hala IP adreslemedir, hala routing'dir, hala ACL'lerdir.",
+   "title": "Sanal, container ve cloud networking"
   },
   "e1": {
    "keyTerms": [
