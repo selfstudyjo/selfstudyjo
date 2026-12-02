@@ -1039,7 +1039,71 @@
    "title": "TCP, UDP ve tam bir web isteği"
   },
   "s4": {
+   "keyTerms": [
+    {
+     "meaning": "Tek bir eşleşme, kalıcı. Bir sunucuyu yayınlamak için kullanılır.",
+     "term": "Statik NAT"
+    },
+    {
+     "meaning": "Port numaraları kullanarak çoktan bire eşleme. Neredeyse her sitenin kullandığı şey.",
+     "term": "PAT / overload"
+    },
+    {
+     "meaning": "Özel adres ve çevrildiği genel adres.",
+     "term": "İç yerel / global"
+    },
+    {
+     "meaning": "İstenmeyen trafiğe NAT'ın girişi olmadığı için manuel bir gelen eşleme.",
+     "term": "Port yönlendirme"
+    },
+    {
+     "meaning": "Taşıyıcı sınıfı NAT, 100.64.0.0/10. Üzerinden port yönlendirme yapamazsınız.",
+     "term": "CGNAT"
+    }
+   ],
+   "objectives": [
+    "PAT'yi yapılandırarak iç ağın internete ulaşmasını sağlayın",
+    "Bir NAT çeviri tablosunu okuyun",
+    "Gelen bağlantıların neden açık bir port yönlendirmesine ihtiyaç duyduğunu açıklayın"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "PAT, politikası gereği tüm gelen trafiği engeller",
+      "İç hosta eşlemek için bir çeviri girdisi yok",
+      "Genel adres yanlış",
+      "TCP NAT üzerinden çalışmaz"
+     ],
+     "q": "Bir port yönlendirmesi olmadan PAT üzerinden gelen bir bağlantı neden başarısız olur?",
+     "why": "Girişler giden trafik tarafından oluşturulur. İstenmeyen gelen trafik eşleşecek bir şey bulamaz, bu yüzden düşürülür."
+    },
+    {
+     "options": [
+      "Evet, bir güvenlik duvarıdır",
+      "Hayır — adresleri korur ve istenmeyen gelen trafiği yan etki olarak engeller",
+      "Yalnızca IPv6 ile",
+      "Yalnızca statik NAT ile"
+     ],
+     "q": "NAT bir güvenlik kontrolü mi?",
+     "why": "Güvenlik güvenlik duvarı politikasından gelir. NAT'ın gelen davranışı yan etkidir, tasarlanmış bir kontrol değildir."
+    }
+   ],
    "subtitle": "Bir kamu adresi tüm bir evi nasıl hizmet eder?",
+   "tasks": {
+    "s4t1": {
+     "text": "Bir iç ağ, bir yönlendirici ve bir Internet bulutu oluşturun"
+    },
+    "s4t2": {
+     "text": "NAT'yi etkinleştirin ve iç ve dış arayüzleri işaretleyin"
+    },
+    "s4t3": {
+     "text": "İç bir cihazdan genel bir adrese ping atın"
+    },
+    "s4t4": {
+     "hint": "Yönlendirici CLI: show ip nat translations",
+     "text": "NAT çeviri tablosunda bir giriş olduğunu kontrol edin"
+    }
+   },
    "theory": "Yeterli IPv4 adresi yoktur, bu nedenle neredeyse her ağ dahili olarak özel adresleme (RFC 1918) kullanır ve çıkışta çeviri yapar.\n\n**PAT** (NAT overload), ev yönlendiricinizin yaptığı şeydir. **source IP** adresini yönlendiricinin genel adresine yeniden yazar ve ayrıca dönüş trafiğini ayırt edebilmesi için **source port** değerini benzersiz bir değere dönüştürür:\n\n    inside local          inside global\n    192.168.1.10:51234 →  203.0.113.10:51234\n    192.168.1.11:51234 →  203.0.113.10:51235\n\nÇeviri tablosu, yanıtın doğru konağa geri yönlendirilebilmesini sağlar. Giriş yoksa, geri dönüş yolu yoktur.\n\nYapılandırma üç kısımdan oluşur: arayüzleri işaretleyin ve çeviriyi etkinleştirin.\n\n    interface gi0/0/1\n     ip nat inside\n    interface gi0/0/0\n     ip nat outside\n    ip nat inside source list 1 interface gi0/0/0 overload\n\n**Öğrencilerin her zaman gözden kaçırdığı sonuç:** Çeviriler **outbound** trafik tarafından oluşturulur. İstemsiz bir gelen paket eşleşen bir girişe sahip değildir, bu yüzden düşürülür. NAT arkasında herhangi bir şeyi barındırmanın açık bir **port forward** (statik NAT) gerektirmesinin ve oyun konsollarının \"strict NAT\" hakkında şikayet etmesinin nedeni budur.\n\n**CGNAT** (100.64.0.0/10), ISS tarafından ikinci kez uygulanan NAT'tır. 5G ve bazı kablo servislerinde yaygındır. Kendi yönlendiricinizde ne yapılandırırsanız yapılandırın, bunun üzerinden bağlantı noktası yönlendirmesi yapamazsınız.\n\nNAT genellikle güvenlik olarak tanımlanır. Öyle değildir — yan etki olarak istemsiz gelen trafiği engelleyen bir adres koruma mekanizmasıdır. Güvenlik duvarı ilkesi (firewall policy) güvenlik sağlayan şeydir. IPv6, NAT ihtiyacını tamamen ortadan kaldırır ve geriye kalan tek şeyin bu ilke olmasını sağlar.",
    "title": "NAT ve PAT"
   },
@@ -1057,7 +1121,9 @@
   "sec3": {
    "keyTerms": [
     {},
-    {},
+    {
+     "term": "802.1X"
+    },
     {},
     {
      "term": "VLAN hopping"
@@ -1241,6 +1307,146 @@
    },
    "theory": "VLAN'lar tasarım gereği izole edilmiştir. Onların iletişim kurabilmesi için Katman 3'e ihtiyacınız var ve iki yol vardır.\n\n**Router-on-a-stick.** Tek bir fiziksel yönlendirici bağlantısı, trunk olarak yapılandırılmış ve her VLAN için bir alt arayüz:\n\n    interface gi0/0/0.10\n     encapsulation dot1Q 10\n     ip address 10.1.10.1 255.255.255.0\n\nDonanım açısından ucuz, ancak iki VLAN arasındaki her paket trunk üzerinden yukarı çıkar ve tekrar aşağı iner. Bu \"hairpin\" o tek bağlantıdaki trafiği iki katına çıkarır ve bu da darboğaz olur.\n\n**SVI'lar çok katmanlı bir anahtar üzerinde.** Donanımınız varsa her açıdan daha iyidir:\n\n    ip routing\n    interface vlan 10\n     ip address 10.1.10.1 255.255.255.0\n    interface vlan 20\n     ip address 10.1.20.1 255.255.255.0\n\nŞimdi yönlendirme, anahtarlama silikonunda tel hızıyla gerçekleşir, trunk hairpin'i yoktur. `ip routing` komutuna dikkat — olmadan SVI'lar var olur ve ping'lere yanıt verir ancak VLAN'lar arasında hiçbir şey yönlendirmez. Bu tek eksik satır, en yaygın laboratuvar hatalarından biridir.\n\nSeçiminiz ne olursa olsun, **her ana bilgisayarın varsayılan ağ geçidi kendi VLAN'ındaki L3 arayüzü olmalıdır**. VLAN 20'deki bir ana bilgisayar 10.1.10.1 adresine işaret ederse başarısız olur, çünkü bu adres onun alt ağında değildir — ana bilgisayar bunun için ARP bile yapamaz.",
    "title": "Inter-VLAN yönlendirme"
+  },
+  "w1": {
+   "keyTerms": [
+    {
+     "meaning": "Bir BSS'ye katılma sürecinin Katman-2 işlemi. DHCP'den önce gerçekleşir.",
+     "term": "Association"
+    },
+    {
+     "meaning": "Ağ adı; onu sağlayan belirli radyo MAC adresi.",
+     "term": "SSID / BSSID"
+    },
+    {
+     "meaning": "Çarpışma Önleme — iletim sırasında dinleyemediğiniz bir ortam için tahsis şeması.",
+     "term": "CSMA/CA"
+    },
+    {
+     "meaning": "Aynı kanalda iki AP, kapasite eklemek yerine hava süresini paylaşır.",
+     "term": "Kanal içi girişim"
+    },
+    {
+     "meaning": "Tek bir iletim içinde birden fazla istemciye hizmet vermek. Wi-Fi 6'nın öne çıkan özelliği.",
+     "term": "OFDMA"
+    },
+    {
+     "meaning": "Multi-Link Operation — Wi-Fi 7 istemcileri aynı anda iki bandı kullanır.",
+     "term": "MLO"
+    }
+   ],
+   "objectives": [
+    "Association'ı Katman-2 olayı olarak tanımlayın",
+    "Parazit oluşturmadan bantları ve kanalları seçin",
+    "Ölçülen verimliliğin başlık hızının çok altında olmasının nedenini açıklayın"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "1, 5, 9",
+      "1, 6, 11",
+      "2, 7, 12",
+      "Hepsi"
+     ],
+     "q": "Hangi 2.4 GHz kanalları örtüşmüyor?",
+     "why": "Sadece 1, 6 ve 11, 2.4 GHz bandında tamamen örtüşmeyen kanallardır."
+    },
+    {
+     "options": [
+      "Radyo sinyal gücü",
+      "Layer 3 — DHCP, gateway, DNS",
+      "SSID adı",
+      "Kanal genişliği"
+     ],
+     "q": "\"connected, no Internet\" gösteren bir istemci. Nerede bakarsınız?",
+     "why": "\"Connected\" ifadesi ilişkilendirme başarılı olduğunu gösterir, bu yüzden Layer 2 düzgün çalışıyor. Hata Layer 3 veya üstünde."
+    }
+   ],
+   "subtitle": "Bağlantı, yayın süresi, bantlar ve kanallar",
+   "tasks": {
+    "w1t1": {
+     "text": "Bir erişim noktası yerleştirin ve bir SSID yapılandırın."
+    },
+    "w1t2": {
+     "text": "AP'yi bir anahtara bağlayın."
+    },
+    "w1t3": {
+     "hint": "İstemcide: wifi <SSID> <passphrase> komutunu çalıştırın",
+     "text": "SSID'ye en az iki kablosuz istemciyi bağlayın."
+    },
+    "w1t4": {
+     "text": "Kablosuz bir istemciden kablolu bir ana bilgisayara ping atın"
+    }
+   },
+   "theory": "Bir erişim noktası bir **Layer-2 köprüsü**dür. 802.11 çerçevelerini 802.3 çerçevelerine dönüştürür ve bir VLAN içine yönlendirir. Bir yönlendirici değildir ve adres dağıtmaz (eğer aynı zamanda bir yönlendirici olan birleşik bir ev birimi değilse).\n\n**İlişkilendirme, herhangi bir IP yapılandırmasından önce gerçekleşir.** İstemci tarar, kimlik doğrular, ilişkilendirir — hepsi Layer 2'de — ve ancak ardından bir DHCP Discover gönderir. Bu yüzden \"Wi-Fi'ye bağlandı ama İnternet yok\" durumu neredeyse her zaman bir Layer-3 sorunudur, radyo sorunu değil.\n\n**Airtime paylaşımlıdır ve yarı dupleks'tir.** Radyo üzerindeki her istemci aynı ortam için CSMA/CA (kaçınma, tespit değil — bir radyo iletim sırasında dinleyemez) kullanarak yarışır. Yirmi istemci hepsi başlık hızını almaz; sırayla kullanırlar. Ve en yavaş istemci pahalı olandır, çünkü aynı veriyi göndermek için ortamı daha uzun süre işgal eder.\n\n**Bantlar.**\n- **2.4 GHz** — en iyi menzil, en kötü kapasite. Sadece **1, 6 ve 11** kanallar çakışmaz. Başka her şey bitişik kanal girişimini garantiler. 20 MHz olarak tutun. Tamamen kapatmayın: ucuz IoT sadece 2.4 GHz'dir.\n- **5 GHz** — çok sayıda kanal, iyi kapasite, daha az menzil. 40 veya 80 MHz ideal noktadır.\n- **6 GHz** (Wi-Fi 6E/7) — temiz spektrum, 160 ve 320 MHz kanallar, ve **WPA3 zorunludur**. Sadece WPA2 kullanan istemciler basitçe bir 6 GHz SSID'ye katılamaz.\n\n**Daha geniş olmak otomatik olarak daha iyi değildir.** 160 MHz bir kanal, bir istemci için aktarım hızını iki katına çıkarır ve mevcut çakışmayan kanal sayısını dörtte birine indirir, bu yüzden yoğun bir kurulumda durumu daha da kötüleştirir. Tek bir hız testi için değil, kapasite için tasarlayın.\n\n**Wi-Fi 6/7 özellikleri ki önemli:** OFDMA, AP'nin tek bir iletimde birkaç küçük istemciye hizmet vermesini sağlar (yoğun IoT için dönüştürücü); MU-MIMO, birkaç istemciye mekânsal olarak hizmet eder; Wi-Fi 7'deki MLO, bir istemcinin 5 ve 6 GHz'yi aynı anda kullanmasına izin verir.",
+   "title": "Wi-Fi'nin gerçekte nasıl çalıştığı"
+  },
+  "w2": {
+   "keyTerms": [
+    {
+     "meaning": "Simultaneous Authentication of Equals. Çevrimdışı kırmaya karşı dirençlidir; iletim gizliliği (forward secrecy) sağlar.",
+     "term": "WPA3-SAE"
+    },
+    {
+     "meaning": "RADIUS'a karşı kullanıcı bazlı kimlik doğrulama. Kurumsal düzeydeki çözümdür.",
+     "term": "802.1X"
+    },
+    {
+     "meaning": "Aynı SSID üzerindeki kablosuz istemcilerin birbirine ulaşmasını engeller. Misafir ağında zorunludur.",
+     "term": "Client isolation"
+    },
+    {
+     "meaning": "Hafif (lightweight) bir AP ile kontrolcüsü arasındaki tünel.",
+     "term": "CAPWAP"
+    },
+    {
+     "meaning": "Hızlı geçiş, komşu raporları ve BSS geçiş yönetimi — iyi bir dolaşım (roaming) deneyimi sağlar.",
+     "term": "802.11r/k/v"
+    },
+    {
+     "meaning": "Radio Resource Management: Otomatik kanal ve güç seçimi.",
+     "term": "RRM"
+    }
+   ],
+   "objectives": [
+    "Doğru güvenlik modunu seçin ve nedenini açıklayın",
+    "Personel ve misafir ayrımı için SSID'leri VLAN'lere eşleyin",
+    "Bir kontrolcünün ne sağladığını ve hızlı dolaşımın (roaming) nasıl çalıştığını açıklayın"
+   ],
+   "quiz": [
+    {
+     "q": "6 GHz neden WPA3 gerektirir?"
+    },
+    {}
+   ],
+   "subtitle": "WPA3, SSID-to-VLAN eşlemesi, denetleyiciler ve dolaşım",
+   "tasks": {
+    "w2t1": {
+     "text": "AP'yi WPA2-Personal veya WPA3-Personal olarak ayarlayın (açık veya WEP olmasın)"
+    },
+    "w2t2": {
+     "text": "Kablosuz SSID'yi bir VLAN'e eşleyin"
+    },
+    "w2t3": {
+     "text": "Her iki VLAN'i de taşıyabilmesi için AP uplink portunu trunk yapın"
+    },
+    "w2t4": {
+     "text": "Issues panelindeki tüm kablosuz uyarılarını temizleyin"
+    }
+   },
+   "theory": "**Tercih sırasına göre güvenlik.** WPA3-Personal (SAE), çevrimdışı sözlük saldırılarına karşı dirençlidir ve ileri gizlilik (forward secrecy) sağlar — istemcilerin desteklediği her yerde bunu kullanın. WPA2-Personal (PSK), uzun ve rastgele bir parola ile hala kabul edilebilirdir. WPA2/WPA3-Enterprise, kullanıcı başına kimlik bilgileriyle 802.1X kullanır ve herhangi bir organizasyon için doğru cevaptır. **Open**, her şeyin havadan okunabilir olduğu anlamına gelir. **WEP**, 2004'ten beri kırılmıştır ve hiçbir yerde yer almamalıdır.\n\n**SSID-to-VLAN eşlemesi**, paylaşılan radyolarda kullanıcı gruplarını ayırma yöntemidir. Personel için VLAN 10'a eşlenmiş bir SSID, konuklar için VLAN 20'ye eşlenmiş bir SSID ve AP uplink hattı her ikisini de taşıyan bir trunk olur. Konuk VLAN'larında **client isolation** (konuklar birbirini göremez) açık olmalı ve yalnızca giden Internet trafiğine izin veren bir ACL bulunmalıdır.\n\n**Bir kontrolcü (WLC)** merkezi yönetim ekler: WLAN'ları tanımlamak, RF yönetimi (RRM, eş kanal girişimini azaltmak için kanalları ve gücü otomatik olarak seçer) ve koordineli roaming için tek bir yer sağlar. Lightweight AP'ler, CAPWAP üzerinden kontrolcüye tünel açar; istemci verileri merkezi olarak tünellenebilir veya AP üzerinde yerel olarak anahtarlanabilir.\n\nAynı SSID üzerindeki AP'ler arasında **Roaming**, bir Layer-2 yeniden ilişkilendirmedir (reassociation). Hedef AP aynı VLAN'da olduğu sürece istemci IP adresini korur, böylece bir TCP oturumu veya sesli arama kesilmez. 802.11r, istemciyi komşu AP'lere önceden kimlik doğrulaması yaparak devir işleminin saniyeler yerine milisaniyeler sürmesini sağlar; 802.11k ve v, istemcinin uzak bir AP'ye tutunmak yerine iyi bir hedef seçmesine yardımcı olur.\n\n**Kapsama alanı örtüşmesini bilinçli olarak tasarlayın.** Ses hizmetleri için, yaklaşık %20 hücre örtüşmesiyle her yerde −67 dBm istersiniz. Çok az örtüşme, kenarlarda aramaların düşmesine neden olur; çok fazla örtüşme ise istemcilerin uzak bir AP'ye düşük hızla tutunmasına yol açarak herkes için hava süresini (airtime) boşa harcar.",
+   "title": "Kablosuz güvenlik ve kurumsal tasarım"
+  },
+  "wan1": {
+   "keyTerms": [
+    {},
+    {},
+    {},
+    {
+     "term": "CGNAT"
+    },
+    {}
+   ]
   },
   "wan2": {
    "keyTerms": [
