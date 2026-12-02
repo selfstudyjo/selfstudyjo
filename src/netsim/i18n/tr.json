@@ -1368,22 +1368,91 @@
    "title": "Segmentasyon ve erişim kontrolü"
   },
   "t1": {
+   "keyTerms": [
+    {
+     "meaning": "Katman 1'den başlayın. Hiçbir şey çalışmadığında en iyisidir.",
+     "term": "Alt-üst"
+    },
+    {
+     "meaning": "Katman 7'den başlayın. Tek bir uygulama bozulduğunda en iyisidir.",
+     "term": "Üstten alta"
+    },
+    {
+     "meaning": "Yolu ikiye bölün. Bir yerden çalışıp diğer yerden çalışmadığında en iyisidir.",
+     "term": "Böl ve yönet"
+    },
+    {
+     "meaning": "En bilgilendirici tek ilk test. L1, L2 ve yerel L3'ü kanıtlar.",
+     "term": "Ağ geçidini pingleyin"
+    },
+    {
+     "meaning": "Bir traceroute'ta, hata ona yakındır.",
+     "term": "Son yanıt veren atlama"
+    }
+   ],
+   "objectives": [
+    "Semptoma göre bir sorun giderme yaklaşımı seçin",
+    "Ping, traceroute, ARP ve yönlendirme tablosunu doğru sırayla kullanın",
+    "Herhangi bir şey değiştirmeden önce hatayı tek bir katmana sınırlayın"
+   ],
    "subtitle": "Bottom-up, top-down, böl ve fethet",
+   "tasks": {
+    "t1t1": {
+     "hint": "Bir yönlendirici arayüzünde shutdown komutunu çalıştırın, ardından ping atın ve hatayı okuyun.",
+     "text": "Çalışan bir ağı alın ve bir arayüzü kapatarak bozulmasını sağlayın"
+    },
+    "t1t2": {
+     "text": "Issues panelini kullanarak her hatayı bulun ve düzeltin"
+    },
+    "t1t3": {
+     "text": "Bağlantının geri geldiğini doğrulayın"
+    }
+   },
    "theory": "Tahmin yürütmek yavaştır. Bir yöntem ise hızlıdır.\n\n**Belirtiye göre bir yaklaşım seçin.**\n- Hiçbir yerde hiçbir şey çalışmıyor → **bottom-up**. Layer 1 seviyesinden başlayın ve yukarı çıkın.\n- Yalnızca tek bir uygulama bozuk, geri kalan her şey normal → **top-down**. Layer 7 seviyesinden başlayın.\n- Bir şey A noktasından çalışıyor ancak B noktasından çalışmıyor → **divide and conquer**. Ortadan başlayın ve yolu ikiye bölün.\n\n**Araçların sırası ve her birinin neyi kanıtladığı.**\n1. `ipconfig` / `show ip interface brief` — elimde gerçekten geçerli bir adres, mask ve gateway var mı? Tüm arızaların yarısı burada çözülür. 169.254 adres eksikliği, eksik bir gateway veya \"administratively down\" durumu sizin yanıtınızdır.\n2. **Kendi gateway adresinize ping atın.** Başarılı olması Layer 1, Layer 2 ve yerel Layer 3 katmanlarının sorunsuz çalıştığını kanıtlar. Başarısız olması sorunun yerel olduğunu gösterir; kablo, VLAN, mask veya gateway'in kendisi sorunludur.\n3. **Uzak bir IP adresine ping atın.** Başarılı olması yönlendirmenin (routing) her iki yönde de çalıştığını kanıtlar. Gateway erişilebilir durumdayken ping atılamıyorsa, bir yerde rota (route) eksiktir.\n4. `traceroute` — nerede duruyor? Yanıt veren son hop sorunun olduğu yerin hemen öncesindedir.\n5. **İsme göre ping atın.** IP ile çalışıp isimle çalışmıyorsa sorun DNS'tir. Her zaman.\n6. `show ip route`, `show mac address-table`, `show arp` — cihazın neyi yapılandırdığınıza değil, şu anda gerçekte neye inandığını doğrulayın.\n\n**Her seferinde yalnızca tek bir şeyi değiştirin ve her değişiklikten sonra doğrulayın.** Aynı anda yapılan iki değişiklik, sonucu hangi hamlenin düzelttiğini anlamanızı engeller.\n\n**Ne yaptığınızı not edin.** Çoğu tekrarlayan kesinti, altı ay önce birinin belgelendirmeden yaptığı acil durum düzeltmesidir.",
    "title": "Çalışan bir yöntem"
   },
   "t2": {
    "keyTerms": [
-    {},
     {
+     "meaning": "Bir teori oluşturmadan önce deseni eşleştir.",
+     "term": "Semptom-öncelikli teşhis"
+    },
+    {
+     "meaning": "Aralıklı ve mobil. ARP'yi kontrol edin.",
      "term": "Yinelenen IP"
     },
     {
+     "meaning": "İleri yol çalışıyor, dönüş yolu eksik. Hedefin kapalı olduğu görünüyor.",
      "term": "Asimetrik yönlendirme"
     },
-    {},
-    {}
-   ]
+    {
+     "meaning": "Küçük paketler iyi, büyük paketler takılıyor. Tünellerde MSS'yi sınırlayın.",
+     "term": "MTU kara delik"
+    },
+    {
+     "meaning": "Toplam watt, port başına değil. Cihazlar yeniden başlatıldıktan sonra açılmıyor.",
+     "term": "PoE bütçesi"
+    }
+   ],
+   "objectives": [
+    "Bir semptomu doğrudan muhtemel bir nedene eşleştir",
+    "Sekiz klasik arızanın her birini teşhis et",
+    "Baskı altında çalıştırabileceğiniz kişisel bir kontrol listesi oluşturun"
+   ],
+   "subtitle": "Bunları semptomla tanıyın, saniyeler içinde düzeltin",
+   "tasks": {
+    "t2t1": {
+     "text": "Bilerek yanlış maske hatası oluşturun ve semptomu gözlemleyin"
+    },
+    "t2t2": {
+     "text": "Onarın ve uzaktan bağlantının geri döndüğünü doğrulayın"
+    },
+    "t2t3": {
+     "text": "Sıfır hata ve sıfır uyarı içeren bir topolojiyle bitirin"
+    }
+   },
+   "theory": "Pratikte, az sayıda hata çoğu olaya neden olur. Sadece nedeni değil, semptomu öğrenin.\n\n**1. Yanlış alt ağ maskesi.** Yerel trafik sorunsuz, uzak trafik başarısız olur. Ana bilgisayar yanlış maske ile AND işlemi yapar, uzak ağların yerel olduğunu düşünür, ARP'yi boşluğa gönderir.\n\n**2. Eksik veya yanlış varsayılan ağ geçidi.** Kendi alt ağı çalışır, başka hiçbir şey çalışmaz. Ya da ağ geçidi ana bilgisayarın alt ağında bile değildir, bu yüzden hiç ARP yapılamaz.\n\n**3. Çift IP adresi.** Aralıklı ve ana bilgisayarlar arasında hareket eder. ARP, ilk yanıt verenin sonucunu döndürür. `arp -a` beklemediğiniz bir MAC gösteriyorsa bu ipucudur.\n\n**4. VLAN uyumsuzluğu.** Bağlantı aktif, MAC tablosu düzgün görünüyor, hiçbir şey geçmiyor. Ya anahtarlar arasında bir access-port VLAN uyumsuzluğu, ya da bir trunk'un izin verilen listesinde eksik bir VLAN, ya da yerel (native) VLAN uyumsuzluğu.\n\n**5. Arayüz yönetimsel olarak kapalı.** `show ip interface brief` bunu gösterir. Yönlendirici arayüzleri kapalı olarak başlar. Kontrol etmek on saniye sürer, ama insanlar bir saat boyunca kontrol etmez.\n\n**6. Geri dönüş rotası eksik.** Ping başarısız olur ve hedefin kapalı gibi görünür. Trafik hedefe ulaşır; yanıtın gitmesi için bir yer yoktur. Asimetri, onu aramadığınız sürece görünmez.\n\n**7. DNS.** IP ile çalışır, isimle çalışmaz. On saniyelik test, ve birisi \"İnternet kapalı\" dediğinde yaklaşık yarısında cevap budur.\n\n**8. MTU / parçalanma kara deliği.** Ping çalışır, küçük sayfalar yüklenir, büyük transferler takılır. VPN veya tünel üzerinden klasik bir durum. TCP MSS'yi ~1350'e sınırlayın.\n\n**Listeye eklenmeye değer iki tane daha:** duplex uyumsuzluğu (küçük yüklerde çalışır, yüksek yük altında başarısız olur, geç çarpışmalar) ve PoE bütçe tükenmesi (bazı AP'ler veya kameralar güç döngüsünden sonra rastgele çalışmaz).\n\nBunu yazdırın. Baştan sona çalıştırın. Karşılaştığınız çoğu sorunu çözecektir.",
+   "title": "Çoğu kesintiye neden olan sekiz hata"
   },
   "v1": {
    "keyTerms": [
@@ -1782,8 +1851,49 @@
   }
  },
  "tracks": {
+  "addressing": {
+   "subtitle": "Layer 3'te her şeyin dayandığı matematik",
+   "title": "IP Addressing & Subnetting"
+  },
+  "datacenter": {
+   "subtitle": "Sunucuların gittiği yer ve ağlarının nasıl değiştiği",
+   "title": "Data Center & Cloud"
+  },
+  "ethernet": {
+   "subtitle": "Bir çerçevenin bir porttan diğerine nasıl geçtiği",
+   "title": "Ethernet ve Anahtarlama"
+  },
+  "foundations": {
+   "subtitle": "Bir ağın ne olduğu ve her şeyin üzerine kurulduğu model",
+   "title": "Ağ Temelleri"
+  },
   "routing": {
+   "subtitle": "Farklı ağlar arasında paket taşıma",
    "title": "Yönlendirme (Routing)"
+  },
+  "security": {
+   "subtitle": "Segmentasyon, ACL'ler, güvenlik duvarları ve erişim kontrolü",
+   "title": "Network Security"
+  },
+  "services": {
+   "subtitle": "DHCP, DNS, HTTP ve NAT — gerçek hayatta ne bozulur",
+   "title": "Core Network Services"
+  },
+  "troubleshooting": {
+   "subtitle": "Tahmin değil, bir yöntem",
+   "title": "Troubleshooting"
+  },
+  "vlans": {
+   "subtitle": "Bir anahtarı birçok mantıksal anahtara bölmek",
+   "title": "VLAN'lar ve Trunking"
+  },
+  "wan": {
+   "subtitle": "Bir lokasyonun dünyanın geri kalanına gerçekten nasıl ulaştığı",
+   "title": "WAN & Internet Access"
+  },
+  "wireless": {
+   "subtitle": "Wi-Fi 6/6E/7, 5G ve havayı paylaşan her şey",
+   "title": "Wireless Networking"
   }
  }
 }
