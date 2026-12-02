@@ -1109,14 +1109,118 @@
   },
   "sec1": {
    "keyTerms": [
-    {},
     {
+     "meaning": "Her ACL'nin sonunda bulunan görünmez \"deny any\".",
+     "term": "Örtük reddetme"
+    },
+    {
+     "meaning": "Alt ağ maskesinin tersidir. 0 eşleşmeli, 255 göz ardı edilir.",
      "term": "Yıldız maskesi"
     },
-    {},
-    {},
-    {}
-   ]
+    {
+     "meaning": "Yalnızca kaynak adres. Hedefe yakın bir yerde yerleştirin.",
+     "term": "Standart ACL"
+    },
+    {
+     "meaning": "Kaynak, hedef, protokol ve port. Kaynağa yakın bir yerde yerleştirin.",
+     "term": "Genişletilmiş ACL"
+    },
+    {
+     "meaning": "Gelen, yönlendirmeden önce kontrol edilir; giden ise sonra.",
+     "term": "Gelen vs giden"
+    }
+   ],
+   "objectives": [
+    "Doğru wildcard maskeleriyle standart ve genişletilmiş ACL'ler yazın",
+    "ACL'yi doğru arabirimde doğru yönde uygulayın",
+    "Kural sırasının her şeyi neden belirlediğini açıklayın"
+   ],
+   "quiz": [
+    {
+     "options": [
+      "İzin verilir",
+      "Örtük reddetme tarafından reddedilir",
+      "Sadece kaydedilir",
+      "Arayüze bağlıdır"
+     ],
+     "q": "ACL'nizde bir izin satırı var ve başka bir şey yok. Diğer tüm trafik ne olur?",
+     "why": "Her ACL, örtük bir deny any ile biter."
+    },
+    {
+     "options": [
+      "Kaynağa yakın",
+      "Hedefe yakın",
+      "Her arayüzde",
+      "Önemli değil"
+     ],
+     "q": "Standart bir ACL nerede yerleştirilmeli?",
+     "why": "Sadece kaynağı eşleştirir, bu yüzden kaynağa yakın yerleştirilmesi, o kaynağın her şeye ulaşmasını engeller."
+    }
+   ],
+   "subtitle": "Sıralı kurallar, joker karakterler ve örtük reddetme",
+   "tasks": {
+    "sec1t1": {
+     "text": "En az iki kural içeren bir ACL oluşturun"
+    },
+    "sec1t2": {
+     "text": "Bunu bir arabirime bir yönde uygulayın"
+    },
+    "sec1t3": {
+     "hint": "Reddedilen bir kaynaktan ping atın ve izdeki başarısızlık nedenini okuyun.",
+     "text": "Engellemek istediğiniz trafiği engellediğini kanıtlayın"
+    },
+    "sec1t4": {
+     "text": "İzin verilen trafiğin hâlâ geçtiğini kanıtlayın"
+    }
+   },
+   "theory": "Bir ACL, **sıralı** izin ve reddet ifadelerinden oluşan bir listedir. Yönlendirici yukarıdan aşağıya değerlendirir ve **ilk eşleşmede durur**. Sıra bir stil tercihi değildir — mantıktır.\n\n    10 permit tcp any host 172.31.0.80 eq 80\n    20 deny ip any 10.20.0.0 0.0.0.255\n    30 permit ip any any\n\nSatır 10 ve 20'yi ters çevirirseniz web sunucusuna erişilemez. Aynı kurallar, farklı anlam.\n\n**Her ACL, örtük bir `deny any` ile biter.** Yalnızca izinler yazarsanız, diğer her şey düşürülür. Boş bir ACL bir arayüze uygulandığında tüm trafiği engeller — gerçekten yaygın bir kendi kendine neden olunan kesinti.\n\n**Wildcard maskeleri** alt ağ maskelerinin tersidir. 0 = \"eşleşmeli\", 255 = \"önemsiz\".\n- `0.0.0.0` → tek bir belirli ana bilgisayar (veya `host 10.1.1.1` yazın)\n- `0.0.0.255` → bir /24\n- `255.255.255.255` → herhangi bir şey (veya `any` yazın)\n\n**Standart vs genişletilmiş.** Standart ACL'ler sadece **kaynak adresi**yle eşleşir — onları hedefe yakın konumlandırın, aksi takdirde amaçladığınızdan daha fazlasını engelleyebilirsiniz. Genişletilmiş ACL'ler kaynak, hedef, protokol ve portla eşleşir — istenmeyen trafiğin ağdan geçmemesi için onları kaynağa yakın konumlandırın.\n\n**Yön önemlidir.** Gelen trafik, yönlendirme kararından **önce** değerlendirilir, bu daha ucuzdur ve paketi daha erken durdurur. Giden trafik ise yönlendirmeden sonra, iletimden hemen önce değerlendirilir. Trafiğin geldiği arayüzde `ip access-group NAME in` genellikle verilen cevaptır.\n\nACL'yi oluşturun, uygulayın, ardından bu simülatörde bir ping çalıştırın. ACL reddederse, izleme tam olarak eşleşen kuralı — örtük reddi de dahil — adlandıracaktır.",
+   "title": "Erişim kontrol listeleri"
+  },
+  "sec2": {
+   "keyTerms": [
+    {
+     "meaning": "Dönüş trafiğinin otomatik olarak izin verilmesi için oturumları izleme",
+     "term": "Durum tabanlı inceleme"
+    },
+    {
+     "meaning": "Arayüzlerin güvenilir bir grubu. Politika bölgeler arasında yazılır",
+     "term": "Bölge"
+    },
+    {
+     "meaning": "İnternet yönlü hizmetler için bir segment, iç ağdan izole edilmiş",
+     "term": "DMZ"
+    },
+    {
+     "meaning": "Son kural, açıkça izin verilmemiş her şeyi engeller",
+     "term": "Varsayılan olarak engelle"
+    },
+    {
+     "meaning": "En azını izin ver: bu ana bilgisayar, bu port, bu yön",
+     "term": "En az ayrıcalık"
+    }
+   ],
+   "objectives": [
+    "ACL ile karşılaştırıldığında \"stateful\" özelliğinin size ne kazandırdığını açıklayın",
+    "İç / dış / DMZ bölgelerini tasarlayın",
+    "İç ağı açığa çıkarmadan bir sunucuyu güvenli bir şekilde yayınlayın"
+   ],
+   "subtitle": "Durumlu politika ve bir DMZ'nin neden var olduğu",
+   "tasks": {
+    "sec2t1": {
+     "text": "En az üç arayüzü kullanan bir güvenlik duvarı yerleştirin"
+    },
+    "sec2t2": {
+     "text": "Bir web sunucusunu DMZ segmentine yerleştirin"
+    },
+    "sec2t3": {
+     "text": "DMZ web sunucusuna izin veren ve iç ağı engelleyen bir politika yazın"
+    },
+    "sec2t4": {
+     "text": "Bir iç ana bilgisayarın hala internete erişebildiğini kanıtlayın"
+    }
+   },
+   "theory": "Bir **stateful** güvenlik duvarı bağlantıları izler. Bir oturumu dışa izin verdiğinizde dönüş trafiği otomatik olarak izin verilir — kuralı bir kez, tek yön olarak yazarsınız. Bir ACL stateless'tir ve iki yarıya ihtiyaç duyar; bu da insanların istemeden çok daha fazlasını açmalarına yol açar.\n\n**Zones express trust.** İç (trusted), dış (untrusted), DMZ (semi-trusted). Bölgeler arasındaki trafik açık bir politika gerektirir; bir bölge içindeki trafik genellikle gerekmez.\n\n**Why a DMZ exists.** Genel bir web sunucusu Internet'ten gelen bağlantıları kabul etmelidir, bu yüzden sonunda ele geçirilecektir. Bunu DMZ'ye koyun ve politika şöyle olur:\n- Internet → DMZ: yalnızca ihtiyacı olan tek hosta tcp/443 izni ver.\n- DMZ → inside: **deny**, uygulama gerçekten gerektiriyorsa belirli veritabanı portuna tek dar bir kural hariç.\n- Inside → DMZ ve inside → Internet: gerektiği gibi izin ver.\n\nŞimdi web sunucusunun ele geçirilmesi saldırganın web sunucusunu elde etmesini sağlar, finans VLAN'ınızı değil. Bu izolasyon tüm değerdir.\n\n**Rules to hold on to:**\n- **Default deny.** Son kural her şeyi reddeder ve kaydeder. Kapalı bir izin, gerçekleşmekte olan bir ihlaldir.\n- **Least privilege.** Belirli porta belirli hosta izin ver, alt ağa \"any any\" izin verme.\n- **App-ID over port numbers.** TCP 443'ü engellemek artık \"the web\"i engellemez, çünkü her şey onun üzerinden tünellenir. Modern politika uygulamaları ve kullanıcıları eşleştirir.\n- **Fail mode is a decision.** Kapalı şekilde başarısız olan bir inline IPS siteyi kapatır; açık şekilde başarısız olmak saldırıların geçmesine izin verir. Bilinçli seçim yapın ve bunu yazın.\n- **Log the denies.** Denetleyemediğiniz bir kural tabanı, anlamadığınız bir kural tabanıdır.",
+   "title": "Güvenlik duvarları, bölgeler ve DMZ"
   },
   "sec3": {
    "keyTerms": [
@@ -1130,7 +1234,10 @@
     },
     {},
     {}
-   ]
+   ],
+   "subtitle": "VLAN'lar, 802.1X ve IoT'yi uygun yerde tutma",
+   "theory": "**Segmentasyon uygulayabileceğiniz en değerli güvenlik kontrolüdür** ve tasarım çabasından başka bir maliyeti yoktur. Temel ilke: cihazları kiminle iletişim kurmaları gerektiğine göre gruplayın, ardından yalnızca buna izin verin.\n\nGerçekçi bir segment kümesi: kurumsal kullanıcılar, sunucular, ses, yazıcılar, kameralar, bina yönetimi/OT, misafir ve ağ yönetimi. Kameralar NVR ile iletişim kurar ve başka hiç kimseyle kurmaz. PLC, kendi kontrolörü ile iletişim kurar ve başka hiç kimseyle kurmaz. Misafirler Internet'e erişir ve başka hiçbir yere.\n\n**802.1X**, port açılmadan önce cihazı veya kullanıcıyı kimlik doğrulamasına tabi tutar. Üç rol bulunur:\n- **Supplicant** — istemci.\n- **Authenticator** — switch veya AP. Yalnızca aktarım yapar.\n- **Authentication server** — RADIUS. Kararı verir.\n\nBaşarılı kimlik doğrulamasında RADIUS bir **VLAN** döndürebilir; böylece port, nereye takıldıklarına değil *kimin* bağlandığına bağlı olarak doğru segmente düşer. Her zaman bir yedek yapılandırın (yazıcılar için MAB veya bir misafir VLAN'ı), aksi takdirde tek bir RADIUS kesintisi tüm katı çevrimdışı bırakır.\n\n**VLAN hopping** iki biçime sahiptir ve her ikisinin de basit çözümleri vardır:\n- **Switch spoofing** — bir saldırgan DTP ile bir trunk müzakere eder. Çözüm: access port'ları sabitleyin (`switchport mode access`) ve dinamik müzakereyi devre dışı bırakın.\n- **Double tagging** — native VLAN uyumsuzluğunu kötüye kullanır. Çözüm: native VLAN'ı her trunk'ın her iki ucunda da kullanılmayan bir VLAN olarak açıkça ayarlayın ve kullanıcı trafiği için asla VLAN 1 kullanmayın.\n\n**Bilinmesi gereken diğer port sertleştirme yöntemleri:** port security her port başına MAC adreslerini sınırlar; DHCP snooping sahte DHCP sunucularını engeller; dynamic ARP inspection ARP spoofing'i durdurur; BPDU guard bir edge port üzerinde BPDU alan bir portu kapatır. Bunların her biri belirli, gerçek bir saldırıyı engeller.",
+   "title": "Segmentasyon ve erişim kontrolü"
   },
   "t2": {
    "keyTerms": [
@@ -1415,9 +1522,25 @@
    ],
    "quiz": [
     {
-     "q": "6 GHz neden WPA3 gerektirir?"
+     "options": [
+      "Daha hızlıdır",
+      "Standart bunu zorunlu kılar — WPA2 istemcileri katılamaz",
+      "Menzil için",
+      "Yapmaz"
+     ],
+     "q": "6 GHz neden WPA3 gerektirir?",
+     "why": "WPA3, 6 GHz'de zorunludur. Sadece WPA2 istemcisi hiç bağlanamaz."
     },
-    {}
+    {
+     "options": [
+      "Daha geniş kanallar",
+      "802.11r hızlı geçiş",
+      "Daha yüksek TX gücü",
+      "İkinci bir SSID"
+     ],
+     "q": "Kullanıcı AP'ler arasında yürürken bir ses görüşmesi düşer. Hangi özellik en çok yardımcı olur?",
+     "why": "802.11r, komşu AP'lere ön kimlik doğrulaması yapar, böylece el değiştirme ses için yeterince hızlı olur."
+    }
    ],
    "subtitle": "WPA3, SSID-to-VLAN eşlemesi, denetleyiciler ve dolaşım",
    "tasks": {
