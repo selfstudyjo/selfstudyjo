@@ -1007,6 +1007,8 @@
 "Downloaded once": "Téléchargé une fois",
 "Downloaded {v0}": "Téléchargé {v0}",
 "Downloaded {v0} ({v1} files)": "Téléchargé {v0} ({v1} fichiers)",
+"Downloads": "Téléchargements",
+"Downloads:": "Téléchargements :",
 "Drive a car in a 3D city, or let your CARLA code drive it": "Conduisez une voiture dans une ville 3D, ou laissez votre code CARLA la conduire",
 "Driver": "Conducteur",
 "Driving score": "Score de conduite",
