@@ -1,0 +1,1 @@
+import{Ni as e,Ti as t,_i as n,z as r}from"./index-D1iqUGVl.js";var i=t({__name:`HardwareStudio`,setup(t){return(t,i)=>(e(),n(r,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};
