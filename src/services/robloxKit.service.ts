@@ -32,7 +32,7 @@ export interface ItemBlueprint {
   id: string; name: string; group: string; icon: string; class: string; description: string;
   keywords: string[]; params: Record<string, ParamSpec>; stats: Record<string, StatSpec>;
   power: { mul: string[]; div: string[]; caps: Record<string, number> } | null;
-  requires: string[]; sell: string[]; max_parts: number;
+  requires: string[]; sell: string[]; max_parts: number; kit_class?: string; decal_parts?: string[];
 }
 export interface MapBlueprint {
   id: string; name: string; icon: string; description: string; keywords: string[];
@@ -44,6 +44,9 @@ export interface KitCatalogue {
   rules: { rarities: Rarity[]; units: Record<string, number | string>; pricing: Record<string, any>; [k: string]: any };
   themes: Record<string, { floor: string; primary: string; secondary: string; danger: string; accent: string; material: string; lighting: Record<string, any> }>;
   items: ItemBlueprint[]; maps: MapBlueprint[];
+  classes?: Array<{ id: string; label: string; category: string; blueprints: string[]; locked: string[]; design: string;
+                    intents: Record<string, { label: string; ops: Array<[string, string, number]> }> }>;
+  quality_floor?: { min_score: number; never_below_baseline: boolean; max_steps: number };
 }
 export interface KitIssue { level: 'error' | 'warning' | 'info'; code: string; message: string }
 export interface KitReport { score: number; passed: boolean; issues: KitIssue[]; parts: number; budget?: number }
@@ -53,7 +56,24 @@ export interface KitAdvice {
   title: string; description: string; tags: string[]; selling_points: string[];
   thumbnail: string[]; launch: string[]; price: { currency: string; low: number; high: number }; notes: string;
 }
-export type SellChannel = 'game_pass' | 'developer_product' | 'creator_store' | 'ugc' | 'experience';
+export interface KitLibraryEntry {
+  id: string; name: string; blueprint: string; class: string; category: string; type: string;
+  identity: string | null; rarity: string; icon: string; source: 'library' | 'user'; score?: number; params?: Record<string, unknown>;
+}
+export interface KitLibraryPage { total: number; offset: number; limit: number; items: KitLibraryEntry[]; categories: Record<string, number>; library_size: number }
+export interface KitClassView {
+  id: string; label: string; locked: string[]; design: string;
+  intents: Record<string, { label: string; ops: Array<[string, string, number]> }>;
+  design_params: string[]; decal_parts: string[];
+}
+export interface KitPlan { intents?: Record<string, number>; params?: Record<string, unknown>; decals?: Array<{ part: string; face?: string; asset: string }>; rarity?: string | null; name?: string }
+export interface KitChange { what: string; from?: unknown; to?: unknown; label?: string; steps?: number; status?: string; stats?: Record<string, [number, number]>; reason?: string }
+export interface KitCreateResult {
+  design: KitDesign; report: KitReport; base_report?: KitReport; source: string; source_kind?: 'library' | 'new';
+  added_to_library?: boolean; entry?: { id: string; name: string; blueprint: string; category: string; type: string; rarity: string } | null;
+  changes: KitChange[]; rejected: Array<{ what: string; value?: unknown; reason: string }>; floor: number; class: KitClassView;
+}
+export type SellChannel ='game_pass' | 'developer_product' | 'creator_store' | 'ugc' | 'experience';
 
 let catalogueCache: Promise<KitCatalogue> | null = null;
 
@@ -90,6 +110,27 @@ class RobloxKitService {
 
   async import(content: string): Promise<{ design: KitDesign; report: KitReport }> {
     return apiService.post(await this.base(), '/api/roblox/kit/import', { content });
+  }
+
+  /** The asset library (1,000+ ready assets, plus what students created). */
+  async library(q: { q?: string; category?: string; blueprint?: string; rarity?: string; offset?: number; limit?: number } = {}): Promise<KitLibraryPage> {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '' && v !== null) p.set(k, String(v));
+    return apiService.get<KitLibraryPage>(await this.base(), '/api/roblox/kit/library?' + p.toString());
+  }
+
+  async libraryItem(id: string): Promise<{ entry: KitLibraryEntry; design: KitDesign; report: KitReport; class: KitClassView }> {
+    return apiService.get(await this.base(), '/api/roblox/kit/library/' + encodeURIComponent(id));
+  }
+
+  /** Library first: found -> retrieved and enhanced to match; not found -> built and added. */
+  async create(req: { prompt: string; rarity?: string; use_ai?: boolean }): Promise<KitCreateResult> {
+    return apiService.post<KitCreateResult>(await this.base(), '/api/roblox/kit/create', req, aiLanguageHeaders());
+  }
+
+  /** Enhance an object inside its class rules (intents, design params, images), never below the quality floor. */
+  async enhance(req: { design: KitDesign; request?: string; plan?: KitPlan; use_ai?: boolean }): Promise<KitCreateResult> {
+    return apiService.post<KitCreateResult>(await this.base(), '/api/roblox/kit/enhance', req, aiLanguageHeaders());
   }
 
   async advise(design: KitDesign, channel: SellChannel): Promise<{ advice: KitAdvice; source: string }> {

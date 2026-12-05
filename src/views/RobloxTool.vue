@@ -34,6 +34,7 @@
     <!-- ═══ HOME / STUDIO / CREATE / MAPS / GUIDES (lazy, kept alive once opened) ═══ -->
     <div v-if="opened.has('home')" v-show="activeTool==='home'" class="rk-tabpanel"><RobloxHome @go="switchTool($event as ToolId)" /></div>
     <div v-if="opened.has('studio')" v-show="activeTool==='studio'" class="rk-tabpanel"><RobloxStudio :initial="studioDesign" @guide="openGuide" /></div>
+    <div v-if="opened.has('library')" v-show="activeTool==='library'" class="rk-tabpanel"><RobloxLibrary @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('create')" v-show="activeTool==='create'" class="rk-tabpanel"><RobloxCreateItem @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('maps')" v-show="activeTool==='maps'" class="rk-tabpanel"><RobloxMapBuilder @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('guides')" v-show="activeTool==='guides'" class="rk-tabpanel"><RobloxGuides :design="guideDesign" :guide-id="guideId" /></div>
@@ -342,12 +343,13 @@ import type { KitDesign } from '@/services/robloxKit.service';
 const RobloxHome = defineAsyncComponent(() => import('@/components/roblox/RobloxHome.vue'));
 const RobloxStudio = defineAsyncComponent(() => import('@/components/roblox/RobloxStudio.vue'));
 const RobloxCreateItem = defineAsyncComponent(() => import('@/components/roblox/RobloxCreateItem.vue'));
+const RobloxLibrary = defineAsyncComponent(() => import('@/components/roblox/RobloxLibrary.vue'));
 const RobloxMapBuilder = defineAsyncComponent(() => import('@/components/roblox/RobloxMapBuilder.vue'));
 const RobloxGuides = defineAsyncComponent(() => import('@/components/roblox/RobloxGuides.vue'));
-type ToolId = 'home'|'studio'|'create'|'maps'|'guides'|'animations'|'design';
+type ToolId = 'home'|'studio'|'library'|'create'|'maps'|'guides'|'animations'|'design';
 const tabs: Array<{ id: ToolId; icon: string; label: string }> = [
   { id: 'home', icon: '🏠', label: 'Home' }, { id: 'studio', icon: '🛠', label: 'Studio' },
-  { id: 'create', icon: '✨', label: 'Create Item' }, { id: 'maps', icon: '🗺️', label: 'Map Builder' },
+  { id: 'library', icon: '📚', label: 'Asset Library' }, { id: 'create', icon: '✨', label: 'Create Item' }, { id: 'maps', icon: '🗺️', label: 'Map Builder' },
   { id: 'guides', icon: '💰', label: 'Publish & Sell' }, { id: 'animations', icon: '🎬', label: 'Animations' },
   { id: 'design', icon: '🎨', label: 'Part Designer' },
 ];

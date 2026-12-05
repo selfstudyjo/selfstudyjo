@@ -26,8 +26,9 @@
             ✨ {{ prompt.trim() ? $t('Generate') : $t('Build') }}
           </button>
         </div>
-        <p class="rk-hint">{{ $t('The AI only chooses values inside a fixed, tested blueprint - so every result is a working Roblox object.') }}</p>
+        <p class="rk-hint">{{ $t('The library of 1,000+ assets is searched first; the AI then only adjusts values inside a fixed, tested blueprint - so every result is a working Roblox object.') }}</p>
         <p v-if="source" class="rk-badge-line"><span class="rk-pill">{{ sourceLabel }}</span></p>
+        <p v-if="origin" class="rk-hint">📚 {{ origin }}</p>
       </section>
 
       <section v-if="bp" class="rk-card">
@@ -78,6 +79,7 @@
 
       <div class="rk-grid2">
         <KitReport v-if="report && !imported" :report="report" />
+        <KitEnhance v-if="!imported" :design="design" :catalogue="catalogue" :use-ai="useAi" @result="onEnhanced" />
         <section v-if="imported" class="rk-card">
           <h3 class="rk-h">{{ $t('Imported mesh') }}</h3>
           <p>{{ importedName }} · {{ $t('{v0} triangles', { v0: tris }) }}</p>
@@ -125,7 +127,8 @@ import * as THREE from 'three';
 import KitViewport from './KitViewport.vue';
 import KitParams from './KitParams.vue';
 import KitReport from './KitReport.vue';
-import { robloxKit, saveBlob, type KitCatalogue, type ItemBlueprint, type KitDesign, type KitReport as Report } from '@/services/robloxKit.service';
+import KitEnhance from './KitEnhance.vue';
+import { robloxKit, type KitCreateResult, saveBlob, type KitCatalogue, type ItemBlueprint, type KitDesign, type KitReport as Report } from '@/services/robloxKit.service';
 import { designGroup, triangleCount } from '@/utils/robloxScene';
 import { useI18n } from '@/i18n/runtime';
 
@@ -146,6 +149,7 @@ const seed = ref(rnd());
 const design = shallowRef<KitDesign | null>(null);
 const report = shallowRef<Report | null>(null);
 const source = ref('');
+const origin = ref('');
 const busy = ref(false);
 const busyText = ref('');
 const error = ref('');
@@ -198,6 +202,7 @@ function adopt(d: KitDesign, r: Report | null) {
   stats.value = { ...(d.meta?.stats || {}) };
   rarity.value = d.meta?.rarity || 'Common';
   name.value = d.name;
+  if (d.meta?.seed) seed.value = d.meta.seed;
   if (!r) robloxKit.validate(d).then((x) => { report.value = x; }).catch(() => {});
 }
 
@@ -228,11 +233,33 @@ function rebuild() {
   run({ blueprint: bp.value.id, params: params.value, stats: stats.value, rarity: rarity.value, seed: seed.value, name: name.value || undefined, use_ai: false }, t('Building…'));
 }
 
-function generate(withPrompt: boolean) {
+/** Library first: the request is looked up among the 1,000+ assets; found -> retrieved and
+ *  enhanced to match the words; not found -> built from the closest blueprint and added. */
+async function generate(withPrompt: boolean) {
   if (!withPrompt || !prompt.value.trim()) return rebuild();
-  params.value = {}; stats.value = {}; name.value = ''; seed.value = rnd();
-  // let the AI pick the object type from the words unless the words match nothing
-  run({ prompt: prompt.value, blueprint: undefined, seed: seed.value, use_ai: useAi.value }, useAi.value ? t('The AI is choosing values…') : t('Building…'));
+  const mine = ++ticket;
+  busy.value = true; busyText.value = t('Searching the library…'); error.value = ''; origin.value = '';
+  try {
+    const res = await robloxKit.create({ prompt: prompt.value, use_ai: useAi.value });
+    if (mine !== ticket) return;
+    clearImport();
+    const b = catalogue.value?.items.find((x) => x.id === res.design.meta?.blueprint);
+    if (b) bp.value = b;
+    adopt(res.design, res.report);
+    source.value = res.source;
+    origin.value = res.source_kind === 'library'
+      ? t('From the library: {v0}', { v0: res.entry?.name || '' }) + (res.changes.length ? ' · ' + t('enhanced to match your words') : '')
+      : (res.added_to_library ? t('Not in the library yet - built new and added to the library') : t('Built new from the closest blueprint'));
+  } catch (e: any) {
+    if (mine === ticket) error.value = t('Generation failed:') + ' ' + (e?.message || e);
+  } finally {
+    if (mine === ticket) busy.value = false;
+  }
+}
+
+function onEnhanced(res: KitCreateResult) {
+  adopt(res.design, res.report);
+  origin.value = res.changes.length ? t('Enhanced inside the class rules') : origin.value;
 }
 
 async function exp(format: 'rbxmx' | 'zip' | 'lua' | 'json') {
