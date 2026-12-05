@@ -76,6 +76,17 @@ export interface KitCreateResult {
   added_to_library?: boolean; entry?: { id: string; name: string; blueprint: string; category: string; type: string; rarity: string } | null;
   changes: KitChange[]; rejected: Array<{ what: string; value?: unknown; reason: string }>; floor: number; class: KitClassView;
 }
+/** Maps built FROM THE ASSET LIBRARY (app 31 robloxmaps.py). */
+export interface MapTheme { id: string; name: string; icon: string; about: string; weather: string | null }
+export interface MapThemes { themes: MapTheme[]; sizes: string[]; counts: string[]; max_count: number; budget: number }
+export interface MapCatalogueEntry {
+  id: string; name: string; theme: string; theme_name: string; icon: string; size: string; grid: string; plots: number;
+  seed: number; description: string; studs: number; weather: string | null; tags: string[];
+}
+export interface MapPlan { theme: string; size: string; counts: Record<string, number>; name?: string | null }
+export interface ComposeRequest { prompt?: string; theme?: string; size?: string; counts?: Record<string, number>; seed?: number; use_ai?: boolean; name?: string }
+export interface ComposeResult { design: KitDesign; report: KitReport; plan: MapPlan; seed: number; source: string }
+
 export type SellChannel ='game_pass' | 'developer_product' | 'creator_store' | 'ugc' | 'experience';
 
 let catalogueCache: Promise<KitCatalogue> | null = null;
@@ -138,6 +149,36 @@ class RobloxKitService {
 
   async advise(design: KitDesign, channel: SellChannel): Promise<{ advice: KitAdvice; source: string }> {
     return apiService.post(await this.base(), '/api/roblox/kit/advise', { design, channel }, aiLanguageHeaders());
+  }
+
+  async mapThemes(): Promise<MapThemes> {
+    return apiService.get<MapThemes>(await this.base(), '/api/roblox/kit/maps/themes');
+  }
+
+  async mapLibrary(q = '', theme = '', size = ''): Promise<{ total: number; maps: MapCatalogueEntry[]; library_size: number }> {
+    const p = new URLSearchParams();
+    if (q) p.set('q', q);
+    if (theme) p.set('theme', theme);
+    if (size) p.set('size', size);
+    return apiService.get(await this.base(), '/api/roblox/kit/maps/library?' + p.toString());
+  }
+
+  /** A ready-made map, as a preview (script sources stay on the server; export rebuilds them). */
+  async mapLibraryItem(id: string): Promise<{ design: KitDesign; report: KitReport; map: MapCatalogueEntry }> {
+    return apiService.get(await this.base(), '/api/roblox/kit/maps/library/' + encodeURIComponent(id));
+  }
+
+  async mapLibraryExport(id: string, format: 'rbxmx' | 'zip' | 'json' = 'rbxmx'): Promise<KitExport> {
+    return apiService.get<KitExport>(await this.base(), `/api/roblox/kit/maps/library/${encodeURIComponent(id)}/export?format=${format}`);
+  }
+
+  async composeMap(req: ComposeRequest): Promise<ComposeResult> {
+    return apiService.post<ComposeResult>(await this.base(), '/api/roblox/kit/maps/compose', req, aiLanguageHeaders());
+  }
+
+  /** The composed map is rebuilt on the server from its plan and seed, so nothing large is uploaded. */
+  async composeExport(plan: MapPlan, seed: number, format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string): Promise<KitExport> {
+    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/compose/export', { plan, seed, format, name });
   }
 
   /** Download an export result as a file. */
