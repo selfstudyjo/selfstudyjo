@@ -98,6 +98,11 @@
           <button type="button" class="rk-chip" :class="{ 'is-on': layout === 'grid' }" @click="layout = 'grid'">▦ {{ $t('Grid') }}</button>
           <button type="button" class="rk-chip" :class="{ 'is-on': layout === 'row' }" @click="layout = 'row'">▭ {{ $t('In a row') }}</button>
         </div>
+        <h4 class="rk-h">{{ $t('Connections between sub-maps') }}</h4>
+        <div class="rk-chips" role="group" :aria-label="$t('Connections between sub-maps')">
+          <button v-for="o in LINK_OPTIONS" :key="o.id" type="button" class="rk-chip" :class="{ 'is-on': links === o.id }" :title="$t(o.hint)" @click="links = o.id">{{ o.icon }} {{ $t(o.label) }}</button>
+        </div>
+        <p class="rk-hint">{{ $t('Random picks a mix: at sea high bridges (ships pass under), harbours, land bridges, mountain passes or open water; on land roads, mountain passes or a river with a bridge.') }}</p>
         <label class="rk-field">{{ $t('World name') }} <input v-model="worldName" class="rk-input" maxlength="50" /></label>
         <div class="rk-row">
           <button type="button" class="rk-btn rk-btn--primary" :disabled="busy || !sections.length" data-g="world.build" @click="build()">🌍 {{ $t('Build world') }}</button>
@@ -118,6 +123,7 @@
             <span class="rk-pill">{{ $t('{v0} parts', { v0: design.meta.parts ?? report?.parts ?? '…' }) }}</span>
             <span class="rk-pill">{{ $t('built in {v0} ms', { v0: design.meta.build_ms }) }}</span>
             <span v-if="design.meta.size_studs" class="rk-pill">{{ design.meta.size_studs }} × {{ design.meta.size_studs }} {{ $t('studs') }}</span>
+            <span v-if="linkKinds.length" class="rk-pill">{{ linkSummary }}</span>
           </div>
         </div>
         <KitViewport :design="design" :busy="busy" :busy-text="busyText" :baseplate="0" />
@@ -149,7 +155,7 @@
 import { ref, shallowRef, computed, onMounted } from 'vue';
 import KitViewport from './KitViewport.vue';
 import KitReport from './KitReport.vue';
-import { robloxKit, type KitDesign, type KitReport as Report, type MapThemes, type MapCatalogueEntry, type WorldSection, type MapPlan } from '@/services/robloxKit.service';
+import { robloxKit, type KitDesign, type KitReport as Report, type MapThemes, type MapCatalogueEntry, type WorldSection, type MapPlan, type WorldLink } from '@/services/robloxKit.service';
 import { useI18n } from '@/i18n/runtime';
 
 const emit = defineEmits<{ (e: 'guide', d: KitDesign): void }>();
@@ -161,6 +167,23 @@ const maxSections = ref(8);
 const full = computed(() => sections.value.length >= maxSections.value);
 const openIdx = ref(-1);
 const layout = ref<'grid' | 'row'>('grid');
+const links = ref<WorldLink>('random');
+const linkKinds = ref<string[]>([]);
+const LINK_OPTIONS: Array<{ id: WorldLink; icon: string; label: string; hint: string }> = [
+  { id: 'random', icon: '🎲', label: 'Random', hint: 'A different connection between each pair of sub-maps' },
+  { id: 'bridge', icon: '🌉', label: 'Bridges', hint: 'High, wide bridges with ramps; boats and ships pass under' },
+  { id: 'harbour', icon: '⚓', label: 'Harbours', hint: 'Piers with boats on both shores and open water between' },
+  { id: 'land', icon: '🌳', label: 'Land', hint: 'A strip of dry land with a road' },
+  { id: 'mountain', icon: '⛰️', label: 'Mountains', hint: 'A ridge of rock with a pass road through it' },
+  { id: 'water', icon: '🌊', label: 'Open water', hint: 'Only sea between them: sail or swim across' },
+  { id: 'river', icon: '🏞️', label: 'Rivers', hint: 'Inland worlds: a river with a bridge over it' },
+];
+const LINK_NAMES: Record<string, string> = { bridge: 'bridge', harbour: 'harbour', land: 'land', mountain: 'mountain', water: 'open water', road: 'road', river: 'river' };
+const linkSummary = computed(() => {
+  const n: Record<string, number> = {};
+  for (const k of linkKinds.value) n[k] = (n[k] || 0) + 1;
+  return Object.entries(n).map(([k, c]) => `${c} ${t(LINK_NAMES[k] || k)}`).join(' · ');
+});
 const worldName = ref('');
 const seed = ref(rnd());
 const wPrompt = ref('');
@@ -243,6 +266,7 @@ async function run(req: Parameters<typeof robloxKit.composeWorld>[0], label: str
     const res = await robloxKit.composeWorld(req);
     if (mine !== ticket) return;
     design.value = res.design; report.value = res.report; sections.value = res.sections; seed.value = res.seed;
+    linkKinds.value = res.link_kinds || [];
     maxSections.value = res.max_sections || 8;
   } catch (e: any) {
     if (mine === ticket) error.value = t('Generation failed:') + ' ' + (e?.message || e);
@@ -251,12 +275,12 @@ async function run(req: Parameters<typeof robloxKit.composeWorld>[0], label: str
 function buildFromWords() {
   if (!wPrompt.value.trim()) return;
   openIdx.value = -1;
-  run({ prompt: wPrompt.value.trim(), layout: layout.value, seed: (seed.value = rnd()), use_ai: useAi.value, name: worldName.value || undefined },
+  run({ prompt: wPrompt.value.trim(), layout: layout.value, seed: (seed.value = rnd()), use_ai: useAi.value, name: worldName.value || undefined, links: links.value },
     useAi.value ? t('The AI is planning each sub-map…') : t('Placing library assets…'));
 }
 function build() {
   if (!sections.value.length) return;
-  run({ sections: sections.value, layout: layout.value, seed: seed.value, use_ai: useAi.value, name: worldName.value || undefined }, t('Placing library assets…'));
+  run({ sections: sections.value, layout: layout.value, seed: seed.value, use_ai: useAi.value, name: worldName.value || undefined, links: links.value }, t('Placing library assets…'));
 }
 
 // ready-made maps for "add from the library"
@@ -275,7 +299,7 @@ function queueReady() { clearTimeout(qTimer); qTimer = window.setTimeout(loadRea
 async function exp(format: 'rbxmx' | 'zip' | 'json') {
   if (!design.value) return;
   exporting.value = true; error.value = '';
-  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined)); }
+  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined, links.value)); }
   catch (e: any) { error.value = t('Export failed:') + ' ' + (e?.message || e); }
   finally { exporting.value = false; }
 }

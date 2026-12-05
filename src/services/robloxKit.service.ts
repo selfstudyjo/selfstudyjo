@@ -93,8 +93,9 @@ export interface WorldSection {
   theme?: string; size?: string; counts?: Record<string, number>; prompt?: string;
   placed?: Record<string, number>; size_studs?: number; parts?: number;
 }
-export interface WorldRequest { sections?: WorldSection[]; prompt?: string; layout?: 'grid' | 'row'; seed?: number; name?: string; use_ai?: boolean }
-export interface WorldResult { design: KitDesign; report: KitReport; sections: WorldSection[]; seed: number; layout: 'grid' | 'row'; max_sections: number }
+export type WorldLink = 'random' | 'bridge' | 'harbour' | 'land' | 'mountain' | 'water' | 'road' | 'river';
+export interface WorldRequest { sections?: WorldSection[]; prompt?: string; layout?: 'grid' | 'row'; seed?: number; name?: string; use_ai?: boolean; links?: WorldLink }
+export interface WorldResult { design: KitDesign; report: KitReport; sections: WorldSection[]; seed: number; layout: 'grid' | 'row'; links?: WorldLink; link_kinds?: string[]; max_sections: number }
 
 export type SellChannel ='game_pass' | 'developer_product' | 'creator_store' | 'ugc' | 'experience';
 
@@ -196,8 +197,8 @@ class RobloxKitService {
   }
 
   /** The world is rebuilt on the server from its resolved sections and seed. */
-  async worldExport(sections: WorldSection[], seed: number, layout: 'grid' | 'row', format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string): Promise<KitExport> {
-    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name });
+  async worldExport(sections: WorldSection[], seed: number, layout: 'grid' | 'row', format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string, links: WorldLink = 'random'): Promise<KitExport> {
+    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name, links });
   }
 
   /** Download an export result as a file. */
