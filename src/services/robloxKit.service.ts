@@ -59,7 +59,10 @@ export interface KitAdvice {
 export interface KitLibraryEntry {
   id: string; name: string; blueprint: string; class: string; category: string; type: string;
   identity: string | null; rarity: string; icon: string; source: 'library' | 'user'; score?: number; params?: Record<string, unknown>;
+  description?: string;
 }
+/** A Sound the kit attached from its FIXED sound map (app 31 blueprints/sounds.json). */
+export interface KitSound { name: string; part?: string; sound: string; library: string; soundId: string; looped: boolean; status: 'uploaded' | 'builtin' | 'needs_upload' }
 export interface KitLibraryPage { total: number; offset: number; limit: number; items: KitLibraryEntry[]; categories: Record<string, number>; library_size: number }
 export interface KitClassView {
   id: string; label: string; locked: string[]; design: string;

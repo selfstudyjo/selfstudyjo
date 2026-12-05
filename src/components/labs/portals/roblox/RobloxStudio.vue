@@ -1179,7 +1179,8 @@ function joyEnd() { Object.assign(joy, { active: false, x: 0, y: 0 }); vp.value?
 .rs-btn { border: 1px solid var(--line); background: var(--panel); padding: 6px 12px; border-radius: 4px; cursor: pointer; }
 .rs-btn--primary { background: var(--blue); border-color: var(--blue2); color: #fff; align-self: flex-start; }
 .rs-btn:disabled { opacity: .5; cursor: not-allowed; }
-.rs button:focus-visible, .rs input:focus-visible, .rs select:focus-visible, .rs textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.rs button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.rs input:focus-visible, .rs select:focus-visible, .rs textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 0; }
 /* Narrow (a phone, or a narrow lab pane): the panels stack and the WINDOW
    scrolls, rather than squeezing four panels into a fixed height. */
 .rs--narrow { display: block; height: 100%; min-height: 0; overflow-y: auto; }

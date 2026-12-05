@@ -95,8 +95,28 @@
     <div class="rs-body" :class="{ 'no-side': !showExplorer && !showProps, 'no-box': !showToolbox }">
       <aside v-if="showToolbox" class="rs-box">
         <div class="rs-ph">Toolbox <small>blueprints</small></div>
-        <input v-model="boxQuery" class="rs-search" placeholder="Search models" aria-label="Search the toolbox" />
-        <div class="rs-boxgrid">
+        <div class="rs-boxtabs" role="tablist" aria-label="Toolbox source">
+          <button type="button" role="tab" class="rs-boxtab" :aria-selected="boxMode === 'library'" :class="{ on: boxMode === 'library' }" @click="boxMode = 'library'">Library <small>{{ libSize || '' }}</small></button>
+          <button type="button" role="tab" class="rs-boxtab" :aria-selected="boxMode === 'blueprints'" :class="{ on: boxMode === 'blueprints' }" @click="boxMode = 'blueprints'">Blueprints <small>{{ blueprints.length }}</small></button>
+        </div>
+        <input v-model="boxQuery" class="rs-search" type="search" data-g="studio.search"
+               :placeholder="boxMode === 'library' ? `Search ${libSize || '1,000+'} assets: gunship, katana, rain...` : 'Search blueprints'"
+               aria-label="Search the toolbox" />
+        <select v-if="boxMode === 'library'" v-model="libCategory" class="rs-search rs-boxcat" aria-label="Category">
+          <option value="">All categories</option>
+          <option v-for="(n, c) in libCategories" :key="c" :value="c">{{ c }} ({{ n }})</option>
+        </select>
+        <div v-if="boxMode === 'library'" class="rs-boxlist" role="listbox" aria-label="Library assets">
+          <p v-if="libBusy && !libItems.length" class="rs-boxnote">Searching...</p>
+          <p v-else-if="libError" class="rs-boxnote">{{ libError }}</p>
+          <p v-else-if="!libItems.length" class="rs-boxnote">No asset matches. Try another word, or build it in Create Item.</p>
+          <button v-for="e in libItems" :key="e.id" type="button" role="option" class="rs-libitem" :disabled="busy" :title="e.description" @click="insertLibrary(e.id)">
+            <span class="rs-boxitem__i">{{ e.icon }}</span>
+            <span class="rs-libitem__t"><b>{{ e.name }}</b><small>{{ e.type }} - {{ e.category }}</small></span>
+          </button>
+          <button v-if="libItems.length < libTotal" type="button" class="rs-boxmore" :disabled="libBusy" @click="searchLibrary(true)">Show more ({{ libTotal - libItems.length }})</button>
+        </div>
+        <div v-else class="rs-boxgrid">
           <button v-for="b in boxItems" :key="b.id" type="button" class="rs-boxitem" :disabled="busy" @click="insertBlueprint(b.id)">
             <span class="rs-boxitem__i">{{ b.icon }}</span><span>{{ b.name.replace(/ \(.*\)/, '') }}</span>
           </button>
@@ -231,7 +251,7 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, shallowRef,
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { createStage, partMesh, applyTransform, readTransform, hasWebGL, allParts, type Stage } from '@/utils/robloxScene';
-import { robloxKit, type KitDesign, type KitPart, type KitScript, type ItemBlueprint } from '@/services/robloxKit.service';
+import { robloxKit, type KitDesign, type KitPart, type KitScript, type ItemBlueprint, type KitLibraryEntry } from '@/services/robloxKit.service';
 
 const props = defineProps<{ initial?: KitDesign | null }>();
 const emit = defineEmits<{ (e: 'guide', d: KitDesign): void }>();
@@ -267,6 +287,43 @@ const fileOpen = ref(false);
 const busy = ref(false);
 const playing = ref(false);
 const boxQuery = ref('');
+// the Toolbox searches the whole asset library (1,000+), not only the blueprints
+const boxMode = ref<'library' | 'blueprints'>('library');
+const libItems = shallowRef<KitLibraryEntry[]>([]);
+const libTotal = ref(0);
+const libSize = ref(0);
+const libCategory = ref('');
+const libCategories = ref<Record<string, number>>({});
+const libBusy = ref(false);
+const libError = ref('');
+let libTimer = 0;
+let libTicket = 0;
+async function searchLibrary(more = false) {
+  const mine = ++libTicket;
+  libBusy.value = true; libError.value = '';
+  try {
+    const page = await robloxKit.library({ q: boxQuery.value.trim() || undefined, category: libCategory.value || undefined,
+                                           offset: more ? libItems.value.length : 0, limit: 40 });
+    if (mine !== libTicket) return;
+    libItems.value = more ? [...libItems.value, ...page.items] : page.items;
+    libTotal.value = page.total; libSize.value = page.library_size; libCategories.value = page.categories || {};
+  } catch (e: any) {
+    if (mine === libTicket) libError.value = 'The library did not answer: ' + (e?.message || e);
+  } finally {
+    if (mine === libTicket) libBusy.value = false;
+  }
+}
+watch([boxQuery, libCategory], () => { clearTimeout(libTimer); libTimer = window.setTimeout(() => searchLibrary(false), 220); });
+async function insertLibrary(id: string) {
+  busy.value = true;
+  try {
+    const res = await robloxKit.libraryItem(id);
+    addDesign(res.design, groundPoint());
+    touch();
+    say(`Inserted ${res.entry.name} from the library (quality ${res.report.score}/100)`, 'ok');
+  } catch (e: any) { say('Library: ' + (e?.message || e), 'err'); }
+  finally { busy.value = false; }
+}
 const blueprints = shallowRef<ItemBlueprint[]>([]);
 const project = reactive<Project>({ name: 'Place1', parts: [], models: [], scripts: [] });
 const sel = ref<Sel>(null);
@@ -690,6 +747,7 @@ onMounted(async () => {
   lastSnap = snap();
   say('Studio ready. Insert a Part, open a .rbxmx, or bring a creation from Create Item / Map Builder.', 'ok');
   robloxKit.catalogue().then((c) => { blueprints.value = c.items; }).catch(() => say('Toolbox unavailable: the Roblox service did not answer.', 'warn'));
+  searchLibrary(false);
 });
 watch(() => props.initial, (d) => { if (d) { addDesign(d); touch(); stage?.frame(world); say(`Opened ${d.name}`, 'ok'); } });
 onBeforeUnmount(() => { cancelAnimationFrame(raf); saveLocal(false); gizmo?.dispose(); stage?.destroy(); });
@@ -753,6 +811,19 @@ onBeforeUnmount(() => { cancelAnimationFrame(raf); saveLocal(false); gizmo?.disp
 .rs-boxitem { display: grid; justify-items: center; gap: 0.2rem; padding: 0.5rem 0.25rem; background: #2f2f33; border: 1px solid #3f3f44; border-radius: 8px; cursor: pointer; font-size: 11px; text-align: center; transition: transform 0.12s, border-color 0.12s; }
 .rs-boxitem:hover:not(:disabled) { border-color: var(--rs-blue); transform: translateY(-1px); }
 .rs-boxitem__i { font-size: 22px; }
+.rs-boxtabs { display: flex; gap: 0.25rem; padding: 0.4rem 0.4rem 0; }
+.rs-boxtab { flex: 1 1 0; min-width: 0; padding: 0.3rem 0.4rem; background: #2f2f33; border: 1px solid #3f3f44; border-radius: 6px; color: inherit; cursor: pointer; font-size: 12px; }
+.rs-boxtab.on { border-color: var(--rs-blue); background: #23324a; }
+.rs-boxtab small { opacity: 0.7; }
+.rs-boxcat { margin-top: 0; }
+.rs-boxlist { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.4rem; overflow: auto; min-height: 0; }
+.rs-libitem { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.5rem; padding: 0.4rem 0.5rem; background: #2f2f33; border: 1px solid #3f3f44; border-radius: 8px; cursor: pointer; text-align: start; color: inherit; }
+.rs-libitem:hover:not(:disabled) { border-color: var(--rs-blue); }
+.rs-libitem__t { display: grid; min-width: 0; font-size: 12px; }
+.rs-libitem__t b, .rs-libitem__t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-libitem__t small { opacity: 0.7; font-size: 11px; }
+.rs-boxnote { margin: 0.3rem; font-size: 12px; opacity: 0.8; }
+.rs-boxmore { padding: 0.35rem; background: transparent; border: 1px dashed #4a4a50; border-radius: 6px; color: inherit; cursor: pointer; font-size: 12px; }
 .rs-tree { list-style: none; margin: 0; padding: 0.25rem 0; overflow: auto; min-height: 0; flex: 1; }
 .rs-tree ul { list-style: none; margin: 0; padding-inline-start: 0.9rem; }
 .rs-node { display: flex; align-items: center; gap: 0.3rem; padding: 0.08rem 0.45rem; border-radius: 3px; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

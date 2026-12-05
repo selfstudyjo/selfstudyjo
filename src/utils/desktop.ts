@@ -19,7 +19,7 @@ export const DESKTOP_HIDDEN: readonly string[] = [
     '/schedule-exam', '/exam-approval', '/proctor-dashboard', '/proctor-exam-appointment', '/proctor',
     '/certificates', '/all-certificates', '/certificate',
     '/leaderboard', '/messages', '/notifications', '/newscast', '/products',
-    '/research', '/roblox-tool', '/draw', '/live-course', '/live-courses',
+    '/research', '/draw', '/live-course', '/live-courses',
     '/register', '/forgot-password', '/reset-password', '/verify-email', '/interview-helper',
 ];
 

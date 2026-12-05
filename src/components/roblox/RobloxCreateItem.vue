@@ -2,6 +2,22 @@
   <div class="rk-page rk-create">
     <aside class="rk-side">
       <section class="rk-card">
+        <h3 class="rk-h">🔎 {{ $t('Search the library') }}</h3>
+        <input v-model="libQ" class="rk-input" type="search" maxlength="120" data-g="kit.libsearch"
+               :aria-label="$t('Search the library')"
+               :placeholder="$t('Search {v0} assets: gunship, katana, rain...', { v0: libSize || '1,000+' })" @input="queueLib" />
+        <p v-if="libQ.trim() && !libBusy && !libHits.length" class="rk-hint">{{ $t('Nothing in the library matches. Describe it below and it will be built and added to the library.') }}</p>
+        <div v-if="libHits.length" class="rk-libhits" role="listbox" :aria-label="$t('Search the library')">
+          <button v-for="e in libHits" :key="e.id" type="button" role="option" class="rk-libhit" :aria-selected="false" :disabled="busy" @click="fromLibrary(e.id)">
+            <span class="rk-libhit__icon">{{ e.icon }}</span>
+            <span class="rk-libhit__name">{{ e.name }}</span>
+            <span class="rk-libhit__meta">{{ e.type }}</span>
+          </button>
+        </div>
+        <p v-if="libTotal > libHits.length" class="rk-muted">{{ $t('{v0} more - add words, or open the Library tab', { v0: libTotal - libHits.length }) }}</p>
+      </section>
+
+      <section class="rk-card">
         <h3 class="rk-h">{{ $t('1. Choose what to create') }}</h3>
         <div v-if="!catalogue && !loadError" class="rk-skel" />
         <p v-if="loadError" class="rk-error">{{ loadError }} <button class="rk-link" @click="load">{{ $t('Retry') }}</button></p>
@@ -62,6 +78,19 @@
           <label class="rk-field rk-field--inline">{{ $t('Name') }} <input v-model="name" class="rk-input" maxlength="50" @change="rebuild()" /></label>
           <button type="button" class="rk-btn" data-g="kit.seed" :title="$t('New variation')" @click="seed = rnd(); rebuild()">🎲 {{ $t('Variation') }}</button>
         </div>
+      </section>
+
+      <section v-if="sounds.length" class="rk-card">
+        <h3 class="rk-h">🔊 {{ $t('Sounds') }}</h3>
+        <p class="rk-hint">{{ $t('Fixed by the kit for this kind of object (no AI). The locked scripts play them by name.') }}</p>
+        <ul class="rk-sounds">
+          <li v-for="s in sounds" :key="s.name" class="rk-sound">
+            <b>{{ s.name }}</b>
+            <span class="rk-muted rk-sound__lib">{{ s.library }}</span>
+            <span class="rk-pill" :class="'rk-sound--' + s.status">{{ soundStatus(s.status) }}</span>
+          </li>
+        </ul>
+        <p v-if="sounds.some((s) => s.status === 'needs_upload')" class="rk-hint">{{ $t('Roblox only plays audio uploaded to Roblox: upload the named file from the SelfStudy Sounds library (Asset Manager > Bulk Import) and paste its id into that Sound.') }}</p>
       </section>
     </aside>
 
@@ -128,7 +157,7 @@ import KitViewport from './KitViewport.vue';
 import KitParams from './KitParams.vue';
 import KitReport from './KitReport.vue';
 import KitEnhance from './KitEnhance.vue';
-import { robloxKit, type KitCreateResult, saveBlob, type KitCatalogue, type ItemBlueprint, type KitDesign, type KitReport as Report } from '@/services/robloxKit.service';
+import { robloxKit, type KitCreateResult, saveBlob, type KitCatalogue, type ItemBlueprint, type KitDesign, type KitReport as Report, type KitLibraryEntry, type KitSound } from '@/services/robloxKit.service';
 import { designGroup, triangleCount } from '@/utils/robloxScene';
 import { useI18n } from '@/i18n/runtime';
 
@@ -159,6 +188,48 @@ const tris = ref(0);
 const targetHeight = ref(4);
 
 function rnd() { return Math.floor(Math.random() * 1e6) + 1; }
+
+// library search: every request can start from one of the 1,000+ ready assets
+const libQ = ref('');
+const libHits = shallowRef<KitLibraryEntry[]>([]);
+const libTotal = ref(0);
+const libSize = ref(0);
+const libBusy = ref(false);
+let libTimer = 0;
+let libTicket = 0;
+function queueLib() { clearTimeout(libTimer); libTimer = window.setTimeout(searchLib, 220); }
+async function searchLib() {
+  const q = libQ.value.trim();
+  const mine = ++libTicket;
+  if (!q) { libHits.value = []; libTotal.value = 0; return; }
+  libBusy.value = true;
+  try {
+    const page = await robloxKit.library({ q, limit: 8 });
+    if (mine !== libTicket) return;
+    libHits.value = page.items; libTotal.value = page.total; libSize.value = page.library_size;
+  } catch { if (mine === libTicket) { libHits.value = []; libTotal.value = 0; } }
+  finally { if (mine === libTicket) libBusy.value = false; }
+}
+async function fromLibrary(id: string) {
+  const mine = ++ticket;
+  busy.value = true; busyText.value = t('Opening from the library…'); error.value = '';
+  try {
+    const res = await robloxKit.libraryItem(id);
+    if (mine !== ticket) return;
+    clearImport();
+    const b = catalogue.value?.items.find((x) => x.id === res.design.meta?.blueprint);
+    if (b) bp.value = b;
+    adopt(res.design, res.report);
+    source.value = '';
+    origin.value = t('From the library: {v0}', { v0: res.entry.name });
+  } catch (e: any) {
+    if (mine === ticket) error.value = t('Could not open that asset:') + ' ' + (e?.message || e);
+  } finally {
+    if (mine === ticket) busy.value = false;
+  }
+}
+const sounds = computed<KitSound[]>(() => ((design.value?.meta as any)?.sounds || []) as KitSound[]);
+function soundStatus(s: string) { return s === 'needs_upload' ? t('upload the library file') : s === 'builtin' ? t('Roblox built-in') : t('ready'); }
 const groups = computed(() => {
   const out: Record<string, ItemBlueprint[]> = {};
   for (const b of catalogue.value?.items || []) (out[b.group] ||= []).push(b);
@@ -174,6 +245,7 @@ async function load() {
   loadError.value = '';
   try {
     catalogue.value = await robloxKit.catalogue();
+    robloxKit.library({ limit: 1 }).then((p) => { libSize.value = p.library_size; }).catch(() => {});
     if (props.initial?.meta?.blueprint && catalogue.value.items.some((b) => b.id === props.initial!.meta.blueprint)) {
       bp.value = catalogue.value.items.find((b) => b.id === props.initial!.meta.blueprint) || null;
       adopt(props.initial, null);

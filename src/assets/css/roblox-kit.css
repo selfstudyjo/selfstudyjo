@@ -271,3 +271,18 @@
 @media (prefers-reduced-motion: reduce) {
   .roblox-tool .rk-tabpanel, .roblox-tool .rk-flow__step, .roblox-tool .rk-cube, .roblox-tool .rk-orb, .roblox-tool .rk-viewport__emptyIcon { animation: none; }
 }
+
+/* Create Item: library search and the fixed sounds list */
+.roblox-tool .rk-libhits { display: grid; gap: 0.35rem; margin-top: 0.5rem; max-height: min(22rem, 45dvh); overflow-y: auto; }
+.roblox-tool .rk-libhit { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "i n" "i m"; align-items: center; column-gap: 0.5rem;
+  min-width: 0; padding: 0.45rem 0.6rem; text-align: start; color: var(--sfs-text, #e8eaf6); cursor: pointer;
+  background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.06); border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.14); border-radius: 0.6rem; }
+.roblox-tool .rk-libhit:hover:not(:disabled), .roblox-tool .rk-libhit:focus-visible { border-color: var(--sfs-accent, #667eea); }
+.roblox-tool .rk-libhit__icon { grid-area: i; font-size: 1.4rem; }
+.roblox-tool .rk-libhit__name { grid-area: n; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.roblox-tool .rk-libhit__meta { grid-area: m; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; color: var(--sfs-text-muted, #b5b8d0); }
+.roblox-tool .rk-sounds { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.roblox-tool .rk-sound { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; min-width: 0; }
+.roblox-tool .rk-sound__lib { overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; font-size: 0.8rem; }
+.roblox-tool .rk-sound--needs_upload { background: rgb(var(--sfs-warning-rgb, 245 158 11) / 0.2); color: var(--sfs-warning-text, #fcd34d); }
+.roblox-tool .rk-sound--builtin, .roblox-tool .rk-sound--uploaded { background: rgb(var(--sfs-success-rgb, 16 185 129) / 0.2); color: var(--sfs-success-text, #6ee7b7); }
