@@ -37,6 +37,7 @@
     <div v-if="opened.has('library')" v-show="activeTool==='library'" class="rk-tabpanel"><RobloxLibrary @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('create')" v-show="activeTool==='create'" class="rk-tabpanel"><RobloxCreateItem @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('maps')" v-show="activeTool==='maps'" class="rk-tabpanel"><RobloxMapBuilder @studio="openStudio" @guide="openGuide" /></div>
+    <div v-if="opened.has('world')" v-show="activeTool==='world'" class="rk-tabpanel"><RobloxWorldBuilder @guide="openGuide" /></div>
     <div v-if="opened.has('guides')" v-show="activeTool==='guides'" class="rk-tabpanel"><RobloxGuides :design="guideDesign" :guide-id="guideId" /></div>
 
     <!-- ═══ ANIMATIONS TAB ═══ -->
@@ -345,11 +346,13 @@ const RobloxStudio = defineAsyncComponent(() => import('@/components/roblox/Robl
 const RobloxCreateItem = defineAsyncComponent(() => import('@/components/roblox/RobloxCreateItem.vue'));
 const RobloxLibrary = defineAsyncComponent(() => import('@/components/roblox/RobloxLibrary.vue'));
 const RobloxMapBuilder = defineAsyncComponent(() => import('@/components/roblox/RobloxMapBuilder.vue'));
+const RobloxWorldBuilder = defineAsyncComponent(() => import('@/components/roblox/RobloxWorldBuilder.vue'));
 const RobloxGuides = defineAsyncComponent(() => import('@/components/roblox/RobloxGuides.vue'));
-type ToolId = 'home'|'studio'|'library'|'create'|'maps'|'guides'|'animations'|'design';
+type ToolId = 'home'|'studio'|'library'|'create'|'maps'|'world'|'guides'|'animations'|'design';
 const tabs: Array<{ id: ToolId; icon: string; label: string }> = [
   { id: 'home', icon: '🏠', label: 'Home' }, { id: 'studio', icon: '🛠', label: 'Studio' },
   { id: 'library', icon: '📚', label: 'Asset Library' }, { id: 'create', icon: '✨', label: 'Create Item' }, { id: 'maps', icon: '🗺️', label: 'Map Builder' },
+  { id: 'world', icon: '🌍', label: 'World Builder' },
   { id: 'guides', icon: '💰', label: 'Publish & Sell' }, { id: 'animations', icon: '🎬', label: 'Animations' },
   { id: 'design', icon: '🎨', label: 'Part Designer' },
 ];

@@ -86,6 +86,15 @@ export interface MapCatalogueEntry {
 export interface MapPlan { theme: string; size: string; counts: Record<string, number>; name?: string | null }
 export interface ComposeRequest { prompt?: string; theme?: string; size?: string; counts?: Record<string, number>; seed?: number; use_ai?: boolean; name?: string }
 export interface ComposeResult { design: KitDesign; report: KitReport; plan: MapPlan; seed: number; source: string }
+/** A sub-map of a full map (world). A resolved one carries its plan and seed; a new request
+ *  carries map_id (from the ready-made library), or theme/size/counts, or a prompt. */
+export interface WorldSection {
+  label?: string | null; plan?: MapPlan; seed?: number; source?: string; map_id?: string | null;
+  theme?: string; size?: string; counts?: Record<string, number>; prompt?: string;
+  placed?: Record<string, number>; size_studs?: number; parts?: number;
+}
+export interface WorldRequest { sections?: WorldSection[]; prompt?: string; layout?: 'grid' | 'row'; seed?: number; name?: string; use_ai?: boolean }
+export interface WorldResult { design: KitDesign; report: KitReport; sections: WorldSection[]; seed: number; layout: 'grid' | 'row'; max_sections: number }
 
 export type SellChannel ='game_pass' | 'developer_product' | 'creator_store' | 'ugc' | 'experience';
 
@@ -179,6 +188,16 @@ class RobloxKitService {
   /** The composed map is rebuilt on the server from its plan and seed, so nothing large is uploaded. */
   async composeExport(plan: MapPlan, seed: number, format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string): Promise<KitExport> {
     return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/compose/export', { plan, seed, format, name });
+  }
+
+  /** A full map made of several sub-maps (island + farm + city ... in one game). */
+  async composeWorld(req: WorldRequest): Promise<WorldResult> {
+    return apiService.post<WorldResult>(await this.base(), '/api/roblox/kit/maps/world', req, aiLanguageHeaders());
+  }
+
+  /** The world is rebuilt on the server from its resolved sections and seed. */
+  async worldExport(sections: WorldSection[], seed: number, layout: 'grid' | 'row', format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string): Promise<KitExport> {
+    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name });
   }
 
   /** Download an export result as a file. */

@@ -58,6 +58,7 @@ const flow = [
 const cards = [
   { tab: 'create', icon: '⚔️', title: 'Create Item', text: 'Weapons, characters, cars, planes, buildings, trees, doors, orbs and more - 13 tested blueprints.' },
   { tab: 'maps', icon: '🗺️', title: 'Map Builder', text: 'Obbies, arenas, race tracks, city hubs, mazes and simulator islands, generated in milliseconds.' },
+  { tab: 'world', icon: '🌍', title: 'World Builder', text: 'One full map of many sub-maps: an island, a farm, a city and a town in the same game, joined by roads and bridges.' },
   { tab: 'studio', icon: '🛠', title: 'Studio', text: 'A Roblox-Studio-style editor: Explorer, Properties, Move/Scale/Rotate, Toolbox, scripts and Play.' },
   { tab: 'guides', icon: '🎓', title: 'Publish & Sell', text: 'Animated step-by-step guides plus an AI that writes your listing and price.' },
   { tab: 'animations', icon: '🎬', title: 'Animations', text: 'Preview and copy Lua animation scripts for characters and parts.' },
