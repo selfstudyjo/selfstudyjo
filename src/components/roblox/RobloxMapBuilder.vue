@@ -200,10 +200,10 @@ function sizeLabel(s: string) { return SIZE_LABELS[s] || s; }
 const COUNT_LABELS: Record<string, string> = {
   houses: 'Houses', tanks: 'Tanks', apcs: 'APCs', cars: 'Cars', helicopters: 'Helicopters', planes: 'Planes', jets: 'Jets',
   trees: 'Trees', enemies: 'Enemies', guards: 'Guards', npcs: 'NPCs', weapons: 'Weapons', swords: 'Melee weapons',
-  crates: 'Crates', barrels: 'Barrels', chests: 'Chests', lamps: 'Lamps', rocks: 'Rocks',
+  crates: 'Crates', barrels: 'Barrels', chests: 'Chests', lamps: 'Lamps', rocks: 'Rocks', boats: 'Boats', warships: 'Warships',
 };
 function countLabel(k: string) { return COUNT_LABELS[k] || k; }
-const COUNT_KEYS = ['houses', 'cars', 'tanks', 'helicopters', 'planes', 'trees', 'npcs', 'enemies', 'weapons', 'crates'];
+const COUNT_KEYS = ['houses', 'cars', 'tanks', 'helicopters', 'planes', 'trees', 'npcs', 'enemies', 'weapons', 'crates', 'boats', 'warships'];
 
 const themes = shallowRef<MapThemes | null>(null);
 async function loadThemes() {
