@@ -103,6 +103,23 @@
           <button v-for="o in LINK_OPTIONS" :key="o.id" type="button" class="rk-chip" :class="{ 'is-on': links === o.id }" :title="$t(o.hint)" @click="links = o.id">{{ o.icon }} {{ $t(o.label) }}</button>
         </div>
         <p class="rk-hint">{{ $t('Random picks a mix: at sea high bridges (ships pass under), harbours, land bridges, mountain passes or open water; on land roads, mountain passes or a river with a bridge.') }}</p>
+        <h4 class="rk-h">{{ $t('Player loadout') }}</h4>
+        <p class="rk-hint">{{ $t('Weapons every player starts with (they fire, aim and swing in the game). Ask in words - "equip the player with a machine gun and a sword" - or add them here.') }}</p>
+        <div class="rk-chips" role="group" :aria-label="$t('Player loadout')">
+          <span v-for="(g, i) in loadout" :key="(g.id || g.identity || g.blueprint) + i" class="rk-chip is-on">
+            {{ g.name || $t(weaponLabel(g.identity || g.blueprint)) }}
+            <button type="button" class="rk-chip__x" :aria-label="$t('Remove')" @click="loadout = loadout.filter((_, j) => j !== i)">✕</button>
+          </span>
+          <span v-if="!loadout.length" class="rk-muted">{{ $t('No weapons yet.') }}</span>
+        </div>
+        <div class="rk-row">
+          <select v-model="addWeapon" class="rk-input" :aria-label="$t('Add a weapon')" :disabled="loadout.length >= 6">
+            <option value="">{{ $t('Add a weapon…') }}</option>
+            <option v-for="w in WEAPONS" :key="w.id" :value="w.id">{{ $t(w.label) }}</option>
+          </select>
+          <button type="button" class="rk-btn" :disabled="!addWeapon || loadout.length >= 6" @click="pushWeapon">➕ {{ $t('Add') }}</button>
+        </div>
+        <label class="rk-check"><input v-model="clouds" type="checkbox" /> {{ $t('Clouds in the sky') }}</label>
         <label class="rk-field">{{ $t('World name') }} <input v-model="worldName" class="rk-input" maxlength="50" /></label>
         <div class="rk-row">
           <button type="button" class="rk-btn rk-btn--primary" :disabled="busy || !sections.length" data-g="world.build" @click="build()">🌍 {{ $t('Build world') }}</button>
@@ -155,7 +172,7 @@
 import { ref, shallowRef, computed, onMounted } from 'vue';
 import KitViewport from './KitViewport.vue';
 import KitReport from './KitReport.vue';
-import { robloxKit, type KitDesign, type KitReport as Report, type MapThemes, type MapCatalogueEntry, type WorldSection, type MapPlan, type WorldLink } from '@/services/robloxKit.service';
+import { robloxKit, type KitDesign, type KitReport as Report, type MapThemes, type MapCatalogueEntry, type WorldSection, type MapPlan, type WorldLink, type WorldLoadoutItem } from '@/services/robloxKit.service';
 import { useI18n } from '@/i18n/runtime';
 
 const emit = defineEmits<{ (e: 'guide', d: KitDesign): void }>();
@@ -204,9 +221,31 @@ const COUNT_LABELS: Record<string, string> = {
   houses: 'Houses', tanks: 'Tanks', apcs: 'APCs', cars: 'Cars', helicopters: 'Helicopters', planes: 'Planes', jets: 'Jets',
   trees: 'Trees', enemies: 'Enemies', guards: 'Guards', npcs: 'NPCs', weapons: 'Weapons', swords: 'Melee weapons',
   crates: 'Crates', barrels: 'Barrels', chests: 'Chests', lamps: 'Lamps', rocks: 'Rocks', boats: 'Boats', warships: 'Warships',
+  skyscrapers: 'Skyscrapers', hospitals: 'Hospitals', armories: 'Armouries', lots: 'Empty plots',
 };
+/** Weapons a player can start with: [library blueprint, identity]. */
+const WEAPONS: { id: string; label: string; blueprint: string; identity: string | null }[] = [
+  { id: 'lmg', label: 'Machine gun', blueprint: 'blaster', identity: 'lmg' }, { id: 'pistol', label: 'Pistol', blueprint: 'blaster', identity: 'pistol' },
+  { id: 'rifle', label: 'Rifle', blueprint: 'blaster', identity: 'rifle' }, { id: 'smg', label: 'SMG', blueprint: 'blaster', identity: 'smg' },
+  { id: 'shotgun', label: 'Shotgun', blueprint: 'blaster', identity: 'shotgun' }, { id: 'sniper', label: 'Sniper rifle', blueprint: 'blaster', identity: 'sniper' },
+  { id: 'rpg', label: 'Rocket launcher', blueprint: 'blaster', identity: 'rpg' }, { id: 'blaster', label: 'Laser blaster', blueprint: 'blaster', identity: 'blaster' },
+  { id: 'straight', label: 'Sword', blueprint: 'sword', identity: 'straight' }, { id: 'katana', label: 'Katana', blueprint: 'sword', identity: 'katana' },
+  { id: 'hammer', label: 'Hammer', blueprint: 'sword', identity: 'hammer' }, { id: 'axe', label: 'Axe', blueprint: 'sword', identity: 'axe' },
+  { id: 'spear', label: 'Spear', blueprint: 'sword', identity: 'spear' }, { id: 'grenade', label: 'Grenades', blueprint: 'grenade', identity: null },
+];
+function weaponLabel(id: string) { return WEAPONS.find((w) => w.id === id)?.label || id; }
+const loadout = ref<WorldLoadoutItem[]>([]);
+const clouds = ref(false);
+const addWeapon = ref('');
+function pushWeapon() {
+  const w = WEAPONS.find((x) => x.id === addWeapon.value);
+  if (!w || loadout.value.length >= 6) return;
+  loadout.value = [...loadout.value, { blueprint: w.blueprint, identity: w.identity }];
+  addWeapon.value = '';
+  if (sections.value.length) build();
+}
 function countLabel(k: string) { return COUNT_LABELS[k] || k; }
-const COUNT_KEYS = ['houses', 'cars', 'tanks', 'helicopters', 'planes', 'trees', 'npcs', 'enemies', 'weapons', 'boats', 'warships'];
+const COUNT_KEYS = ['houses', 'skyscrapers', 'cars', 'tanks', 'helicopters', 'planes', 'trees', 'npcs', 'enemies', 'weapons', 'boats', 'warships', 'hospitals', 'armories', 'lots'];
 const SOURCE_LABELS: Record<string, string> = {
   library: 'Library', 'library-edited': 'Library, edited', ai: 'AI', rules: 'From words', manual: 'Custom', saved: 'Edited', edited: 'Edited', new: 'New',
 };
@@ -267,6 +306,8 @@ async function run(req: Parameters<typeof robloxKit.composeWorld>[0], label: str
     if (mine !== ticket) return;
     design.value = res.design; report.value = res.report; sections.value = res.sections; seed.value = res.seed;
     linkKinds.value = res.link_kinds || [];
+    loadout.value = res.loadout || [];
+    clouds.value = !!res.clouds;
     maxSections.value = res.max_sections || 8;
   } catch (e: any) {
     if (mine === ticket) error.value = t('Generation failed:') + ' ' + (e?.message || e);
@@ -280,7 +321,8 @@ function buildFromWords() {
 }
 function build() {
   if (!sections.value.length) return;
-  run({ sections: sections.value, layout: layout.value, seed: seed.value, use_ai: useAi.value, name: worldName.value || undefined, links: links.value }, t('Placing library assets…'));
+  run({ sections: sections.value, layout: layout.value, seed: seed.value, use_ai: useAi.value, name: worldName.value || undefined, links: links.value,
+    loadout: loadout.value, clouds: clouds.value }, t('Placing library assets…'));
 }
 
 // ready-made maps for "add from the library"
@@ -299,7 +341,7 @@ function queueReady() { clearTimeout(qTimer); qTimer = window.setTimeout(loadRea
 async function exp(format: 'rbxmx' | 'zip' | 'json') {
   if (!design.value) return;
   exporting.value = true; error.value = '';
-  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined, links.value)); }
+  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined, links.value, loadout.value, clouds.value)); }
   catch (e: any) { error.value = t('Export failed:') + ' ' + (e?.message || e); }
   finally { exporting.value = false; }
 }
