@@ -48,7 +48,7 @@ export function geometryFor(part: Pick<KitPart, 'shape' | 'partType'>): THREE.Bu
 }
 
 const MAT_LOOK: Record<string, { rough: number; metal: number }> = {
-  // no environment map here, so a fully metallic surface would render almost black
+  // modest metalness: the environment map is soft and loads late, and full metal would read black until it does
   Metal: { rough: 0.38, metal: 0.45 }, DiamondPlate: { rough: 0.45, metal: 0.4 }, CorrodedMetal: { rough: 0.8, metal: 0.3 },
   Foil: { rough: 0.25, metal: 0.55 }, Glass: { rough: 0.05, metal: 0 }, Ice: { rough: 0.15, metal: 0 },
   Marble: { rough: 0.3, metal: 0 }, SmoothPlastic: { rough: 0.45, metal: 0 }, Plastic: { rough: 0.6, metal: 0 },
@@ -164,6 +164,16 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
   renderer.domElement.style.height = '100%';
   host.appendChild(renderer.domElement);
 
+  // reflections for the kit's polished metals and glass (the 2050 finish); loaded lazily so
+  // a failed chunk only costs the reflections, never the preview
+  import('three/examples/jsm/environments/RoomEnvironment.js').then(({ RoomEnvironment }) => {
+    try {
+      const pm = new THREE.PMREMGenerator(renderer);
+      scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.45;
+      pm.dispose();
+    } catch { /* reflections are a nicety */ }
+  }).catch(() => undefined);
   scene.add(new THREE.HemisphereLight(0xdbeaff, 0x4a4030, 1.1));
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.position.set(60, 120, 40);
@@ -245,6 +255,7 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
       cancelAnimationFrame(raf);
       ro.disconnect(); io.disconnect();
       if (current) dispose(current);
+      scene.environment?.dispose();
       controls.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
