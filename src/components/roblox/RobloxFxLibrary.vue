@@ -157,7 +157,7 @@ const numKeys = computed(() => {
 });
 function rangeOf(k: string): [number, number] {
   if (k === 'Scale') return [0.3, 4];
-  if (k === 'ActiveSeconds') return [10, 1200];
+  if (k === 'ActiveSeconds') return [3, 1200];
   if (k === 'PauseSeconds') return [5, 1800];
   return (arch.value?.ranges?.[k] as [number, number]) || [0, 10];
 }
