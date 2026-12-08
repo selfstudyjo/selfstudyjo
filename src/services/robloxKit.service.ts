@@ -84,8 +84,13 @@ export interface MapCatalogueEntry {
   seed: number; description: string; studs: number; weather: string | null; tags: string[];
 }
 export interface MapPlan { theme: string; size: string; counts: Record<string, number>; name?: string | null }
-export interface ComposeRequest { prompt?: string; theme?: string; size?: string; counts?: Record<string, number>; seed?: number; use_ai?: boolean; name?: string }
-export interface ComposeResult { design: KitDesign; report: KitReport; plan: MapPlan; seed: number; source: string }
+/** An animated effect placed in a map or world (Parts & Animations), with its timing. */
+export interface MapEffect {
+  effect: string; name?: string; icon?: string; section?: string; theme?: string | null; values: Record<string, any>;
+  mode?: 'always' | 'periodic' | 'event'; active?: number; pause?: number; scale?: number; radius?: number; damage?: number;
+}
+export interface ComposeRequest { prompt?: string; theme?: string; size?: string; counts?: Record<string, number>; seed?: number; use_ai?: boolean; name?: string; effects?: MapEffect[] }
+export interface ComposeResult { design: KitDesign; report: KitReport; plan: MapPlan; seed: number; source: string; effects?: MapEffect[] }
 /** A sub-map of a full map (world). A resolved one carries its plan and seed; a new request
  *  carries map_id (from the ready-made library), or theme/size/counts, or a prompt. */
 export interface WorldSection {
@@ -96,8 +101,8 @@ export interface WorldSection {
 export type WorldLink = 'random' | 'bridge' | 'harbour' | 'land' | 'mountain' | 'water' | 'road' | 'river';
 /** A weapon every player starts the game with: a library id, or a kind the service resolves. */
 export interface WorldLoadoutItem { id?: string; name?: string; blueprint: string; identity?: string | null }
-export interface WorldRequest { sections?: WorldSection[]; prompt?: string; layout?: 'grid' | 'row'; seed?: number; name?: string; use_ai?: boolean; links?: WorldLink; loadout?: WorldLoadoutItem[]; clouds?: boolean }
-export interface WorldResult { design: KitDesign; report: KitReport; sections: WorldSection[]; seed: number; layout: 'grid' | 'row'; links?: WorldLink; link_kinds?: string[]; max_sections: number; loadout?: WorldLoadoutItem[]; clouds?: boolean }
+export interface WorldRequest { sections?: WorldSection[]; prompt?: string; layout?: 'grid' | 'row'; seed?: number; name?: string; use_ai?: boolean; links?: WorldLink; loadout?: WorldLoadoutItem[]; clouds?: boolean; effects?: MapEffect[] }
+export interface WorldResult { design: KitDesign; report: KitReport; sections: WorldSection[]; seed: number; layout: 'grid' | 'row'; links?: WorldLink; link_kinds?: string[]; max_sections: number; loadout?: WorldLoadoutItem[]; clouds?: boolean; effects?: MapEffect[] }
 
 export type SellChannel ='game_pass' | 'developer_product' | 'creator_store' | 'ugc' | 'experience';
 
@@ -189,8 +194,8 @@ class RobloxKitService {
   }
 
   /** The composed map is rebuilt on the server from its plan and seed, so nothing large is uploaded. */
-  async composeExport(plan: MapPlan, seed: number, format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string): Promise<KitExport> {
-    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/compose/export', { plan, seed, format, name });
+  async composeExport(plan: MapPlan, seed: number, format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string, effects: MapEffect[] = []): Promise<KitExport> {
+    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/compose/export', { plan, seed, format, name, effects });
   }
 
   /** A full map made of several sub-maps (island + farm + city ... in one game). */
@@ -200,8 +205,8 @@ class RobloxKitService {
 
   /** The world is rebuilt on the server from its resolved sections and seed. */
   async worldExport(sections: WorldSection[], seed: number, layout: 'grid' | 'row', format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string, links: WorldLink = 'random',
-    loadout: WorldLoadoutItem[] = [], clouds = false): Promise<KitExport> {
-    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name, links, loadout, clouds });
+    loadout: WorldLoadoutItem[] = [], clouds = false, effects: MapEffect[] = []): Promise<KitExport> {
+    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name, links, loadout, clouds, effects });
   }
 
   /** Download an export result as a file. */

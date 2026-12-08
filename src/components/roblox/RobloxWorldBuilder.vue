@@ -120,6 +120,16 @@
           <button type="button" class="rk-btn" :disabled="!addWeapon || loadout.length >= 6" @click="pushWeapon">➕ {{ $t('Add') }}</button>
         </div>
         <label class="rk-check"><input v-model="clouds" type="checkbox" /> {{ $t('Clouds in the sky') }}</label>
+        <div v-if="effects.length" class="rk-fxlist">
+          <h4 class="rk-h">🌪 {{ $t('Animated effects') }}</h4>
+          <ul>
+            <li v-for="(e, i) in effects" :key="i" class="rk-row">
+              <span>{{ e.icon || '✨' }} <b>{{ e.name || e.effect }}</b> · {{ e.section }} · {{ timing(e) }}</span>
+              <button type="button" class="rk-btn rk-btn--small" :aria-label="$t('Remove')" @click="effects.splice(i, 1)">✕</button>
+            </li>
+          </ul>
+          <p class="rk-muted">{{ $t('Ask for them in words: "a tornado sweeps through the city for two minutes and returns five minutes later".') }}</p>
+        </div>
         <label class="rk-field">{{ $t('World name') }} <input v-model="worldName" class="rk-input" maxlength="50" /></label>
         <div class="rk-row">
           <button type="button" class="rk-btn rk-btn--primary" :disabled="busy || !sections.length" data-g="world.build" @click="build()">🌍 {{ $t('Build world') }}</button>
@@ -172,7 +182,7 @@
 import { ref, shallowRef, computed, onMounted } from 'vue';
 import KitViewport from './KitViewport.vue';
 import KitReport from './KitReport.vue';
-import { robloxKit, type KitDesign, type KitReport as Report, type MapThemes, type MapCatalogueEntry, type WorldSection, type MapPlan, type WorldLink, type WorldLoadoutItem } from '@/services/robloxKit.service';
+import { robloxKit, type KitDesign, type KitReport as Report, type MapThemes, type MapCatalogueEntry, type WorldSection, type MapPlan, type WorldLink, type WorldLoadoutItem, type MapEffect } from '@/services/robloxKit.service';
 import { useI18n } from '@/i18n/runtime';
 
 const emit = defineEmits<{ (e: 'guide', d: KitDesign): void }>();
@@ -236,6 +246,12 @@ const WEAPONS: { id: string; label: string; blueprint: string; identity: string 
 function weaponLabel(id: string) { return WEAPONS.find((w) => w.id === id)?.label || id; }
 const loadout = ref<WorldLoadoutItem[]>([]);
 const clouds = ref(false);
+const effects = ref<MapEffect[]>([]);
+function timing(e: MapEffect) {
+  if (e.mode === 'periodic') return t('{a}s on, back after {p}s', { a: Math.round(e.active || 0), p: Math.round(e.pause || 0) });
+  if (e.mode === 'event') return t('one pass of {a}s, returns after {p}s', { a: Math.round(e.active || 0), p: Math.round(e.pause || 0) });
+  return t('always on');
+}
 const addWeapon = ref('');
 function pushWeapon() {
   const w = WEAPONS.find((x) => x.id === addWeapon.value);
@@ -308,6 +324,7 @@ async function run(req: Parameters<typeof robloxKit.composeWorld>[0], label: str
     linkKinds.value = res.link_kinds || [];
     loadout.value = res.loadout || [];
     clouds.value = !!res.clouds;
+    effects.value = res.effects || [];
     maxSections.value = res.max_sections || 8;
   } catch (e: any) {
     if (mine === ticket) error.value = t('Generation failed:') + ' ' + (e?.message || e);
@@ -322,7 +339,7 @@ function buildFromWords() {
 function build() {
   if (!sections.value.length) return;
   run({ sections: sections.value, layout: layout.value, seed: seed.value, use_ai: useAi.value, name: worldName.value || undefined, links: links.value,
-    loadout: loadout.value, clouds: clouds.value }, t('Placing library assets…'));
+    loadout: loadout.value, clouds: clouds.value, effects: effects.value }, t('Placing library assets…'));
 }
 
 // ready-made maps for "add from the library"
@@ -341,7 +358,7 @@ function queueReady() { clearTimeout(qTimer); qTimer = window.setTimeout(loadRea
 async function exp(format: 'rbxmx' | 'zip' | 'json') {
   if (!design.value) return;
   exporting.value = true; error.value = '';
-  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined, links.value, loadout.value, clouds.value)); }
+  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined, links.value, loadout.value, clouds.value, effects.value)); }
   catch (e: any) { error.value = t('Export failed:') + ' ' + (e?.message || e); }
   finally { exporting.value = false; }
 }

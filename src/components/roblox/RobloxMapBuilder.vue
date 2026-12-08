@@ -145,6 +145,16 @@
         <KitReport v-if="report" :report="report" />
         <section class="rk-card">
           <h3 class="rk-h">{{ $t('Export and publish') }}</h3>
+          <div v-if="effects.length" class="rk-fxlist">
+          <h4 class="rk-h">🌪 {{ $t('Animated effects') }}</h4>
+          <ul>
+            <li v-for="(e, i) in effects" :key="i" class="rk-row">
+              <span>{{ e.icon || '✨' }} <b>{{ e.name || e.effect }}</b> · {{ e.section }} · {{ timing(e) }}</span>
+              <button type="button" class="rk-btn rk-btn--small" :aria-label="$t('Remove')" @click="effects.splice(i, 1)">✕</button>
+            </li>
+          </ul>
+          <p class="rk-muted">{{ $t('Ask for them in words: "a tornado sweeps through the city for two minutes and returns five minutes later".') }}</p>
+        </div>
           <div class="rk-actions" data-g="kit.export">
             <button type="button" class="rk-btn rk-btn--primary" :disabled="!design || exporting" @click="exp('rbxmx')">⬇ {{ exporting ? $t('Preparing…') : $t('Export .rbxmx') }}</button>
             <button type="button" class="rk-btn" :disabled="!design || exporting" @click="exp('zip')">🗜 {{ $t('Kit (.zip)') }}</button>
@@ -174,7 +184,7 @@ import KitParams from './KitParams.vue';
 import KitReport from './KitReport.vue';
 import {
   robloxKit, type KitCatalogue, type MapBlueprint, type KitDesign, type KitReport as Report,
-  type MapThemes, type MapCatalogueEntry, type MapPlan,
+  type MapThemes, type MapCatalogueEntry, type MapPlan, type MapEffect,
 } from '@/services/robloxKit.service';
 import { useI18n } from '@/i18n/runtime';
 
@@ -191,6 +201,12 @@ const busy = ref(false);
 const busyText = ref('');
 const error = ref('');
 const exporting = ref(false);
+const effects = ref<MapEffect[]>([]);
+function timing(e: MapEffect) {
+  if (e.mode === 'periodic') return t('{a}s on, back after {p}s', { a: Math.round(e.active || 0), p: Math.round(e.pause || 0) });
+  if (e.mode === 'event') return t('one pass of {a}s, returns after {p}s', { a: Math.round(e.active || 0), p: Math.round(e.pause || 0) });
+  return t('always on');
+}
 const useAi = ref(true);
 const isLibraryMap = computed(() => !!design.value?.meta?.library_map);
 
@@ -231,7 +247,7 @@ async function compose(fromWords: boolean, keepPlan = false) {
   try {
     const counts = chosenCounts();
     const req = keepPlan && plan.value
-      ? { theme: plan.value.theme, size: plan.value.size, counts: { ...plan.value.counts, ...counts }, seed: cSeed.value, use_ai: false }
+      ? { theme: plan.value.theme, size: plan.value.size, counts: { ...plan.value.counts, ...counts }, seed: cSeed.value, use_ai: false, effects: effects.value }
       : {
           prompt: fromWords ? cPrompt.value.trim() || undefined : undefined,
           theme: cTheme.value || undefined, size: cSize.value || undefined,
@@ -240,6 +256,7 @@ async function compose(fromWords: boolean, keepPlan = false) {
     const res = await robloxKit.composeMap(req);
     if (mine !== ticket) return;
     design.value = res.design; report.value = res.report; plan.value = res.plan; cSeed.value = res.seed; source.value = res.source;
+    effects.value = res.effects || [];
   } catch (e: any) {
     if (mine === ticket) error.value = t('Generation failed:') + ' ' + (e?.message || e);
   } finally { if (mine === ticket) busy.value = false; }
@@ -347,7 +364,7 @@ async function exp(format: 'rbxmx' | 'zip' | 'json') {
   try {
     let file;
     if (d.meta?.catalogue_id) file = await robloxKit.mapLibraryExport(d.meta.catalogue_id, format);
-    else if (d.meta?.library_map) file = await robloxKit.composeExport(d.meta.plan, d.meta.seed, format, d.name);
+    else if (d.meta?.library_map) file = await robloxKit.composeExport(d.meta.plan, d.meta.seed, format, d.name, effects.value);
     else file = await robloxKit.export(d, format);
     robloxKit.save(file);
   } catch (e: any) { error.value = t('Export failed:') + ' ' + (e?.message || e); }
