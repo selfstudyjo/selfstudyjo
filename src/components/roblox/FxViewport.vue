@@ -18,7 +18,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, shallowRef } from 'vue';
 import * as THREE from 'three';
 import { createStage, partMesh, hasWebGL, type Stage } from '@/utils/robloxScene';
-import { collect, partCF, rootMotion, look, readConfig, strike, burst, FxEmitterView, type FxState } from '@/utils/robloxFx';
+import { collect, partCF, rootMotion, look, readConfig, strike, burst, FxEmitterView, FxVortexView, type FxState } from '@/utils/robloxFx';
 import type { FxPreview } from '@/services/robloxFx.service';
 import type { KitPart } from '@/services/robloxKit.service';
 
@@ -31,7 +31,9 @@ const spin = ref(false);
 let group: THREE.Group | null = null;
 let st: FxState | null = null;
 let meshes: THREE.Mesh[] = [];
-let emitters: Array<{ view: FxEmitterView; index: number }> = [];
+let emitters: Array<{ view: FxEmitterView; index: number; warm?: boolean }> = [];
+// a tornado's spiral emitter (the particles that ARE the funnel), anchored on its VortexBase part
+let vortex: { view: FxVortexView; index: number; warm: boolean } | null = null;
 let transient: Array<{ obj: THREE.Object3D; until: number }> = [];
 let flash: THREE.PointLight | null = null;
 let raf = 0, last = 0, simT = 0, lastStrike = -1;
@@ -40,6 +42,8 @@ function cfg() { return readConfig({ ...(props.preview?.config || {}), ...(props
 
 function clear() {
   emitters.forEach((e) => e.view.dispose());
+  vortex?.view.dispose();
+  vortex = null;
   emitters = []; meshes = []; transient = [];
   stage.value?.setObject(null);
   group = null; st = null;
@@ -66,6 +70,14 @@ function build() {
     group!.add(view.obj);
     emitters.push({ view, index });
   });
+  if (pre.spec.vortex) {
+    const index = st.parts.findIndex((p) => p.part.name === 'VortexBase');
+    if (index >= 0) {
+      const view = new FxVortexView(pre.spec, c);
+      group.add(view.obj);
+      vortex = { view, index, warm: false };
+    }
+  }
   // the route a moving effect follows, drawn faintly so a small car's loop reads at a glance
   if (['path', 'walker', 'drift', 'storm', 'tornado'].includes(pre.spec.behaviour) && c.Radius > 0) {
     const pts: THREE.Vector3[] = [];
@@ -142,19 +154,27 @@ function step(dt: number) {
     else if (e.part.tint === 'B' && c.ColorB) mat.color.set(c.ColorB);
     if (lk.color) mat.color.copy(lk.color);
   });
-  for (const { view, index } of emitters) {
+  for (const e of emitters) {
+    const { view, index } = e;
     if (spec.behaviour === 'geyser' && view.em.name === 'Burst') view.enabled = burst(c, spec, t) > 0.05;
     if (spec.toggle) view.enabled = true;
+    if (!e.warm) { e.warm = true; if (view.enabled) view.prewarm(cfs[index], st.parts[index].part.size, c); }
     view.step(dt, cfs[index], st.parts[index].part.size, c);
   }
+  if (vortex) {
+    const base = cfs[vortex.index];
+    if (!vortex.warm) { vortex.view.prewarm(t, base, c, spec); vortex.warm = true; }
+    vortex.view.step(dt, t, base, c, spec);
+  }
   const now = performance.now() / 1000;
-  if (spec.behaviour === 'storm' || spec.behaviour === 'lightning' || spec.behaviour === 'meteors' || spec.behaviour === 'fireworks') {
+  if (spec.behaviour === 'storm' || spec.behaviour === 'lightning' || spec.behaviour === 'meteors' || spec.behaviour === 'fireworks' || spec.strikes) {
     const s = strike(c, spec, t);
     if (s.k !== lastStrike && t >= s.at) {
       lastStrike = s.k;
       const sky = new THREE.Vector3().setFromMatrixPosition(M).add(s.off);
       if (spec.behaviour === 'fireworks') sky.y = c.Height;
-      oneShot(spec.behaviour, sky, c, s.k, now);
+      if (spec.strikeFrom) sky.y += Number(spec.strikeFrom) * c.Scale;   // a severe tornado strikes from its wall cloud
+      oneShot(spec.strikes ? 'storm' : spec.behaviour, sky, c, s.k, now);
     }
   }
   if (flash) flash.intensity = Math.max(0, flash.intensity - dt * 400);
@@ -172,7 +192,7 @@ function oneShot(kind: string, sky: THREE.Vector3, c: any, k: number, now: numbe
     const ground = new THREE.Vector3(sky.x, 0, sky.z);
     for (let i = 1; i < 7; i++) { const p = sky.clone().lerp(ground, i / 7); p.x += (Math.random() - 0.5) * sky.y * 0.08; p.z += (Math.random() - 0.5) * sky.y * 0.08; pts.push(p); }
     pts.push(ground);
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: new THREE.Color(c.ColorB || '#e3f2fd') }));
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: new THREE.Color(props.preview?.spec?.boltColor || c.ColorB || '#e3f2fd') }));
     group.add(line);
     transient.push({ obj: line, until: now + 0.22 });
     if (flash) { flash.position.copy(sky); flash.intensity = 120; }

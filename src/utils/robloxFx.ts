@@ -208,6 +208,12 @@ export function partCF(st: FxState, c: any, spec: any, e: FxPartState, M: M4, t:
   }
   if (r === 'bobber') return mul(T(0, num(spec.bobAmp, 1) * c.Scale * Math.sin(t * 1.1 * c.Speed + nameIdx(e.part.name)), 0), M, e.off);
   if (r === 'beam') return mul(M, st.hub, A(0, (t * num(spec.spinRate, 0.8) * c.Speed) % TAU, 0), mul(inv(st.hub), e.off));
+  if (r === 'swirl') {
+    // a wall cloud: the layered cloud turns slowly round the funnel axis while each layer breathes
+    const k = nameIdx(e.part.name);
+    return mul(T(Math.sin(t * 0.21 + k) * 0.6 * c.Scale, Math.sin(t * 0.33 + k * 2) * 0.36 * c.Scale, Math.cos(t * 0.17 + k) * 0.6 * c.Scale),
+      M, st.hub, A(0, (t * num(spec.swirlRate, 0.25) * c.Speed) % TAU, 0), mul(inv(st.hub), e.off));
+  }
   return mul(M, e.off);
 }
 
@@ -250,34 +256,54 @@ function softTexture(): THREE.Texture {
   cv.width = cv.height = 64;
   const g = cv.getContext('2d')!;
   const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.45, 'rgba(255,255,255,0.55)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  // a smoke-like falloff (no hard core), so overlapping particles merge into haze the way Roblox's smoke texture does
+  grd.addColorStop(0, 'rgba(255,255,255,0.95)'); grd.addColorStop(0.3, 'rgba(255,255,255,0.6)'); grd.addColorStop(0.65, 'rgba(255,255,255,0.2)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
   const tx = new THREE.CanvasTexture(cv);
   return tx;
 }
 let sharedTex: THREE.Texture | null = null;
 
+/** transparency of a particle at age fraction f, the same curve core.lua Core.dress builds */
+function transAt(em: { trans?: [number, number]; fade?: boolean }, f: number): number {
+  const t0 = em.trans ? em.trans[0] : 0.2, t1 = em.trans ? em.trans[1] : 1;
+  const mid = Math.min(1, (t0 + t1) / 2);
+  if (em.fade) {
+    if (f < 0.15) return 1 + (t0 - 1) * (f / 0.15);
+    if (f < 0.7) return t0 + (mid - t0) * ((f - 0.15) / 0.55);
+    return mid + (t1 - mid) * ((f - 0.7) / 0.3);
+  }
+  if (f < 0.7) return t0 + (mid - t0) * (f / 0.7);
+  return mid + (t1 - mid) * ((f - 0.7) / 0.3);
+}
+
 export class FxEmitterView {
   em: FxEmitter; streak: boolean; obj: THREE.Points | THREE.LineSegments;
   pos = new Float32Array(MAX * 3); vel = new Float32Array(MAX * 3); age = new Float32Array(MAX); life = new Float32Array(MAX); n = 0; acc = 0;
   col0: THREE.Color; col1: THREE.Color; enabled: boolean;
+  /** locked particles live in the part's own space and move with it (a drifting cloud's puffs) */
+  locked: boolean;
+  private tmp = new THREE.Vector3();
+  private tc = new THREE.Color();
   constructor(em: FxEmitter, c: any) {
     this.em = em;
     this.enabled = em.off !== true;
     const pick = (v?: string) => new THREE.Color(v === 'A' ? c.ColorA : v === 'B' ? c.ColorB : v || '#ffffff');
     this.col0 = pick(em.color); this.col1 = em.color2 ? new THREE.Color(em.color2) : this.col0.clone();
     this.streak = em.orient === 'vel';
+    this.locked = em.locked === true && !this.streak;
     const geo = new THREE.BufferGeometry();
     if (this.streak) {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * 6), 3));
       this.obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: this.col0, transparent: true, opacity: 0.55, depthWrite: false }));
     } else {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX * 4), 4));   // rgba: each particle fades on its own
       sharedTex ||= softTexture();
       const s = ((em.size[0] + em.size[1]) / 2) * c.Scale;
       this.obj = new THREE.Points(geo, new THREE.PointsMaterial({
-        color: this.col0, size: Math.max(0.15, s), map: sharedTex, transparent: true, depthWrite: false,
-        opacity: 1 - (em.trans ? em.trans[0] : 0.2), blending: em.light ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true,
+        size: Math.max(0.15, s), map: sharedTex, transparent: true, depthWrite: false, vertexColors: true,
+        blending: em.light ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true,
       }));
     }
     this.obj.frustumCulled = false;
@@ -287,13 +313,14 @@ export class FxEmitterView {
     const em = this.em, s = c.Scale;
     if (this.enabled) {
       this.acc += Math.min(em.rate * c.Intensity, 600) * dt;
-      const dir0 = (FACE[em.face || 'Top'] || FACE.Top).clone().transformDirection(partWorld);
+      const face = (FACE[em.face || 'Top'] || FACE.Top).clone();
+      const dir0 = this.locked ? face : face.transformDirection(partWorld);
       while (this.acc >= 1 && this.n < MAX) {
         this.acc -= 1;
         const i = this.n++;
         const local = em.shape === 'box' ? V((Math.random() - 0.5) * size.x, (Math.random() - 0.5) * size.y, (Math.random() - 0.5) * size.z)
           : em.shape === 'disc' ? (() => { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * size.x / 2; return V(r * Math.cos(a), 0, r * Math.sin(a)); })() : V(0, 0, 0);
-        const p = local.applyMatrix4(partWorld);
+        const p = this.locked ? local : local.applyMatrix4(partWorld);
         const sp = (em.spread ? em.spread[0] : 10) * DEG;
         const q = new THREE.Quaternion().setFromAxisAngle(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), Math.random() * sp);
         const d = dir0.clone().applyQuaternion(q).multiplyScalar((em.speed[0] + Math.random() * (em.speed[1] - em.speed[0])) * s);
@@ -324,11 +351,174 @@ export class FxEmitterView {
       }
       this.obj.geometry.setDrawRange(0, this.n * 2);
     } else {
-      arr.set(this.pos.subarray(0, this.n * 3));
+      const cattr = this.obj.geometry.getAttribute('color') as THREE.BufferAttribute;
+      const carr = cattr.array as Float32Array;
+      for (let i = 0; i < this.n; i++) {
+        if (this.locked) {
+          this.tmp.set(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]).applyMatrix4(partWorld);
+          arr[i * 3] = this.tmp.x; arr[i * 3 + 1] = this.tmp.y; arr[i * 3 + 2] = this.tmp.z;
+        } else {
+          arr[i * 3] = this.pos[i * 3]; arr[i * 3 + 1] = this.pos[i * 3 + 1]; arr[i * 3 + 2] = this.pos[i * 3 + 2];
+        }
+        const f = Math.min(1, this.age[i] / Math.max(this.life[i], 1e-3));
+        this.tc.copy(this.col0).lerp(this.col1, f);
+        carr[i * 4] = this.tc.r; carr[i * 4 + 1] = this.tc.g; carr[i * 4 + 2] = this.tc.b; carr[i * 4 + 3] = 1 - transAt(em, f);
+      }
+      cattr.needsUpdate = true;
       this.obj.geometry.setDrawRange(0, this.n);
     }
     attr.needsUpdate = true;
   }
 
+  /** run it for a while first, so slow soft volumes (cloud puffs, mist) are already full when the preview opens */
+  prewarm(partWorld: THREE.Matrix4, size: { x: number; y: number; z: number }, c: any) {
+    const seconds = Math.min(this.em.life[1] || 1, 8);
+    for (let k = 0; k < Math.round(seconds * 15); k++) this.step(1 / 15, partWorld, size, c);
+  }
+
   dispose() { this.obj.geometry.dispose(); (this.obj.material as THREE.Material).dispose(); }
+}
+
+// ---------------------------------------------------------------------------
+// The tornado's spiral emitter: a port of Core.newVortex / Core.vortexHead / Vortex:step in
+// luafx/core.lua. Each layer's heads climb helices round the funnel axis (hashed radius, climb
+// and angular velocity, so no two share a path) and emit the particles they have earned; each
+// particle fades in and out along the layer's transparency curve and blends between its colours.
+// ---------------------------------------------------------------------------
+type VLayer = {
+  heads: number; rate: number; life: number[]; size: number[]; trans: number[]; spin: number[]; climb: number[]; kick: number[];
+  lift?: number; drag?: number; spread?: number; pitch?: number; out?: number; from?: number; to?: number; color?: string; color2?: string;
+};
+type VHead = { L: VLayer; th0: number; w: number; v: number; u0: number; rf: number; acc: number };
+const VORDER = ['core', 'air', 'skirt', 'chips'];
+const VMAX = 2400;
+
+/** the preset for this size: Large is its own set of layers, not the Small one scaled up */
+export function vortexPreset(spec: any, c: any): Record<string, any> | null {
+  const v = spec?.vortex;
+  if (!v) return null;
+  const key = c.Scale >= 1.3 ? 'large' : c.Scale <= 0.7 ? 'small' : 'medium';
+  return v[key] || v.medium || null;
+}
+
+/** where a head is at time t (in the VortexBase part's space) and the way it travels */
+export function vortexHead(c: any, spec: any, h: VHead, t: number): { pos: THREE.Vector3; dir: THREE.Vector3 } {
+  const L = h.L;
+  const Hs = num(spec.funnelHeight, 64), H = Hs * c.Scale;
+  const u = (((h.u0 + (t * h.v * c.Speed) / Hs) % 1) + 1) % 1;
+  const from = num(L.from, 0), to = num(L.to, 1);
+  const uh = from + u * (to - from);
+  const y = uh * H;
+  const r = ((3.5 + Math.pow(uh, 1.7) * 34) / 2) * c.Scale * h.rf;
+  const th = h.th0 + t * h.w * c.Speed * (1 + 0.5 * (1 - uh));
+  const sway = num(spec.sway, 3) * c.Scale, lag = y * num(spec.swayLag, 0.04);
+  const pos = V(Math.cos(th) * r + sway * Math.sin(t * 0.9 * c.Speed - lag) * uh, y, -Math.sin(th) * r + sway * Math.cos(t * 0.7 * c.Speed - lag) * uh);
+  return { pos, dir: V(-Math.sin(th), num(L.pitch, 0.3), -Math.cos(th)).normalize() };
+}
+
+function vTrans(tr: number[], f: number): number {
+  const t0 = tr[0], t1 = tr[1], t2 = tr[2] ?? 1;
+  if (f < 0.12) return 1 + (t0 - 1) * (f / 0.12);
+  if (f < 0.65) return t0 + (t1 - t0) * ((f - 0.12) / 0.53);
+  return t1 + (t2 - t1) * ((f - 0.65) / 0.35);
+}
+
+type VPool = {
+  L: VLayer; pts: THREE.Points; pos: Float32Array; vel: Float32Array; age: Float32Array; life: Float32Array; n: number;
+  c0: THREE.Color; c1: THREE.Color; heads: VHead[];
+};
+
+export class FxVortexView {
+  obj = new THREE.Group();
+  private pools: VPool[] = [];
+  private tc = new THREE.Color();
+  constructor(spec: any, c: any) {
+    const pre = vortexPreset(spec, c);
+    if (!pre) return;
+    sharedTex ||= softTexture();
+    const pick = (v?: string) => new THREE.Color(v === 'A' ? c.ColorA : v === 'B' ? c.ColorB : v || '#ffffff');
+    let seed = 0;
+    for (const name of VORDER) {
+      const L = pre[name] as VLayer | undefined;
+      if (!L || typeof L !== 'object') continue;
+      const heads: VHead[] = [];
+      for (let j = 0; j < Math.floor(num(L.heads, 0)); j++) {
+        seed += 1;
+        heads.push({ L, th0: TAU * hash(seed, 31), w: L.spin[0] + (L.spin[1] - L.spin[0]) * hash(seed, 37),
+          v: L.climb[0] + (L.climb[1] - L.climb[0]) * hash(seed, 41), u0: hash(seed, 43), rf: (0.75 + 0.4 * hash(seed, 47)) * num(L.out, 1), acc: 0 });
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(VMAX * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(VMAX * 4), 4));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+        size: Math.max(0.2, L.size[1] * c.Scale), map: sharedTex, transparent: true, depthWrite: false, vertexColors: true, sizeAttenuation: true,
+      }));
+      pts.frustumCulled = false;
+      this.obj.add(pts);
+      this.pools.push({ L, pts, pos: new Float32Array(VMAX * 3), vel: new Float32Array(VMAX * 3), age: new Float32Array(VMAX),
+        life: new Float32Array(VMAX), n: 0, c0: pick(L.color), c1: pick(L.color2 || L.color), heads });
+    }
+  }
+
+  step(dt: number, t: number, base: THREE.Matrix4, c: any, spec: any) {
+    const s = c.Scale;
+    for (const pl of this.pools) {
+      const L = pl.L;
+      for (const h of pl.heads) {             // every head emits what it has earned this frame
+        h.acc += L.rate * c.Intensity * dt;
+        let k = Math.floor(h.acc);
+        h.acc -= k;
+        k = Math.min(k, 8);
+        if (k <= 0) continue;
+        const { pos, dir } = vortexHead(c, spec, h, t);
+        pos.applyMatrix4(base);
+        dir.transformDirection(base);
+        const sp = num(L.spread, 18) * DEG;
+        for (; k > 0 && pl.n < VMAX; k--) {
+          const i = pl.n++;
+          const q = new THREE.Quaternion().setFromAxisAngle(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), Math.random() * sp);
+          const vv = dir.clone().applyQuaternion(q).multiplyScalar((L.kick[0] + Math.random() * (L.kick[1] - L.kick[0])) * s);
+          pl.pos[i * 3] = pos.x; pl.pos[i * 3 + 1] = pos.y; pl.pos[i * 3 + 2] = pos.z;
+          pl.vel[i * 3] = vv.x; pl.vel[i * 3 + 1] = vv.y; pl.vel[i * 3 + 2] = vv.z;
+          pl.age[i] = 0; pl.life[i] = L.life[0] + Math.random() * (L.life[1] - L.life[0]);
+        }
+      }
+      const lift = num(L.lift, 4) * s, keep = Math.exp(-num(L.drag, 1) * dt);
+      const arr = (pl.pts.geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
+      const carr = (pl.pts.geometry.getAttribute('color') as THREE.BufferAttribute).array as Float32Array;
+      for (let i = 0; i < pl.n; i++) {
+        pl.age[i] += dt;
+        if (pl.age[i] >= pl.life[i]) {
+          const last = --pl.n;
+          pl.pos.copyWithin(i * 3, last * 3, last * 3 + 3); pl.vel.copyWithin(i * 3, last * 3, last * 3 + 3);
+          pl.age[i] = pl.age[last]; pl.life[i] = pl.life[last];
+          i--;
+          continue;
+        }
+        pl.vel[i * 3] *= keep; pl.vel[i * 3 + 1] = pl.vel[i * 3 + 1] * keep + lift * dt; pl.vel[i * 3 + 2] *= keep;
+        pl.pos[i * 3] += pl.vel[i * 3] * dt; pl.pos[i * 3 + 1] += pl.vel[i * 3 + 1] * dt; pl.pos[i * 3 + 2] += pl.vel[i * 3 + 2] * dt;
+        arr[i * 3] = pl.pos[i * 3]; arr[i * 3 + 1] = pl.pos[i * 3 + 1]; arr[i * 3 + 2] = pl.pos[i * 3 + 2];
+        const f = Math.min(1, pl.age[i] / Math.max(pl.life[i], 1e-3));
+        this.tc.copy(pl.c0).lerp(pl.c1, f);
+        carr[i * 4] = this.tc.r; carr[i * 4 + 1] = this.tc.g; carr[i * 4 + 2] = this.tc.b; carr[i * 4 + 3] = 1 - vTrans(L.trans, f);
+      }
+      pl.pts.geometry.setDrawRange(0, pl.n);
+      (pl.pts.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      (pl.pts.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
+  /** run the system for a moment first, so the funnel is already full when the preview opens */
+  prewarm(t: number, base: THREE.Matrix4, c: any, spec: any, seconds = 1.6) {
+    const n = Math.round(seconds * 30);
+    for (let k = 0; k < n; k++) this.step(1 / 30, t - seconds + k / 30, base, c, spec);
+  }
+
+  /** how many particles are alive (the preview harness checks the funnel is really there) */
+  count(): number { return this.pools.reduce((a, p) => a + p.n, 0); }
+
+  dispose() {
+    for (const p of this.pools) { p.pts.geometry.dispose(); (p.pts.material as THREE.Material).dispose(); }
+    this.pools = [];
+  }
 }

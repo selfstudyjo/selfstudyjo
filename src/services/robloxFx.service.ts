@@ -28,6 +28,10 @@ export interface FxEmitter {
   part: string; name?: string; texture: string; color: string; color2?: string; size: [number, number]; life: [number, number];
   rate: number; speed: [number, number]; spread?: [number, number]; accel?: [number, number, number]; trans?: [number, number];
   orient?: string; face?: string; shape?: string; off?: boolean; light?: number;
+  /** particles move with their part (a drifting cloud) */
+  locked?: boolean;
+  /** fade in as well as out (soft volume) */
+  fade?: boolean;
 }
 export interface FxSpec { behaviour: string; emitters?: FxEmitter[]; lights?: Array<{ part: string; color: string }>; [k: string]: any }
 export interface FxPreview { parts: FxPreviewPart[]; spec: FxSpec; config: Record<string, any>; behaviour: string }
