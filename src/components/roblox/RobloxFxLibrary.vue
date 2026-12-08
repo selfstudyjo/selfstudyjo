@@ -62,6 +62,15 @@
                 <option v-for="p in arch.paths" :key="p" :value="p">{{ $t(p) }}</option>
               </select>
             </label>
+            <label class="rk-fx__val">
+              <span>{{ $t('When it happens') }}</span>
+              <select class="rk-input" :value="live.Mode || 'always'" @change="setVal('Mode', ($event.target as HTMLSelectElement).value); commit()">
+                <option value="always">{{ $t('Always - never stops') }}</option>
+                <option value="periodic">{{ $t('Comes and goes - active, gone, back again') }}</option>
+                <option value="event">{{ $t('One-off pass - crosses the map, gone, returns later') }}</option>
+              </select>
+              <small v-if="live.Mode && live.Mode !== 'always'" class="rk-muted">{{ $t('The preview shows it while it is active; in the game it fades out, disappears and returns on this timing.') }}</small>
+            </label>
             <label class="rk-fx__val rk-fx__val--row">
               <span>{{ $t('Colours') }}</span>
               <input type="color" :value="live.ColorA" @change="setVal('ColorA', ($event.target as HTMLInputElement).value); commit()" />
@@ -121,7 +130,8 @@ const { t } = useI18n();
 const auth = useAuthStore();
 const signedIn = computed(() => !!auth.user?.id);
 
-const LABELS: Record<string, string> = { Scale: 'Size', Speed: 'Speed', Intensity: 'Intensity', Damage: 'Damage', Height: 'Height', Radius: 'Route size', Interval: 'Seconds between' };
+const LABELS: Record<string, string> = { Scale: 'Size', Speed: 'Speed', Intensity: 'Intensity', Damage: 'Damage', Height: 'Height', Radius: 'Route size', Interval: 'Seconds between',
+  ActiveSeconds: 'Active for (seconds)', PauseSeconds: 'Returns after (seconds)' };
 const q = ref(''); const category = ref(''); const size = ref('');
 const page = shallowRef<FxPage | null>(null);
 const items = ref<FxEntry[]>([]);
@@ -142,10 +152,13 @@ const numKeys = computed(() => {
   keys.push('Height');
   if (['tornado', 'storm', 'lightning', 'walker'].includes(b) || (preview.value?.config?.Damage ?? 0) > 0 || preview.value?.spec?.grab) keys.push('Damage');
   if (['storm', 'lightning', 'geyser', 'meteors', 'fireworks', 'daynight'].includes(b)) keys.push('Interval');
+  if (live.Mode && live.Mode !== 'always') keys.push('ActiveSeconds', 'PauseSeconds');
   return keys;
 });
 function rangeOf(k: string): [number, number] {
   if (k === 'Scale') return [0.3, 4];
+  if (k === 'ActiveSeconds') return [10, 1200];
+  if (k === 'PauseSeconds') return [5, 1800];
   return (arch.value?.ranges?.[k] as [number, number]) || [0, 10];
 }
 function stepOf(k: string) { const [a, b] = rangeOf(k); return b - a > 50 ? 1 : 0.05; }
@@ -194,7 +207,7 @@ function commit() {
   commitTimer = window.setTimeout(async () => {
     if (!entry.value) return;
     const values: Record<string, unknown> = {};
-    for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Interval', 'Path', 'ColorA', 'ColorB']) if (live[k] !== undefined) values[k] = live[k];
+    for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Interval', 'Path', 'ColorA', 'ColorB', 'Mode', 'ActiveSeconds', 'PauseSeconds']) if (live[k] !== undefined) values[k] = live[k];
     busy.value = true;
     try { show(await robloxFxService.enhance({ entry: entry.value, values, use_ai: false })); } catch (e: any) { error.value = String(e?.message || e); } finally { busy.value = false; }
   }, 250);
@@ -230,7 +243,7 @@ async function saveMine() {
 }
 function pickValues() {
   const v: Record<string, unknown> = {};
-  for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Interval', 'Path', 'ColorA', 'ColorB']) if (live[k] !== undefined) v[k] = live[k];
+  for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Interval', 'Path', 'ColorA', 'ColorB', 'Mode', 'ActiveSeconds', 'PauseSeconds']) if (live[k] !== undefined) v[k] = live[k];
   return v;
 }
 async function removeMine() {
