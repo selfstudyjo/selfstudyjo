@@ -21,6 +21,8 @@ export interface FxArchetype {
 export interface FxPreviewPart {
   name: string; size: Vec3; position: Vec3; rotation: Vec3; color: string; material: string; shape: string;
   transparency: number; role: string; tint?: string; partType?: string;
+  /** the SpecialMesh Studio draws it with (Sphere = the ellipsoid filling the box) */
+  mesh?: { type: string; scale?: number[] } | null;
 }
 export interface FxEmitter {
   part: string; name?: string; texture: string; color: string; color2?: string; size: [number, number]; life: [number, number];

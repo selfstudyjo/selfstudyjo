@@ -4,6 +4,9 @@
 // Roblox Studio would: studs as units, Y up, Orientation in degrees applied in
 // Y-X-Z order (Roblox's CFrame.fromOrientation order), Cylinders along X, and a
 // WedgePart whose slope runs from the back (+Z, full height) to the front (-Z).
+// A part may carry a SpecialMesh (`mesh`): Sphere draws the ellipsoid filling the part's box
+// (a Ball part is always a perfect sphere in Roblox, so the kit writes stretched balls this
+// way), Head the rounded R6 head, Wedge and Brick their shapes. `mesh.scale` multiplies the size.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { KitDesign, KitPart } from '@/services/robloxKit.service';
@@ -38,8 +41,31 @@ const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const ballGeo = new THREE.SphereGeometry(0.5, 32, 20);
 const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 32).rotateZ(Math.PI / 2); // along X like Roblox
 const trussGeo = new THREE.BoxGeometry(1, 1, 1);
+// the classic Head mesh: a cylinder along Y with generously rounded top and bottom edges
+const headGeo = (() => {
+  const pts: THREE.Vector2[] = [new THREE.Vector2(0, -0.5)];
+  const r = 0.2;
+  for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + (i / 6) * (Math.PI / 2); pts.push(new THREE.Vector2(0.5 - r + Math.cos(a) * r, -0.5 + r + Math.sin(a) * r)); }
+  for (let i = 0; i <= 6; i++) { const a = (i / 6) * (Math.PI / 2); pts.push(new THREE.Vector2(0.5 - r + Math.cos(a) * r, 0.5 - r + Math.sin(a) * r)); }
+  pts.push(new THREE.Vector2(0, 0.5));
+  return new THREE.LatheGeometry(pts, 28);
+})();
 
-export function geometryFor(part: Pick<KitPart, 'shape' | 'partType'>): THREE.BufferGeometry {
+export interface KitMesh { type: string; scale?: number[] }
+export function meshOf(part: { mesh?: unknown; shape?: string; size?: { x: number; y: number; z: number } }): KitMesh | null {
+  const m = part.mesh as KitMesh | null | undefined;
+  if (m && typeof m === 'object' && typeof m.type === 'string') return m;
+  return null;
+}
+
+export function geometryFor(part: Pick<KitPart, 'shape' | 'partType'> & { mesh?: unknown }): THREE.BufferGeometry {
+  const m = meshOf(part);
+  if (m) {
+    if (m.type === 'Sphere') return ballGeo;
+    if (m.type === 'Head') return headGeo;
+    if (m.type === 'Wedge') return wedgeGeometry();
+    if (m.type === 'Brick') return boxGeo;
+  }
   if (part.shape === 'Wedge' || part.partType === 'WedgePart') return wedgeGeometry();
   if (part.shape === 'Ball') return ballGeo;
   if (part.shape === 'Cylinder') return cylGeo;
@@ -75,6 +101,8 @@ export function partMesh(part: KitPart): THREE.Mesh {
   if (part.shape === 'Wedge' || part.partType === 'WedgePart') mat.side = THREE.DoubleSide;
   const mesh = new THREE.Mesh(geometryFor(part), mat);
   applyTransform(mesh, part);
+  const sc = meshOf(part)?.scale;
+  if (Array.isArray(sc) && sc.length === 3) mesh.scale.multiply(new THREE.Vector3(Number(sc[0]) || 1, Number(sc[1]) || 1, Number(sc[2]) || 1));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.visible = (Number(part.transparency) || 0) < 1;
@@ -92,7 +120,9 @@ export function readTransform(obj: THREE.Object3D, part: KitPart): void {
   part.position = { x: r(obj.position.x), y: r(obj.position.y), z: r(obj.position.z) };
   const e = new THREE.Euler().setFromQuaternion(obj.quaternion, 'YXZ');
   part.rotation = { x: r(e.x / DEG), y: r(e.y / DEG), z: r(e.z / DEG) };
-  part.size = { x: r(Math.abs(obj.scale.x)), y: r(Math.abs(obj.scale.y)), z: r(Math.abs(obj.scale.z)) };
+  const sc = meshOf(part)?.scale;   // the drawn size includes the SpecialMesh scale; the part's own size does not
+  const k = Array.isArray(sc) && sc.length === 3 ? sc.map((v) => Number(v) || 1) : [1, 1, 1];
+  part.size = { x: r(Math.abs(obj.scale.x) / k[0]), y: r(Math.abs(obj.scale.y) / k[1]), z: r(Math.abs(obj.scale.z) / k[2]) };
 }
 
 /** Every part of a design, children and nested models included. */
@@ -120,7 +150,7 @@ function dispose(obj: THREE.Object3D) {
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
     if (Array.isArray(m)) m.forEach((x) => x.dispose()); else m?.dispose();
     const geo = (o as THREE.Mesh).geometry;
-    if (geo && geo !== boxGeo && geo !== ballGeo && geo !== cylGeo && geo !== trussGeo && geo !== wedgeGeo) geo.dispose();
+    if (geo && geo !== boxGeo && geo !== ballGeo && geo !== cylGeo && geo !== trussGeo && geo !== wedgeGeo && geo !== headGeo) geo.dispose();
   });
 }
 
