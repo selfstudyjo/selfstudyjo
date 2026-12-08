@@ -52,7 +52,7 @@
           <p class="rk-hint">{{ $t('Only these values can change - the animation itself is locked, so it always works.') }}</p>
           <div v-if="arch" class="rk-fx__vals">
             <label v-for="k in numKeys" :key="k" class="rk-fx__val">
-              <span>{{ $t(LABELS[k]) }} <b>{{ fmt(live[k]) }}</b></span>
+              <span>{{ $t(labelOf(k)) }} <b>{{ fmt(live[k]) }}</b></span>
               <input type="range" :min="rangeOf(k)[0]" :max="rangeOf(k)[1]" :step="stepOf(k)" :value="live[k]"
                      @input="setVal(k, Number(($event.target as HTMLInputElement).value))" @change="commit" />
             </label>
@@ -132,6 +132,12 @@ const signedIn = computed(() => !!auth.user?.id);
 
 const LABELS: Record<string, string> = { Scale: 'Size', Speed: 'Speed', Intensity: 'Intensity', Damage: 'Damage', Height: 'Height', Radius: 'Route size', Interval: 'Seconds between',
   ActiveSeconds: 'Active for (seconds)', PauseSeconds: 'Returns after (seconds)' };
+// a tsunami or an earthquake covers an AREA: Radius is the width each side of the shore, Length how far inland
+const DISASTER_LABELS: Record<string, string> = { Radius: 'Area width (each side)', Length: 'Reaches inland (0 = square)', Height: 'Wave height' };
+function labelOf(k: string) {
+  const b = arch.value?.behaviour || '';
+  return (['tsunami', 'earthquake'].includes(b) && DISASTER_LABELS[k]) || LABELS[k] || k;
+}
 const q = ref(''); const category = ref(''); const size = ref('');
 const page = shallowRef<FxPage | null>(null);
 const items = ref<FxEntry[]>([]);
@@ -148,7 +154,9 @@ const arch = computed(() => catalogue.value?.archetypes.find((a) => a.id === ent
 const numKeys = computed(() => {
   const b = arch.value?.behaviour || '';
   const keys = ['Scale', 'Speed', 'Intensity'];
-  if (['path', 'walker', 'drift', 'storm', 'tornado', 'slide', 'lightning'].includes(b) || arch.value?.paths.length) keys.push('Radius');
+  const disaster = ['tsunami', 'earthquake'].includes(b);
+  if (disaster || ['path', 'walker', 'drift', 'storm', 'tornado', 'slide', 'lightning'].includes(b) || arch.value?.paths.length) keys.push('Radius');
+  if (disaster && preview.value?.config?.Length !== undefined) keys.push('Length');
   keys.push('Height');
   if (['tornado', 'storm', 'lightning', 'walker'].includes(b) || (preview.value?.config?.Damage ?? 0) > 0 || preview.value?.spec?.grab) keys.push('Damage');
   if (['storm', 'lightning', 'geyser', 'meteors', 'fireworks', 'daynight'].includes(b)) keys.push('Interval');
@@ -159,6 +167,7 @@ function rangeOf(k: string): [number, number] {
   if (k === 'Scale') return [0.3, 4];
   if (k === 'ActiveSeconds') return [3, 1200];
   if (k === 'PauseSeconds') return [5, 1800];
+  if (k === 'Length') return [0, 3000];
   return (arch.value?.ranges?.[k] as [number, number]) || [0, 10];
 }
 function stepOf(k: string) { const [a, b] = rangeOf(k); return b - a > 50 ? 1 : 0.05; }
@@ -207,7 +216,7 @@ function commit() {
   commitTimer = window.setTimeout(async () => {
     if (!entry.value) return;
     const values: Record<string, unknown> = {};
-    for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Interval', 'Path', 'ColorA', 'ColorB', 'Mode', 'ActiveSeconds', 'PauseSeconds']) if (live[k] !== undefined) values[k] = live[k];
+    for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Length', 'Interval', 'Path', 'ColorA', 'ColorB', 'Mode', 'ActiveSeconds', 'PauseSeconds']) if (live[k] !== undefined) values[k] = live[k];
     busy.value = true;
     try { show(await robloxFxService.enhance({ entry: entry.value, values, use_ai: false })); } catch (e: any) { error.value = String(e?.message || e); } finally { busy.value = false; }
   }, 250);
@@ -243,7 +252,7 @@ async function saveMine() {
 }
 function pickValues() {
   const v: Record<string, unknown> = {};
-  for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Interval', 'Path', 'ColorA', 'ColorB', 'Mode', 'ActiveSeconds', 'PauseSeconds']) if (live[k] !== undefined) v[k] = live[k];
+  for (const k of ['Scale', 'Speed', 'Intensity', 'Damage', 'Height', 'Radius', 'Length', 'Interval', 'Path', 'ColorA', 'ColorB', 'Mode', 'ActiveSeconds', 'PauseSeconds']) if (live[k] !== undefined) v[k] = live[k];
   return v;
 }
 async function removeMine() {
