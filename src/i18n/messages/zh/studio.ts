@@ -24,7 +24,6 @@ const studio: Catalogue = {
     /* ---------------------------------------------------------------- *
      * Roblox — the two tools
      * ---------------------------------------------------------------- */
-    'Part Designer': '部件设计器',
     'Roblox Creator Studio': 'Roblox 创作者工作室',
     'Create items and maps with AI, build in Studio, publish and sell on Roblox':
         '用 AI 创建物品和地图，在 Studio 中搭建，并在 Roblox 上发布和出售',
@@ -32,65 +31,11 @@ const studio: Catalogue = {
     'Map Builder': '地图生成器',
     'Publish & Sell': '发布与出售',
     'Roblox tools': 'Roblox 工具',
-    '🤖 AI Part Generator': '🤖 AI 部件生成器',
-    '🤖 AI Generate': '🤖 AI 生成',
-    'Describe what to build. AI creates it with hierarchy (root + children), proper shapes and materials. All parts anchored.':
-        '描述你想搭建的东西。AI 会按层级（根部件 + 子部件）生成，并配好形状和材质，所有部件都会锚定。',
-    'Describe the animation. AI generates the Lua code and saves to your library.':
-        '描述这段动画。AI 会生成 Lua 代码并保存到你的库中。',
-    'Choose from the library or create with AI.': '从库中选择，或用 AI 创建。',
-    'Model Name': '模型名称',
-    'My Model': '我的模型',
-    'My Saved Designs': '我保存的设计',
-    'Parts Tree ({v0})': '部件树（{v0}）',
-    '+ Root Part': '+ 根部件',
-    'Add child': '添加子部件',
-    'Part:': '部件：',
-    'Edit: {v0}': '编辑：{v0}',
     'Position & size': '位置与尺寸',
     'Category': '分类',
-    'Icon': '图标',
-    'Info': '信息',
-    'Mine': '我的',
-    'Search…': '搜索……',
     'Loading…': '加载中……',
-    'Best For': '最适合',
-    '💀 Kill Player on Touch': '💀 触碰即淘汰玩家',
 
-    'Animations': '动画',
-    'Animation': '动画',
-    'Custom Animation': '自定义动画',
-    '🎬 Part Animation': '🎬 部件动画',
-    '🎬 Model Animation (from library)': '🎬 模型动画（来自库）',
-    'Model Animation Script (Lua)': '模型动画脚本（Lua）',
-    'Global Behavior Script (Lua)': '全局行为脚本（Lua）',
-    'Select an Animation': '选择一段动画',
-    'Select an animation to preview': '选择一段动画进行预览',
-    'No animations found': '未找到动画',
-    '⚙️ Add Animation': '⚙️ 添加动画',
-    '⚙️ Add to Library': '⚙️ 添加到库',
-    '🤖 My Animations': '🤖 我的动画',
-    '📚 Library': '📚 库',
-    '🔄 New': '🔄 新建',
-    'Loop:': '循环：',
-    'Speed:': '速度：',
-    'Lua Code': 'Lua 代码',
-    'Lua Script': 'Lua 脚本',
-    'View script': '查看脚本',
-    'Preview Params JSON': '预览参数 JSON',
 
-    'How to Import': '如何导入',
-    'How to Apply': '如何应用',
-    'Import RBXM (Recommended)': '导入 RBXM（推荐）',
-    '📥 RBXM': '📥 RBXM',
-    '📦 ZIP': '📦 ZIP',
-    'ZIP Package': 'ZIP 压缩包',
-    '📄 Lua': '📄 Lua',
-    'Save → 📥 RBXM → In Studio: File → Import from File → select .rbxm. All parts, scripts, kill zones, animations included.':
-        '保存 → 📥 RBXM → 在 Studio 中：File → Import from File → 选择 .rbxm 文件。所有部件、脚本、淘汰区和动画都会一并导入。',
-    '📄 Lua → paste into ServerScriptService Script → F5 to create → stop, delete script, save.':
-        '📄 Lua → 粘贴到 ServerScriptService 下的 Script 中 → 按 F5 生成 → 停止运行、删除脚本、保存。',
-    '📦 ZIP → contains RBXM + Lua + README.': '📦 ZIP → 内含 RBXM、Lua 和 README。',
 
     /* ---------------------------------------------------------------- *
      * The Network Simulator's project list

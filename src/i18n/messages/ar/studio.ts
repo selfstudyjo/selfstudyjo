@@ -30,7 +30,6 @@ const studio: Catalogue = {
     /* ---------------------------------------------------------------- *
      * Roblox — the two tools
      * ---------------------------------------------------------------- */
-    'Part Designer': 'مصمّم الأجزاء',
     'Roblox Creator Studio': 'استوديو صنّاع Roblox',
     'Create items and maps with AI, build in Studio, publish and sell on Roblox':
         'أنشئ العناصر والخرائط بالذكاء الاصطناعي، وابنِها في الاستوديو، ثم انشرها وبِعها على Roblox',
@@ -38,65 +37,11 @@ const studio: Catalogue = {
     'Map Builder': 'منشئ الخرائط',
     'Publish & Sell': 'النشر والبيع',
     'Roblox tools': 'أدوات Roblox',
-    '🤖 AI Part Generator': '🤖 مُنشئ الأجزاء بالذكاء الاصطناعي',
-    '🤖 AI Generate': '🤖 إنشاء بالذكاء الاصطناعي',
-    'Describe what to build. AI creates it with hierarchy (root + children), proper shapes and materials. All parts anchored.':
-        'اوصف ما تريد بناءه. ينشئه الذكاء الاصطناعي بتسلسل هرمي (جزء جذر + أجزاء فرعية) وبأشكال ومواد مناسبة، وكل الأجزاء مثبّتة.',
-    'Describe the animation. AI generates the Lua code and saves to your library.':
-        'اوصف الحركة. ينشئ الذكاء الاصطناعي شيفرة Lua ويحفظها في مكتبتك.',
-    'Choose from the library or create with AI.': 'اختر من المكتبة أو أنشئ بالذكاء الاصطناعي.',
-    'Model Name': 'اسم المجسّم',
-    'My Model': 'مجسّمي',
-    'My Saved Designs': 'تصاميمي المحفوظة',
-    'Parts Tree ({v0})': 'شجرة الأجزاء ({v0})',
-    '+ Root Part': '+ جزء جذر',
-    'Add child': 'إضافة جزء فرعي',
-    'Part:': 'الجزء:',
-    'Edit: {v0}': 'تعديل: {v0}',
     'Position & size': 'الموضع والحجم',
     'Category': 'الفئة',
-    'Icon': 'الأيقونة',
-    'Info': 'معلومات',
-    'Mine': 'خاصتي',
-    'Search…': 'بحث…',
     'Loading…': 'جارٍ التحميل…',
-    'Best For': 'الأفضل لـ',
-    '💀 Kill Player on Touch': '💀 قتل اللاعب عند اللمس',
 
-    'Animations': 'الحركات',
-    'Animation': 'حركة',
-    'Custom Animation': 'حركة مخصَّصة',
-    '🎬 Part Animation': '🎬 حركة جزء',
-    '🎬 Model Animation (from library)': '🎬 حركة مجسّم (من المكتبة)',
-    'Model Animation Script (Lua)': 'نص حركة المجسّم (Lua)',
-    'Global Behavior Script (Lua)': 'نص السلوك العام (Lua)',
-    'Select an Animation': 'اختر حركة',
-    'Select an animation to preview': 'اختر حركة لمعاينتها',
-    'No animations found': 'لم تُعثر على حركات',
-    '⚙️ Add Animation': '⚙️ إضافة حركة',
-    '⚙️ Add to Library': '⚙️ إضافة إلى المكتبة',
-    '🤖 My Animations': '🤖 حركاتي',
-    '📚 Library': '📚 المكتبة',
-    '🔄 New': '🔄 جديد',
-    'Loop:': 'التكرار:',
-    'Speed:': 'السرعة:',
-    'Lua Code': 'شيفرة Lua',
-    'Lua Script': 'نص Lua',
-    'View script': 'عرض النص',
-    'Preview Params JSON': 'معاينة معاملات JSON',
 
-    'How to Import': 'كيفية الاستيراد',
-    'How to Apply': 'كيفية التطبيق',
-    'Import RBXM (Recommended)': 'استيراد RBXM (مُستحسَن)',
-    '📥 RBXM': '📥 RBXM',
-    '📦 ZIP': '📦 ZIP',
-    'ZIP Package': 'حزمة ZIP',
-    '📄 Lua': '📄 Lua',
-    'Save → 📥 RBXM → In Studio: File → Import from File → select .rbxm. All parts, scripts, kill zones, animations included.':
-        'احفظ ← 📥 RBXM ← في Studio: File ← Import from File ← اختر ملف .rbxm. تُدرج جميع الأجزاء والنصوص ومناطق القتل والحركات.',
-    '📄 Lua → paste into ServerScriptService Script → F5 to create → stop, delete script, save.':
-        '📄 Lua ← الصقه في نص داخل ServerScriptService ← اضغط F5 للإنشاء ← أوقف التشغيل واحذف النص ثم احفظ.',
-    '📦 ZIP → contains RBXM + Lua + README.': '📦 ZIP ← يحتوي على RBXM وLua وملف README.',
 
     /* ---------------------------------------------------------------- *
      * The Network Simulator's project list

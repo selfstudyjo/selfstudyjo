@@ -61,7 +61,7 @@ const cards = [
   { tab: 'world', icon: '🌍', title: 'World Builder', text: 'One full map of many sub-maps: an island, a farm, a city and a town in the same game, joined by roads and bridges.' },
   { tab: 'studio', icon: '🛠', title: 'Studio', text: 'A Roblox-Studio-style editor: Explorer, Properties, Move/Scale/Rotate, Toolbox, scripts and Play.' },
   { tab: 'guides', icon: '🎓', title: 'Publish & Sell', text: 'Animated step-by-step guides plus an AI that writes your listing and price.' },
-  { tab: 'animations', icon: '🎬', title: 'Animations', text: 'Preview and copy Lua animation scripts for characters and parts.' },
-  { tab: 'design', icon: '🎨', title: 'Part Designer', text: 'Hand-build a model part by part and download it.' },
+  { tab: 'fx', icon: '🌪️', title: 'Parts & Animations', text: '1,000+ animated effects: tornadoes, storms, rain, aircraft, traffic, characters, water, fire and magic - preview, tune with AI, download.' },
+  { tab: 'plugins', icon: '🧩', title: 'Plugins', text: '23 self-contained Roblox Studio plugins to use, publish or sell - including Create Item, Map Builder, World Builder and Parts & Animations.' },
 ];
 </script>
