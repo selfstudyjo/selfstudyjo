@@ -1,0 +1,1 @@
+import{Ur as e}from"./index-C6HvCBey.js";export{e as serviceRegistry};
