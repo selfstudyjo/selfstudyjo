@@ -561,15 +561,20 @@ export function waveState(c: any, spec: any, t: number) {
   const reach = 2 * half * frac, stopAt = -half + reach;
   let r = num(c.RiseSeconds, 0), p = num(c.PeakSeconds, 0), d = num(c.RecedeSeconds, 0);
   if (r <= 0 || p < 0 || d <= 0) { r = pre.rise; p = pre.peak; d = pre.recede; }
-  const k = 0.88 / Math.max(r + p + d, 0.001), a1 = 0.12, a2 = a1 + r * k, a3 = a2 + p * k;
+  // V3 (core.lua): 0-6% the sea draws down, to 16% the wave approaches and the sea swells back
+  const DRAW = 0.06;
+  const k = 0.84 / Math.max(r + p + d, 0.001), a1 = 0.16, a2 = a1 + r * k, a3 = a2 + p * k;
   const peak = H * clampN(pre.depth + 0.15 * (c.Intensity - 1), 0.3, 0.95);
   const final = clampN(num(c.FinalLevel, 0), 0, 1);
-  let front: number, crest: number, level: number, phase: string;
-  if (u < a1) { const q = u / a1; front = -half - far * (1 - q); crest = H * (0.55 + 0.45 * q); level = 0; phase = 'approach'; }
-  else if (u < a2) { const q = (u - a1) / (a2 - a1); front = -half + reach * q; crest = H * (1 - 0.45 * q); level = peak * q; phase = 'rise'; }
-  else if (u < a3) { const q = (u - a2) / Math.max(a3 - a2, 0.001); front = stopAt; crest = H * 0.55 * clampN(1 - q * 4, 0, 1); level = peak; phase = 'peak'; }
-  else { const q = clampN((u - a3) / Math.max(1 - a3, 0.001) / 0.9, 0, 1); front = stopAt; crest = 0; level = peak * (final + (1 - final) * (1 - q) ** 1.3); phase = q >= 1 ? 'dry' : 'recede'; }
-  return { u, phase, front, crest, level, L, half, reach, stopAt, from: -half, to: clampN(front, -half, stopAt), taper: sized ? pre.taper : 0.45, debrisK: pre.debris, t, preset: key };
+  const dd = Math.min(0.2 * H, 5), surge = 0.22 * peak;
+  const sm = (x: number) => { x = clampN(x, 0, 1); return x * x * (3 - 2 * x); };
+  let front: number, crest: number, level: number, phase: string, sea: number;
+  if (u < DRAW) { front = -half - far; crest = 0; level = 0; phase = 'drawdown'; sea = -dd * sm(u / DRAW); }
+  else if (u < a1) { const q = (u - DRAW) / (a1 - DRAW); front = -half - far * (1 - q); crest = H * (0.55 + 0.45 * q); level = 0; phase = 'approach'; sea = -dd + (dd + surge) * sm(q) ** 1.5; }
+  else if (u < a2) { const q = (u - a1) / (a2 - a1); front = -half + reach * q; crest = H * (1 - 0.45 * q); level = peak * (0.6 + 0.4 * q); phase = 'rise'; sea = surge + (peak - surge) * Math.min(1, q * 3); }
+  else if (u < a3) { const q = (u - a2) / Math.max(a3 - a2, 0.001); front = stopAt; crest = H * 0.55 * clampN(1 - q * 4, 0, 1); level = peak; phase = 'peak'; sea = peak; }
+  else { const q = clampN((u - a3) / Math.max(1 - a3, 0.001) / 0.9, 0, 1); front = stopAt; crest = 0; level = peak * (final + (1 - final) * (1 - q) ** 1.3); phase = q >= 1 ? 'dry' : 'recede'; sea = peak * (1 - q) ** 1.3; }
+  return { u, phase, front, crest, level, sea, L, half, reach, stopAt, from: -half, to: clampN(front, -half, stopAt), taper: sized ? pre.taper : 0.45, debrisK: pre.debris, t, preset: key };
 }
 function levelAt(ws: any, s: number) {
   if (s < ws.from - 2 || s > ws.to) return 0;
@@ -585,13 +590,27 @@ export function wavePose(c: any, spec: any, e: FxPartState, t: number): { cf: M4
     const kk = clampN(num(c.ShoreWaves, 1), 0, 3);
     if (kk <= 0) return hidden;
     const { L, half } = waveArea(c);
+    // V3 breakers (core.lua Core.placeShore): roll in 27 studs, break, run up the beach; they peel along the coast
     const n = Number(m[4]), i = Number(m[3]), w = (2 * L) / n, x = -L + w * (i + 0.5);
-    const amp = 0.8 * kk * Math.max(c.Scale, 0.3), ph = t * (0.9 + 0.25 * kk) + i * 0.9, u = 0.5 + 0.5 * Math.sin(ph);
-    const run = m[2] === 'foam' ? 3 : 0;
-    const pos = dir.clone().multiplyScalar(-half - 6 + u * 5 * kk + run).add(across.clone().multiplyScalar(x)).add(V(0, amp * (0.35 + 0.65 * u), 0));
-    const cf = lookAt(pos, pos.clone().add(dir));
-    if (m[2] === 'foam') return { cf, size: V(w * 1.1, 0.3, 2 + 2 * u), trans: clampN(0.55 + 0.4 * (1 - u), 0.55, 0.95) };
-    return { cf, size: V(w * 1.3, Math.max(amp * 1.4, 0.4), 6 + 6 * kk), trans: clampN(e.trans + 0.08 * Math.sin(ph * 2.3), 0.35, 0.95) };
+    const amp = 0.9 * kk * Math.max(c.Scale, 0.3), per = 7.5 / (0.8 + 0.25 * kk);
+    const coast = dir.clone().multiplyScalar(-half).add(across.clone().multiplyScalar(x));
+    const u = (((t / per + coast.x * 0.011 + coast.z * 0.017) % 1) + 1) % 1;
+    let dist: number, hgt: number, fade: number;
+    if (u < 0.7) { const q = u / 0.7; dist = 26 * (1 - q) + 1; hgt = amp * (0.35 + 0.65 * q ** 1.3); fade = 0; }
+    else if (u < 0.82) { const q = (u - 0.7) / 0.12; dist = 1 - 3 * q; hgt = amp * (1 - 0.75 * q); fade = 0.15 * q; }
+    else { const q = (u - 0.82) / 0.18; dist = -2; hgt = amp * 0.25 * (1 - q); fade = 0.15 + 0.6 * q; }
+    if (m[2] === 'foam') {
+      const run = u >= 0.7 ? (2.5 + 2.5 * kk) * Math.sin(Math.PI * Math.min(1, (u - 0.7) / 0.3)) : 0;
+      const pos = coast.clone().add(dir.clone().multiplyScalar(run / 2)).add(V(0, 0.1 + run * 0.12, 0));
+      return { cf: lookAt(pos, pos.clone().add(dir)), size: V(w, 0.2, Math.max(run, 0.5) + 1.5), trans: u >= 0.7 ? clampN(0.6 + 0.35 * (1 - run / (2.5 + 2.5 * kk)), 0.55, 0.97) : 0.95 };
+    }
+    if (m[2] === 'lip') {
+      const pos = coast.clone().sub(dir.clone().multiplyScalar(dist + 0.4)).add(V(0, hgt, 0));
+      return { cf: lookAt(pos, pos.clone().add(dir)), size: V(w, 0.4, 1), trans: 1 };
+    }
+    const depth = 5 + 4 * kk + hgt * 2, h = Math.max(hgt, 0.3);
+    const pos = coast.clone().sub(dir.clone().multiplyScalar(dist + depth / 2)).add(V(0, h / 2 - 0.15, 0));
+    return { cf: lookAt(pos, pos.clone().sub(dir)), size: V(w * 1.12, h, depth), trans: clampN(e.trans + 0.1 * (1 - hgt / Math.max(amp, 0.01)) + fade, 0.35, 0.97) };
   }
   const ws = waveState(c, spec, t);
   if (!ws) return hidden;
