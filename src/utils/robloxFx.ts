@@ -524,7 +524,7 @@ export class FxVortexView {
 }
 
 // ---------------------------------------------------------------------------
-// TSUNAMI + SHORELINE WAVES (port of core.lua Core.waveState / placeWave / placeShore, 2026.12.5).
+// TSUNAMI + SHORELINE WAVES (port of core.lua Core.waveState / placeWave / placeShore, 2026.12.6).
 // The preview loops the whole lifecycle - approach, rise, peak, recede, dry - every ActiveSeconds.
 // Wave pieces change SIZE every frame, so wavePose returns the size too.
 // ---------------------------------------------------------------------------
@@ -573,7 +573,7 @@ export function waveState(c: any, spec: any, t: number) {
 }
 function levelAt(ws: any, s: number) {
   if (s < ws.from - 2 || s > ws.to) return 0;
-  return ws.level * (1 - ws.taper * clampN((s - ws.from) / Math.max(ws.reach, 1), 0, 1));
+  return ws.level;   // V2: one flat SeaLevel over the flood (core.lua Core.seaLevel)
 }
 /** the pose of a tsunami (crest/flood) or shoreline piece, or null for any other part. dir = +X in the preview. */
 export function wavePose(c: any, spec: any, e: FxPartState, t: number): { cf: M4; size: THREE.Vector3; trans: number } | null {
