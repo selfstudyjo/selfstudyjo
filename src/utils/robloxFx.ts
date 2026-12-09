@@ -638,3 +638,40 @@ export function wavePose(c: any, spec: any, e: FxPartState, t: number): { cf: M4
   const trans = ripple >= 0 && e.trans < 1 ? clampN(e.trans + 0.06 * Math.sin(t * 2.7 + i * 1.3 + ripple + 1), 0.3, 0.95) : e.trans;
   return { cf: mul(lookAt(pos, pos.clone().add(dir)), A(pc.tilt * DEG, 0, 0)), size, trans };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// V4 THE MESH OCEAN (mirrors luafx/core.lua Core.swell / Core.surfaceAt): Gerstner swell + the one sea level +
+// the tsunami's flood and wall. The preview draws it as one subdivided plane (dir = +X, no landmass survey).
+// ---------------------------------------------------------------------------------------------------------------
+const GERSTNER = [
+  { amp: 0.55, len: 64, dir: 20, steep: 0.55 }, { amp: 0.34, len: 37, dir: 75, steep: 0.5 },
+  { amp: 0.22, len: 21, dir: -40, steep: 0.45 }, { amp: 0.14, len: 24, dir: 140, steep: 0.4 },
+].map((w) => { const k = (2 * Math.PI) / w.len, a = (w.dir * Math.PI) / 180; return { a: w.amp, k, dx: Math.cos(a), dz: Math.sin(a), om: Math.sqrt(35 * k), q: w.steep }; });
+export function swell(x: number, z: number, t: number, k = 1) {
+  let y = 0, ox = 0, oz = 0;
+  for (const w of GERSTNER) {
+    const ph = w.k * (w.dx * x + w.dz * z) - w.om * t, amp = w.a * k;
+    y += amp * Math.sin(ph);
+    const c = w.q * amp * Math.cos(ph);
+    ox += c * w.dx; oz += c * w.dz;
+  }
+  return { y, ox, oz };
+}
+/** the water surface height (relative to the normal sea) at (x, z): the ocean the preview draws */
+export function oceanHeight(c: any, spec: any, x: number, z: number, t: number) {
+  const ws: any = waveState(c, spec, t);
+  if (!ws) return { ...swell(x, z, t, 1), crest: 0 };
+  const s = x, a = Math.abs(z);
+  let depth = 0;
+  if (a <= ws.L + 1 && s >= ws.from - 2 && s <= ws.half + 2) {
+    const wash = Math.max(0, ws.sea ?? 0) * clampN(1 - (s - ws.from) / 30, 0, 1);
+    depth = s <= ws.to ? Math.max(ws.level, wash) : wash;
+  } else if (s < ws.from) depth = ws.sea ?? 0;
+  const foot = ws.front <= ws.from ? (ws.sea ?? 0) : Math.max(levelAt(ws, Math.min(ws.front, ws.to)), 0);
+  const back = Math.max(12, ws.crest * 2.5);
+  let wall = 0;
+  if (ws.crest > 0.5 && s > ws.front - back && s < ws.front + 4) wall = foot + ws.crest * clampN((s - (ws.front - back)) / back, 0, 1) ** 1.5;
+  const onLand = a <= ws.L && s >= ws.from && s <= ws.half;
+  const sw = swell(x, z, t, onLand ? 0.25 : 1);
+  return { y: Math.max(depth, wall) + sw.y, ox: sw.ox, oz: sw.oz, crest: wall > depth ? clampN((wall - depth) / Math.max(ws.crest, 1), 0, 1) : 0 };
+}

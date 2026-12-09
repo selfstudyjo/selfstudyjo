@@ -18,7 +18,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, shallowRef } from 'vue';
 import * as THREE from 'three';
 import { createStage, partMesh, hasWebGL, type Stage } from '@/utils/robloxScene';
-import { collect, partCF, rootMotion, look, readConfig, strike, burst, wavePose, FxEmitterView, FxVortexView, type FxState } from '@/utils/robloxFx';
+import { collect, partCF, rootMotion, look, readConfig, strike, burst, wavePose, oceanHeight, FxEmitterView, FxVortexView, type FxState } from '@/utils/robloxFx';
 import type { FxPreview } from '@/services/robloxFx.service';
 import type { KitPart } from '@/services/robloxKit.service';
 
@@ -46,6 +46,8 @@ function clear() {
   vortex = null;
   emitters = []; meshes = []; transient = [];
   stage.value?.setObject(null);
+  if (ocean) { ocean.geometry.dispose(); (ocean.material as THREE.Material).dispose(); }
+  ocean = null; oceanBase = null;
   group = null; st = null;
 }
 
@@ -91,6 +93,16 @@ function build() {
     route.computeLineDistances();
     group.add(route);
   }
+  // V4: tsunamis and shore waves are drawn on the MESH OCEAN (as in Roblox): one subdivided, see-through plane
+  if (pre.spec.wave || pre.spec.shore) {
+    const geo = new THREE.PlaneGeometry(360, 360, 110, 110);
+    geo.rotateX(-Math.PI / 2);
+    const n = geo.attributes.position.count;
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    ocean = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.62, roughness: 0.25, metalness: 0.05, side: THREE.DoubleSide }));
+    oceanBase = Float32Array.from(geo.attributes.position.array as Float32Array);
+    group.add(ocean);
+  }
   flash = new THREE.PointLight(0xdde8ff, 0, 400);
   group.add(flash);
   stage.value.setObject(group);
@@ -129,6 +141,24 @@ function frame() {
 }
 
 const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+let ocean: THREE.Mesh | null = null;
+let oceanBase: Float32Array | null = null;
+const deepC = new THREE.Color('#0a4654'), shallowC = new THREE.Color('#2fa3b0'), crestC = new THREE.Color('#e2f6f8'), tmpC = new THREE.Color();
+function stepOcean(c: any, spec: any, t: number) {
+  if (!ocean || !oceanBase) return;
+  const g = ocean.geometry as THREE.BufferGeometry;
+  const p = g.attributes.position as THREE.BufferAttribute, col = g.attributes.color as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = oceanBase[i * 3], z = oceanBase[i * 3 + 2];
+    const h = oceanHeight(c, spec, x, z, t);
+    p.setXYZ(i, x + h.ox, h.y, z + h.oz);
+    tmpC.copy(deepC).lerp(shallowC, Math.min(1, Math.max(0, h.y / 12))).lerp(crestC, Math.max(h.crest * 0.8, Math.min(1, Math.max(0, (h.y - 0.7) / 0.6)) * 0.5));
+    col.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
+  }
+  p.needsUpdate = true;
+  col.needsUpdate = true;
+  g.computeVertexNormals();
+}
 function step(dt: number) {
   const pre = props.preview;
   if (!pre || !st || !group) return;
@@ -149,13 +179,16 @@ function step(dt: number) {
     m.scale.set(Math.max(0.05, sz.x), Math.max(0.05, sz.y), Math.max(0.05, sz.z));
     const lk = look(c, spec, e, t);
     const mat = m.material as THREE.MeshStandardMaterial;
-    const tr = wp ? wp.trans : (lk.trans ?? e.trans);
+    // on the mesh ocean the part-built wall body and flood box are not drawn (the ocean IS the water)
+    const oceanBody = ocean && (e.role === 'flood' || /^crest:(back|shell|body|face|lip)/.test(e.role));
+    const tr = oceanBody ? 1 : wp ? wp.trans : (lk.trans ?? e.trans);
     mat.opacity = 1 - tr;
     m.visible = tr < 0.99;
     if (e.part.tint === 'A' && c.ColorA) mat.color.set(c.ColorA);
     else if (e.part.tint === 'B' && c.ColorB) mat.color.set(c.ColorB);
     if (lk.color) mat.color.copy(lk.color);
   });
+  stepOcean(c, spec, t);
   for (const e of emitters) {
     const { view, index } = e;
     if (spec.behaviour === 'geyser' && view.em.name === 'Burst') view.enabled = burst(c, spec, t) > 0.05;
