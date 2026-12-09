@@ -18,7 +18,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, shallowRef } from 'vue';
 import * as THREE from 'three';
 import { createStage, partMesh, hasWebGL, type Stage } from '@/utils/robloxScene';
-import { collect, partCF, rootMotion, look, readConfig, strike, burst, FxEmitterView, FxVortexView, type FxState } from '@/utils/robloxFx';
+import { collect, partCF, rootMotion, look, readConfig, strike, burst, wavePose, FxEmitterView, FxVortexView, type FxState } from '@/utils/robloxFx';
 import type { FxPreview } from '@/services/robloxFx.service';
 import type { KitPart } from '@/services/robloxKit.service';
 
@@ -138,16 +138,18 @@ function step(dt: number) {
   const M = rootMotion(c, spec, t);
   const cfs: THREE.Matrix4[] = [];
   st.parts.forEach((e, i) => {
-    const cf = partCF(st!, c, spec, e, M, t);
+    const wp = wavePose(c, spec, e, t);              // tsunami and shoreline pieces change size every frame
+    const cf = wp ? wp.cf : partCF(st!, c, spec, e, M, t);
     cfs.push(cf);
     const m = meshes[i];
     cf.decompose(pos, quat, scl);
     m.position.copy(pos);
     m.quaternion.copy(quat);
-    m.scale.set(Math.max(0.05, e.part.size.x), Math.max(0.05, e.part.size.y), Math.max(0.05, e.part.size.z));
+    const sz = wp ? wp.size : e.part.size;
+    m.scale.set(Math.max(0.05, sz.x), Math.max(0.05, sz.y), Math.max(0.05, sz.z));
     const lk = look(c, spec, e, t);
     const mat = m.material as THREE.MeshStandardMaterial;
-    const tr = lk.trans ?? e.trans;
+    const tr = wp ? wp.trans : (lk.trans ?? e.trans);
     mat.opacity = 1 - tr;
     m.visible = tr < 0.99;
     if (e.part.tint === 'A' && c.ColorA) mat.color.set(c.ColorA);

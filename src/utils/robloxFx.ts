@@ -522,3 +522,100 @@ export class FxVortexView {
     this.pools = [];
   }
 }
+
+// ---------------------------------------------------------------------------
+// TSUNAMI + SHORELINE WAVES (port of core.lua Core.waveState / placeWave / placeShore, 2026.12.5).
+// The preview loops the whole lifecycle - approach, rise, peak, recede, dry - every ActiveSeconds.
+// Wave pieces change SIZE every frame, so wavePose returns the size too.
+// ---------------------------------------------------------------------------
+const TSU_PRESETS: Record<string, any> = {
+  Light: { reach: 0.32, height: 0.7, force: 0.6, depth: 0.45, taper: 0.55, debris: 0.4, rise: 0.24, peak: 0.16, recede: 0.48 },
+  Medium: { reach: 0.56, height: 1.0, force: 1.0, depth: 0.6, taper: 0.4, debris: 0.7, rise: 0.26, peak: 0.24, recede: 0.38 },
+  Severe: { reach: 1.0, height: 1.3, force: 1.6, depth: 0.8, taper: 0.12, debris: 1, rise: 0.28, peak: 0.3, recede: 0.3 },
+};
+const WAVE_PIECES: Record<string, { f: number; y: number; d: number; h: number; tilt: number }> = {
+  back: { f: -1.25, y: 0.22, d: 2.3, h: 0.44, tilt: 9 }, shell: { f: -0.35, y: 0.46, d: 1.7, h: 1.08, tilt: 0 },
+  body: { f: -0.42, y: 0.4, d: 0.95, h: 0.82, tilt: 0 }, face: { f: 0.02, y: 0.52, d: 0.32, h: 0.94, tilt: -16 },
+  lip: { f: 0.26, y: 0.9, d: 0.44, h: 0.44, tilt: 0 }, foam: { f: 0.3, y: 1, d: 0.58, h: 0.14, tilt: 0 },
+  wash: { f: 0.58, y: 0.06, d: 1, h: 0.12, tilt: 0 }, debris: { f: 0, y: 0, d: 1, h: 1, tilt: 0 },
+};
+const clampN = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+function waveArea(c: any) {
+  const W = Math.max(c.Radius, 20) * Math.max(c.Scale, 0.1);
+  const half = num(c.Length, 0) > 0 ? num(c.Length, 0) * Math.max(c.Scale, 0.1) / 2 : W;
+  return { L: W, half: Math.max(half, 10) };
+}
+export function waveState(c: any, spec: any, t: number) {
+  const H0 = Math.max(c.Height, 0) * Math.max(c.Scale, 0.1);
+  if (H0 <= 0 || spec.behaviour !== 'tsunami' && !(spec.quake && spec.wave)) return null;
+  const dur = Math.max(num(c.ActiveSeconds, 90), 3);
+  const u = (((t + c.Phase * 7) % dur) + dur) % dur / dur;
+  const named = ['Light', 'Medium', 'Severe'].includes(c.Preset);
+  const key = named ? c.Preset : c.Scale >= 1.3 ? 'Severe' : c.Scale <= 0.7 ? 'Light' : 'Medium';
+  const pre = TSU_PRESETS[key];
+  const sized = named || c.Scale >= 1.3 || c.Scale <= 0.7;
+  const H = H0 * (named ? pre.height : 1);
+  const { L, half } = waveArea(c);
+  const far = Math.max(half * 1.2, 160);
+  const frac = sized ? pre.reach : clampN(0.3 + 0.45 * c.Intensity * Math.min(1.2, H / 16), 0.25, 1);
+  const reach = 2 * half * frac, stopAt = -half + reach;
+  let r = num(c.RiseSeconds, 0), p = num(c.PeakSeconds, 0), d = num(c.RecedeSeconds, 0);
+  if (r <= 0 || p < 0 || d <= 0) { r = pre.rise; p = pre.peak; d = pre.recede; }
+  const k = 0.88 / Math.max(r + p + d, 0.001), a1 = 0.12, a2 = a1 + r * k, a3 = a2 + p * k;
+  const peak = H * clampN(pre.depth + 0.15 * (c.Intensity - 1), 0.3, 0.95);
+  const final = clampN(num(c.FinalLevel, 0), 0, 1);
+  let front: number, crest: number, level: number, phase: string;
+  if (u < a1) { const q = u / a1; front = -half - far * (1 - q); crest = H * (0.55 + 0.45 * q); level = 0; phase = 'approach'; }
+  else if (u < a2) { const q = (u - a1) / (a2 - a1); front = -half + reach * q; crest = H * (1 - 0.45 * q); level = peak * q; phase = 'rise'; }
+  else if (u < a3) { const q = (u - a2) / Math.max(a3 - a2, 0.001); front = stopAt; crest = H * 0.55 * clampN(1 - q * 4, 0, 1); level = peak; phase = 'peak'; }
+  else { const q = clampN((u - a3) / Math.max(1 - a3, 0.001) / 0.9, 0, 1); front = stopAt; crest = 0; level = peak * (final + (1 - final) * (1 - q) ** 1.3); phase = q >= 1 ? 'dry' : 'recede'; }
+  return { u, phase, front, crest, level, L, half, reach, stopAt, from: -half, to: clampN(front, -half, stopAt), taper: sized ? pre.taper : 0.45, debrisK: pre.debris, t, preset: key };
+}
+function levelAt(ws: any, s: number) {
+  if (s < ws.from - 2 || s > ws.to) return 0;
+  return ws.level * (1 - ws.taper * clampN((s - ws.from) / Math.max(ws.reach, 1), 0, 1));
+}
+/** the pose of a tsunami (crest/flood) or shoreline piece, or null for any other part. dir = +X in the preview. */
+export function wavePose(c: any, spec: any, e: FxPartState, t: number): { cf: M4; size: THREE.Vector3; trans: number } | null {
+  const m = e.role.match(/^(crest|shore):(\w+):(\d+):(\d+)$/);
+  if (!m && e.role !== 'flood') return null;
+  const dir = V(1, 0, 0), across = V(0, 0, 1);
+  const hidden = { cf: T(0, -500, 0), size: V(1, 1, 1), trans: 1 };
+  if (m && m[1] === 'shore') {
+    const kk = clampN(num(c.ShoreWaves, 1), 0, 3);
+    if (kk <= 0) return hidden;
+    const { L, half } = waveArea(c);
+    const n = Number(m[4]), i = Number(m[3]), w = (2 * L) / n, x = -L + w * (i + 0.5);
+    const amp = 0.8 * kk * Math.max(c.Scale, 0.3), ph = t * (0.9 + 0.25 * kk) + i * 0.9, u = 0.5 + 0.5 * Math.sin(ph);
+    const run = m[2] === 'foam' ? 3 : 0;
+    const pos = dir.clone().multiplyScalar(-half - 6 + u * 5 * kk + run).add(across.clone().multiplyScalar(x)).add(V(0, amp * (0.35 + 0.65 * u), 0));
+    const cf = lookAt(pos, pos.clone().add(dir));
+    if (m[2] === 'foam') return { cf, size: V(w * 1.1, 0.3, 2 + 2 * u), trans: clampN(0.55 + 0.4 * (1 - u), 0.55, 0.95) };
+    return { cf, size: V(w * 1.3, Math.max(amp * 1.4, 0.4), 6 + 6 * kk), trans: clampN(e.trans + 0.08 * Math.sin(ph * 2.3), 0.35, 0.95) };
+  }
+  const ws = waveState(c, spec, t);
+  if (!ws) return hidden;
+  if (e.role === 'flood') {
+    if (ws.level < 0.1) return hidden;
+    const len = Math.max(ws.to - ws.from, 1), pos = dir.clone().multiplyScalar((ws.from + ws.to) / 2).add(V(0, ws.level / 2, 0));
+    return { cf: lookAt(pos, pos.clone().add(dir)), size: V(ws.L * 2, Math.max(ws.level, 0.2), len), trans: e.trans };
+  }
+  if (ws.crest < 0.5) return hidden;
+  const piece = m![2], pc = WAVE_PIECES[piece] || WAVE_PIECES.face;
+  const n = Number(m![4]), i = Number(m![3]), w = (2 * ws.L) / n, x = -ws.L + w * (i + 0.5);
+  const edge = 1 - 0.35 * (Math.abs(x) / ws.L) ** 4;
+  const h = ws.crest * (0.84 + 0.16 * Math.sin(t * 0.9 + i * 1.7)) * edge;
+  const lv = levelAt(ws, Math.min(ws.front, ws.to));
+  if (piece === 'debris') {
+    const hx = hash(i, 7);
+    const pos = dir.clone().multiplyScalar(ws.front + h * (-0.3 + 0.35 * hx)).add(across.clone().multiplyScalar(x + w * (hash(i, 9) - 0.5) * 0.6))
+      .add(V(0, lv + h * (0.15 + 0.55 * hash(i, 11)) + Math.sin(t * 2.1 + i) * h * 0.06, 0));
+    return { cf: mul(T(pos.x, pos.y, pos.z), A(t * (1.1 + hx), t * (0.7 + hash(i, 13)), i)), size: V(e.part.size.x, e.part.size.y, e.part.size.z), trans: hash(i, 17) < ws.debrisK ? e.trans : 1 };
+  }
+  const f = ws.front + h * (pc.f + 0.12 * Math.sin(t * 0.7 + i * 2.3));
+  const pos = dir.clone().multiplyScalar(f).add(across.clone().multiplyScalar(x)).add(V(0, lv + h * pc.y, 0));
+  const size = piece === 'lip' ? V(w * 1.1, Math.max(h * pc.h, 0.4), Math.max(h * pc.h, 0.4)) : V(w * 1.25, Math.max(h * pc.h, 0.4), Math.max(h * pc.d, 0.4));
+  const ripple = ['back', 'shell', 'body', 'face', 'lip'].indexOf(piece);
+  const trans = ripple >= 0 && e.trans < 1 ? clampN(e.trans + 0.06 * Math.sin(t * 2.7 + i * 1.3 + ripple + 1), 0.3, 0.95) : e.trans;
+  return { cf: mul(lookAt(pos, pos.clone().add(dir)), A(pc.tilt * DEG, 0, 0)), size, trans };
+}
