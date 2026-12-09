@@ -32,6 +32,7 @@
 
     <div v-if="opened.has('fx')" v-show="activeTool==='fx'" class="rk-tabpanel"><RobloxFxLibrary @guide="switchTool('guides')" /></div>
     <div v-if="opened.has('plugins')" v-show="activeTool==='plugins'" class="rk-tabpanel"><RobloxPlugins /></div>
+    <div v-if="opened.has('games')" v-show="activeTool==='games'" class="rk-tabpanel"><RobloxGames /></div>
 
     <transition name="toast"><div v-if="toastMsg" class="toast" :class="toastType">{{ toastMsg }}</div></transition>
   </div>
@@ -55,11 +56,12 @@ const RobloxWorldBuilder = defineAsyncComponent(() => import('@/components/roblo
 const RobloxGuides = defineAsyncComponent(() => import('@/components/roblox/RobloxGuides.vue'));
 const RobloxFxLibrary = defineAsyncComponent(() => import('@/components/roblox/RobloxFxLibrary.vue'));
 const RobloxPlugins = defineAsyncComponent(() => import('@/components/roblox/RobloxPlugins.vue'));
-type ToolId = 'home'|'studio'|'library'|'create'|'maps'|'world'|'guides'|'fx'|'plugins';
+const RobloxGames = defineAsyncComponent(() => import('@/components/roblox/RobloxGames.vue'));
+type ToolId = 'home'|'studio'|'library'|'create'|'maps'|'world'|'games'|'guides'|'fx'|'plugins';
 const tabs: Array<{ id: ToolId; icon: string; label: string }> = [
   { id: 'home', icon: '🏠', label: 'Home' }, { id: 'studio', icon: '🛠', label: 'Studio' },
   { id: 'library', icon: '📚', label: 'Asset Library' }, { id: 'create', icon: '✨', label: 'Create Item' }, { id: 'maps', icon: '🗺️', label: 'Map Builder' },
-  { id: 'world', icon: '🌍', label: 'World Builder' }, { id: 'fx', icon: '🌪️', label: 'Parts & Animations' },
+  { id: 'world', icon: '🌍', label: 'World Builder' }, { id: 'games', icon: '🎮', label: 'Games' }, { id: 'fx', icon: '🌪️', label: 'Parts & Animations' },
   { id: 'plugins', icon: '🧩', label: 'Plugins' }, { id: 'guides', icon: '💰', label: 'Publish & Sell' },
 ];
 // old links (?tab=animations / ?tab=design) land on the tab that replaced them

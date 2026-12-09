@@ -51,6 +51,11 @@ export interface KitCatalogue {
 export interface KitIssue { level: 'error' | 'warning' | 'info'; code: string; message: string }
 export interface KitReport { score: number; passed: boolean; issues: KitIssue[]; parts: number; budget?: number }
 export interface KitResult { design: KitDesign; report: KitReport; source: string; blueprint: string }
+export interface GameSpec { mode: string; id: string; name: string; icon: string; theme?: string | null; size: string; about: string; seed: number; levels?: number; options: Record<string, unknown> }
+export interface GameEntry extends GameSpec { mode_name: string; genre: string; mode_about: string; controls: string; guis: string[]; camera: string; nuke: boolean; disasters: string[] }
+export interface GameGuide { download: string[]; studio: string[]; publish: string[]; friends: string[] }
+export interface GamesList { games: GameEntry[]; modes: Array<{ id: string; name: string; genre: string; about: string }>; cameras: string[]; guide: GameGuide; version: string }
+export interface GameBuildResult { game: GameEntry; spec: GameSpec; source: string; design: KitDesign; report: KitReport; guide: GameGuide }
 export interface KitExport { filename: string; mime: string; content?: string; base64?: string }
 export interface KitAdvice {
   title: string; description: string; tags: string[]; selling_points: string[];
@@ -207,6 +212,28 @@ class RobloxKitService {
   async worldExport(sections: WorldSection[], seed: number, layout: 'grid' | 'row', format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string, links: WorldLink = 'random',
     loadout: WorldLoadoutItem[] = [], clouds = false, effects: MapEffect[] = []): Promise<KitExport> {
     return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name, links, loadout, clouds, effects });
+  }
+
+  /** The Games tab: ten ready-made multiplayer games, and a builder from a description. */
+  async games(): Promise<GamesList> {
+    return apiService.get<GamesList>(await this.base(), '/api/roblox/kit/games');
+  }
+
+  async game(id: string): Promise<{ game: GameEntry; design: KitDesign; report: KitReport }> {
+    return apiService.get(await this.base(), '/api/roblox/kit/games/' + encodeURIComponent(id));
+  }
+
+  async gameExport(id: string, format: 'rbxmx' | 'zip' | 'json' = 'rbxmx'): Promise<KitExport> {
+    return apiService.get<KitExport>(await this.base(), `/api/roblox/kit/games/${encodeURIComponent(id)}/export?format=${format}`);
+  }
+
+  async buildGame(prompt: string, useAi = true): Promise<GameBuildResult> {
+    return apiService.post<GameBuildResult>(await this.base(), '/api/roblox/kit/games/build', { prompt, use_ai: useAi }, aiLanguageHeaders());
+  }
+
+  /** A built game is rebuilt on the server from its spec (deterministic): nothing large is uploaded. */
+  async buildGameExport(spec: GameSpec, format: 'rbxmx' | 'zip' | 'json' = 'rbxmx'): Promise<KitExport> {
+    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/games/build/export', { spec, format });
   }
 
   /** Download an export result as a file. */
