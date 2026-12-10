@@ -120,6 +120,7 @@
           <button type="button" class="rk-btn" :disabled="!addWeapon || loadout.length >= 6" @click="pushWeapon">➕ {{ $t('Add') }}</button>
         </div>
         <label class="rk-check"><input v-model="clouds" type="checkbox" /> {{ $t('Clouds in the sky') }}</label>
+        <label class="rk-check"><input v-model="nukes" type="checkbox" /> ☢ {{ $t('Nuclear weapons (a silo; M opens the map, N targets a strike)') }}</label>
         <div v-if="effects.length" class="rk-fxlist">
           <h4 class="rk-h">🌪 {{ $t('Animated effects') }}</h4>
           <ul>
@@ -246,6 +247,7 @@ const WEAPONS: { id: string; label: string; blueprint: string; identity: string 
 function weaponLabel(id: string) { return WEAPONS.find((w) => w.id === id)?.label || id; }
 const loadout = ref<WorldLoadoutItem[]>([]);
 const clouds = ref(false);
+const nukes = ref(false);
 const effects = ref<MapEffect[]>([]);
 function timing(e: MapEffect) {
   if (e.mode === 'periodic') return t('{a}s on, back after {p}s', { a: Math.round(e.active || 0), p: Math.round(e.pause || 0) });
@@ -324,6 +326,7 @@ async function run(req: Parameters<typeof robloxKit.composeWorld>[0], label: str
     linkKinds.value = res.link_kinds || [];
     loadout.value = res.loadout || [];
     clouds.value = !!res.clouds;
+    nukes.value = !!res.nukes;
     effects.value = res.effects || [];
     maxSections.value = res.max_sections || 8;
   } catch (e: any) {
@@ -339,7 +342,7 @@ function buildFromWords() {
 function build() {
   if (!sections.value.length) return;
   run({ sections: sections.value, layout: layout.value, seed: seed.value, use_ai: useAi.value, name: worldName.value || undefined, links: links.value,
-    loadout: loadout.value, clouds: clouds.value, effects: effects.value }, t('Placing library assets…'));
+    loadout: loadout.value, clouds: clouds.value, effects: effects.value, nukes: nukes.value }, t('Placing library assets…'));
 }
 
 // ready-made maps for "add from the library"
@@ -358,7 +361,7 @@ function queueReady() { clearTimeout(qTimer); qTimer = window.setTimeout(loadRea
 async function exp(format: 'rbxmx' | 'zip' | 'json') {
   if (!design.value) return;
   exporting.value = true; error.value = '';
-  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined, links.value, loadout.value, clouds.value, effects.value)); }
+  try { robloxKit.save(await robloxKit.worldExport(sections.value, seed.value, layout.value, format, worldName.value || undefined, links.value, loadout.value, clouds.value, effects.value, nukes.value)); }
   catch (e: any) { error.value = t('Export failed:') + ' ' + (e?.message || e); }
   finally { exporting.value = false; }
 }
