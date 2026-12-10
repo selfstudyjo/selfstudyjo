@@ -106,8 +106,8 @@ export interface WorldSection {
 export type WorldLink = 'random' | 'bridge' | 'harbour' | 'land' | 'mountain' | 'water' | 'road' | 'river';
 /** A weapon every player starts the game with: a library id, or a kind the service resolves. */
 export interface WorldLoadoutItem { id?: string; name?: string; blueprint: string; identity?: string | null }
-export interface WorldRequest { sections?: WorldSection[]; prompt?: string; layout?: 'grid' | 'row'; seed?: number; name?: string; use_ai?: boolean; links?: WorldLink; loadout?: WorldLoadoutItem[]; clouds?: boolean; effects?: MapEffect[]; nukes?: boolean }
-export interface WorldResult { design: KitDesign; report: KitReport; sections: WorldSection[]; seed: number; layout: 'grid' | 'row'; links?: WorldLink; link_kinds?: string[]; max_sections: number; loadout?: WorldLoadoutItem[]; clouds?: boolean; effects?: MapEffect[] }
+export interface WorldRequest { sections?: WorldSection[]; prompt?: string; layout?: 'grid' | 'row'; seed?: number; name?: string; use_ai?: boolean; links?: WorldLink; loadout?: WorldLoadoutItem[]; clouds?: boolean; effects?: MapEffect[]; nukes?: boolean; nuke_sites?: string[] }
+export interface WorldResult { design: KitDesign; report: KitReport; sections: WorldSection[]; seed: number; layout: 'grid' | 'row'; links?: WorldLink; link_kinds?: string[]; max_sections: number; loadout?: WorldLoadoutItem[]; clouds?: boolean; effects?: MapEffect[]; nukes?: boolean; nuke_sites?: string[]; nuke_themes?: string[] }
 
 export type SellChannel ='game_pass' | 'developer_product' | 'creator_store' | 'ugc' | 'experience';
 
@@ -210,8 +210,8 @@ class RobloxKitService {
 
   /** The world is rebuilt on the server from its resolved sections and seed. */
   async worldExport(sections: WorldSection[], seed: number, layout: 'grid' | 'row', format: 'rbxmx' | 'zip' | 'json' = 'rbxmx', name?: string, links: WorldLink = 'random',
-    loadout: WorldLoadoutItem[] = [], clouds = false, effects: MapEffect[] = [], nukes = false): Promise<KitExport> {
-    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name, links, loadout, clouds, effects, nukes });
+    loadout: WorldLoadoutItem[] = [], clouds = false, effects: MapEffect[] = [], nukes = false, nukeThemes: string[] = []): Promise<KitExport> {
+    return apiService.post<KitExport>(await this.base(), '/api/roblox/kit/maps/world/export', { sections, seed, layout, format, name, links, loadout, clouds, effects, nukes, nuke_sites: nukeThemes });
   }
 
   /** The Games tab: ten ready-made multiplayer games, and a builder from a description. */
