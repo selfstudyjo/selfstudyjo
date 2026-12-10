@@ -287,6 +287,8 @@ const studio: Catalogue = {
     "First person (arms only)": "منظور الشخص الأول (الذراعان فقط)",
     "Top-down strategy": "استراتيجية من الأعلى",
     "Third person": "منظور الشخص الثالث",
+    "Blender remaster": "ريماستر Blender",
+    "Remastered in Blender: bevelled, smooth-shaded, PBR materials and LODs": "أُعيد تصميمه في Blender: حواف مشطوفة، تظليل ناعم، مواد PBR ومستويات تفاصيل (LOD)",
 };
 
 export default studio;

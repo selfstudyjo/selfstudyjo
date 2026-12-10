@@ -269,6 +269,8 @@ const studio: Catalogue = {
     "First person (arms only)": "第一人称（仅显示手臂）",
     "Top-down strategy": "俯视策略",
     "Third person": "第三人称",
+    "Blender remaster": "Blender 重制",
+    "Remastered in Blender: bevelled, smooth-shaded, PBR materials and LODs": "已在 Blender 中重制：倒角边缘、平滑着色、PBR 材质和 LOD",
 };
 
 export default studio;

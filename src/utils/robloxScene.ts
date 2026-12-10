@@ -248,9 +248,12 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
   const io = new IntersectionObserver((e) => { visible = e[0]?.isIntersecting ?? true; });
   io.observe(host);
   resize();
+  const clock = new THREE.Clock();
   const loop = () => {
     raf = requestAnimationFrame(loop);
+    const dt = clock.getDelta();
     if (!visible || document.hidden) return;
+    (current?.userData?.mixer as THREE.AnimationMixer | undefined)?.update(Math.min(0.1, dt));   // a rigged Blender model's clip
     controls.update();
     renderer.render(scene, camera);
   };
