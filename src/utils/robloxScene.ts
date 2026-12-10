@@ -125,19 +125,19 @@ export function readTransform(obj: THREE.Object3D, part: KitPart): void {
   part.size = { x: r(Math.abs(obj.scale.x) / k[0]), y: r(Math.abs(obj.scale.y) / k[1]), z: r(Math.abs(obj.scale.z) / k[2]) };
 }
 
-/** Every part of a design, children and nested models included. */
-export function allParts(design: KitDesign): KitPart[] {
+/** Every part of a design, children and nested models included (minus models `skip` says so). */
+export function allParts(design: KitDesign, skip?: (m: KitDesign) => boolean): KitPart[] {
   const out: KitPart[] = [];
   const walk = (ps: KitPart[]) => { for (const p of ps) { out.push(p); if (p.children?.length) walk(p.children); } };
   walk(design.parts || []);
-  for (const m of design.models || []) out.push(...allParts(m));
+  for (const m of design.models || []) if (!skip?.(m)) out.push(...allParts(m, skip));
   return out;
 }
 
-export function designGroup(design: KitDesign): THREE.Group {
+export function designGroup(design: KitDesign, skip?: (m: KitDesign) => boolean): THREE.Group {
   const g = new THREE.Group();
   g.name = design.name || 'Model';
-  for (const p of allParts(design)) {
+  for (const p of allParts(design, skip)) {
     const mesh = partMesh(p);
     mesh.name = p.name;
     g.add(mesh);

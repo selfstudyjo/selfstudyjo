@@ -12,6 +12,9 @@
       <button type="button" class="rk-iconbtn" :title="$t('Save a thumbnail PNG')" @click="thumb">📷</button>
     </div>
     <div v-if="remastered && hasContent" class="rk-viewport__badge" :title="$t('Remastered in Blender: bevelled, smooth-shaded, PBR materials and LODs')">✦ {{ $t('Blender remaster') }}</div>
+    <div v-if="remastered && clips.length > 1" class="rk-viewport__clips" role="group" :aria-label="$t('Animation')">
+      <button v-for="c in clips" :key="c" type="button" class="rk-clip" :class="{ 'is-on': c === clip }" :aria-pressed="c === clip" @click="pick(c)">{{ clipLabel(c) }}</button>
+    </div>
     <div v-if="busy" class="rk-viewport__busy"><span class="rk-spinner" />{{ busyText }}</div>
   </div>
 </template>
@@ -20,7 +23,8 @@
 import { ref, watch, onMounted, onBeforeUnmount, shallowRef } from 'vue';
 import type * as THREE from 'three';
 import { createStage, designGroup, hasWebGL, type Stage } from '@/utils/robloxScene';
-import { loadLibraryModel } from '@/utils/robloxModels';
+import { loadLibraryModel, clipNames, playClip, remasteredPlacements, placementGroup } from '@/utils/robloxModels';
+import { useI18n } from '@/i18n/runtime';
 import type { KitDesign } from '@/services/robloxKit.service';
 
 const props = defineProps<{ design?: KitDesign | null; object?: THREE.Object3D | null; autoRotate?: boolean; busy?: boolean; busyText?: string; emptyText?: string; baseplate?: number }>();
@@ -30,6 +34,19 @@ const webgl = hasWebGL();
 const hasContent = ref(false);
 const spin = ref(!!props.autoRotate);
 const remastered = ref(false);
+const clips = ref<string[]>([]);
+const clip = ref('');
+let model: THREE.Object3D | null = null;
+const { t } = useI18n();
+// literal t() calls, so check:i18n can see every clip name the Blender pipeline writes
+function clipLabel(c: string): string {
+  const L: Record<string, string> = {
+    Idle: t('Idle'), Walk: t('Walk'), Drive: t('Drive'), Turn: t('Turn'), Brake: t('Brake'), Draw: t('Draw'),
+    Fire: t('Fire'), Reload: t('Reload'), Holster: t('Holster'), Swing: t('Swing'), Traverse: t('Traverse'), Timeline: t('Timeline'),
+  };
+  return L[c] || c;
+}
+function pick(name: string) { if (playClip(model, name)) clip.value = name; }
 let showSeq = 0;
 
 // A library asset is drawn from its Blender-remastered GLB when one exists. The part-built
@@ -40,16 +57,27 @@ let showSeq = 0;
 function show() {
   if (!stage.value) return;
   const seq = ++showSeq;
-  remastered.value = false;
+  remastered.value = false; clips.value = []; clip.value = ''; model = null;
   if (props.object) { stage.value.setObject(props.object); hasContent.value = true; return; }
   if (props.design && props.design.parts?.length) {
     stage.value.setObject(designGroup(props.design)); hasContent.value = true;
     const meta = (props.design as { meta?: Record<string, unknown> }).meta || {};
     const id = typeof meta.library_id === 'string' && !meta.enhanced && !meta.edited ? meta.library_id : '';
+    // a map or world: swap each placed library asset for its Blender model, keep the rest as parts
+    remasteredPlacements(props.design as never).then(async ({ list, models }) => {
+      if (!list.length || seq !== showSeq || !stage.value) return;
+      const g = designGroup(props.design as KitDesign, (m) => models.has(m));
+      const extra = await placementGroup(list);
+      if (seq !== showSeq || !stage.value) return;
+      g.add(extra);
+      stage.value.setObject(g, false);
+      remastered.value = true;
+    });
     if (id) {
       loadLibraryModel(id).then((obj) => {
         if (!obj || seq !== showSeq || !stage.value) return;
         stage.value.setObject(obj); remastered.value = true;
+        model = obj; clips.value = clipNames(obj); clip.value = clips.value.includes('Idle') ? 'Idle' : (clips.value[0] || '');
       });
     }
     return;

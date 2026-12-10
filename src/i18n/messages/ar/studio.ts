@@ -289,6 +289,18 @@ const studio: Catalogue = {
     "Third person": "منظور الشخص الثالث",
     "Blender remaster": "ريماستر Blender",
     "Remastered in Blender: bevelled, smooth-shaded, PBR materials and LODs": "أُعيد تصميمه في Blender: حواف مشطوفة، تظليل ناعم، مواد PBR ومستويات تفاصيل (LOD)",
+    "Animation": "الحركة",
+    "Idle": "سكون",
+    "Walk": "مشي",
+    "Drive": "قيادة",
+    "Turn": "انعطاف",
+    "Brake": "فرملة",
+    "Draw": "سحب",
+    "Fire": "إطلاق",
+    "Holster": "إغماد",
+    "Swing": "ضربة",
+    "Traverse": "دوران",
+    "Timeline": "التسلسل الزمني",
 };
 
 export default studio;

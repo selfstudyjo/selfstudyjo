@@ -271,6 +271,18 @@ const studio: Catalogue = {
     "Third person": "第三人称",
     "Blender remaster": "Blender 重制",
     "Remastered in Blender: bevelled, smooth-shaded, PBR materials and LODs": "已在 Blender 中重制：倒角边缘、平滑着色、PBR 材质和 LOD",
+    "Animation": "动画",
+    "Idle": "待机",
+    "Walk": "行走",
+    "Drive": "行驶",
+    "Turn": "转向",
+    "Brake": "刹车",
+    "Draw": "拔出",
+    "Fire": "开火",
+    "Holster": "收起",
+    "Swing": "挥击",
+    "Traverse": "回转",
+    "Timeline": "时间线",
 };
 
 export default studio;
