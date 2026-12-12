@@ -80,6 +80,7 @@ import JobInterviewResults from '../views/JobInterviewResults.vue';
   library from every page.
 */
 const RobloxTool = () => import('../views/RobloxTool.vue');
+const RobloxConflict = () => import('../components/roblox/RobloxConflict.vue');
 
 // CV Builder (gated by ai_feature)
 import CvBuilder from '../views/CvBuilder.vue';
@@ -647,6 +648,15 @@ const routes = [
                 name: 'RobloxTool',
                 component: RobloxTool,
                 meta: { title: 'Roblox Creator Studio', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+            },
+
+            // The Conflict: the Roblox game's download and guides. The page itself refuses non-admins,
+            // and app 31 checks is_admin on app 13 before it answers.
+            {
+                path: 'the-conflict',
+                name: 'TheConflict',
+                component: RobloxConflict,
+                meta: { title: 'The Conflict', requiresAuth: true }
             },
 
             // CV Builder (gated by ai_feature)

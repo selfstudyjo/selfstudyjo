@@ -33,6 +33,7 @@
     <div v-if="opened.has('fx')" v-show="activeTool==='fx'" class="rk-tabpanel"><RobloxFxLibrary @guide="switchTool('guides')" /></div>
     <div v-if="opened.has('plugins')" v-show="activeTool==='plugins'" class="rk-tabpanel"><RobloxPlugins /></div>
     <div v-if="opened.has('games')" v-show="activeTool==='games'" class="rk-tabpanel"><RobloxGames /></div>
+    <div v-if="opened.has('conflict')" v-show="activeTool==='conflict'" class="rk-tabpanel"><RobloxConflict /></div>
 
     <transition name="toast"><div v-if="toastMsg" class="toast" :class="toastType">{{ toastMsg }}</div></transition>
   </div>
@@ -43,7 +44,8 @@
 // its tab is opened. The old "Animations" (one generic motion for any part) and "Part
 // Designer" tabs were retired on 2026-12-08: Parts & Animations replaces both, with effects
 // designed for what they are (selfstudy_roblox/robloxfx.py), and Plugins puts every tool in Studio.
-import { ref, reactive, shallowRef, watch, nextTick, onMounted, defineAsyncComponent } from 'vue';
+import { ref, reactive, shallowRef, watch, nextTick, onMounted, defineAsyncComponent, computed } from 'vue';
+import { useAuthStore } from '@/store/auth';
 import { useRoute, useRouter } from 'vue-router';
 import type { KitDesign } from '@/services/robloxKit.service';
 
@@ -57,13 +59,17 @@ const RobloxGuides = defineAsyncComponent(() => import('@/components/roblox/Robl
 const RobloxFxLibrary = defineAsyncComponent(() => import('@/components/roblox/RobloxFxLibrary.vue'));
 const RobloxPlugins = defineAsyncComponent(() => import('@/components/roblox/RobloxPlugins.vue'));
 const RobloxGames = defineAsyncComponent(() => import('@/components/roblox/RobloxGames.vue'));
-type ToolId = 'home'|'studio'|'library'|'create'|'maps'|'world'|'games'|'guides'|'fx'|'plugins';
-const tabs: Array<{ id: ToolId; icon: string; label: string }> = [
+const RobloxConflict = defineAsyncComponent(() => import('@/components/roblox/RobloxConflict.vue'));
+type ToolId = 'home'|'studio'|'library'|'create'|'maps'|'world'|'games'|'conflict'|'guides'|'fx'|'plugins';
+const allTabs: Array<{ id: ToolId; icon: string; label: string; admin?: boolean }> = [
   { id: 'home', icon: '🏠', label: 'Home' }, { id: 'studio', icon: '🛠', label: 'Studio' },
   { id: 'library', icon: '📚', label: 'Asset Library' }, { id: 'create', icon: '✨', label: 'Create Item' }, { id: 'maps', icon: '🗺️', label: 'Map Builder' },
   { id: 'world', icon: '🌍', label: 'World Builder' }, { id: 'games', icon: '🎮', label: 'Games' }, { id: 'fx', icon: '🌪️', label: 'Parts & Animations' },
   { id: 'plugins', icon: '🧩', label: 'Plugins' }, { id: 'guides', icon: '💰', label: 'Publish & Sell' },
+  { id: 'conflict', icon: '⚔️', label: 'The Conflict', admin: true },
 ];
+const authStore = useAuthStore();
+const tabs = computed(() => allTabs.filter((t) => !t.admin || !!authStore.user?.is_admin));
 // old links (?tab=animations / ?tab=design) land on the tab that replaced them
 const RENAMED: Record<string, ToolId> = { animations: 'fx', design: 'fx' };
 const route = useRoute();
@@ -83,7 +89,7 @@ function openGuide(d: KitDesign) {
 
 async function switchTool(raw: string) {
   let t = (RENAMED[raw] || raw) as ToolId;
-  if (!tabs.some((x) => x.id === t)) t = 'home';
+  if (!tabs.value.some((x) => x.id === t)) t = 'home';
   activeTool.value = t; opened.add(t);
   if (route.query.tab !== t) router.replace({ query: { ...route.query, tab: t } }).catch(() => {});
   await nextTick();
