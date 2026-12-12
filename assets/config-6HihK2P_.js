@@ -1,1 +1,0 @@
-import{Ur as e}from"./index-UJyLAujb.js";export{e as serviceRegistry};
