@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="./logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>selfstudy2026</title>
+    <!--
+      The first frame.
+
+      This paints before any stylesheet or module has been fetched, so it is the
+      only thing standing between the reader and a flash of unstyled white. It
+      used to be a hardcoded near-black, which is right for seven of the ten
+      galaxies and a full-screen BLACK FLASH on the three light ones — on every
+      load, for exactly the readers who chose a light interface because a dark
+      one is uncomfortable for them.
+
+      `theme/apply.ts` writes the resolved page colour to `sfs-space` on every
+      theme application, so the script below can paint it. The literal stays as
+      the default: a first visit, private browsing, or storage disabled all end
+      up here, and the default galaxy is dark.
+    -->
+    <style>
+      html {
+        background: #03030f;
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var space = localStorage.getItem('sfs-space');
+          /* Validated, not trusted. This value is interpolated into a style
+             attribute, and localStorage is writable by anything running on this
+             origin — a hex colour is the only shape allowed through. */
+          if (space && /^#[0-9a-fA-F]{3,8}$/.test(space)) {
+            document.documentElement.style.background = space;
+            document.addEventListener('DOMContentLoaded', function () {
+              document.body.style.background = space;
+            });
+          }
+        } catch (e) {
+          /* Storage disabled. The <style> default above stands. */
+        }
+      })();
+    </script>
+    <!--
+      Deep-link bootstrap.
+
+      The router uses clean paths (/exams, not /#/exams) since 2026-11-21.
+      GitHub Pages answers a deep path with 404.html, which the build makes a
+      copy of this file, so the path reaches the router unchanged.
+
+      Two translations happen here, before the router module evaluates:
+      - a LEGACY hash link (/#/exams, from old bookmarks, emails and stored
+        notifications) is rewritten to its clean path, so nothing already sent
+        breaks;
+      - the share-friendly certificate path /certificate/<id>/<type> becomes
+        the route /certificate/<id>?type=<type>. Share links stay path-only
+        because social networks re-parse a prefilled message and cut it at the
+        first '&' or '#'.
+    -->
+    <script>
+      (function () {
+        var stored = sessionStorage.getItem('redirect');
+        if (stored) sessionStorage.removeItem('redirect');
+        var loc = stored ? new URL(stored, location.origin) : location;
+
+        var route;
+        if (loc.hash && loc.hash.indexOf('#/') === 0) {
+          route = loc.hash.slice(1);
+        } else {
+          route = loc.pathname + loc.search + (loc.hash || '');
+        }
+        var cert = route.match(/^\/certificate\/([^/?#]+)\/(course|exam)\/?$/i);
+        if (cert) route = '/certificate/' + cert[1] + '?type=' + cert[2].toLowerCase();
+
+        if (route !== location.pathname + location.search + location.hash) {
+          history.replaceState(null, '', location.origin + route);
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-D7T5Fl6F.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DdcVI6XL.css">
+  </head>
+  <!--
+    The earliest possible paint for the body. The `!important` was removed with
+    the theme-aware script above: an inline `!important` cannot be overridden by
+    anything, including the script that knows which galaxy the reader chose, so
+    a light theme was pinned to near-black until the first stylesheet landed.
+  -->
+  <body style="background:#03030f; margin:0; padding:0;">
+    <div id="app"></div>
+  </body>
+</html>
