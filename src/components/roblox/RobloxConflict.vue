@@ -116,6 +116,9 @@
           </div>
         </section>
 
+        <!-- developer products: every field of the Roblox form, ready to copy -->
+        <ConflictProducts :items="info.shop || []" />
+
         <!-- guides -->
         <section id="cf-guides" class="cf-block">
           <h3 class="cf-h">{{ $t('Guides') }}</h3>
@@ -166,6 +169,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAuthStore } from '@/store/auth';
 import { robloxKit, type ConflictInfo, type ConflictItem } from '@/services/robloxKit.service';
+import ConflictProducts from './ConflictProducts.vue';
 
 const auth = useAuthStore();
 const isAdmin = computed(() => !!auth.user?.is_admin);
