@@ -13,7 +13,7 @@
         <div class="cf-hero__text">
           <p class="cf-kicker">{{ $t('Roblox multiplayer fighting game') }}</p>
           <h2 class="cf-title">THE CONFLICT</h2>
-          <p class="cf-lead">{{ $t('Four modes, thirty worlds, bots or real players, weapon shops that earn Robux, weapons saved to each player forever, free weapons and nukes on the ground, a world map, disasters and a lobby where every round is voted.') }}</p>
+          <p class="cf-lead">{{ $t('Four modes, thirty worlds, bots or real players, weapon shops that earn Robux, weapons saved to each player forever, free weapon halls and free nukes, an arsenal on key 0, a world map, disasters and a lobby where every round is voted.') }}</p>
           <ul class="cf-stats">
             <li><b>{{ info?.modes.length ?? 4 }}</b><span>{{ $t('modes') }}</span></li>
             <li><b>{{ info?.worlds.length ?? 30 }}</b><span>{{ $t('worlds') }}</span></li>
@@ -97,7 +97,7 @@
         <!-- shop -->
         <section class="cf-block">
           <h3 class="cf-h">{{ $t('Weapon shops') }}</h3>
-          <p class="cf-muted">{{ $t('Every item is a library asset with a rotating 3D preview in the game. Weapons are saved to the player forever (never sold twice); vehicles and nukes are one use. Create one developer product per item on the Creator Hub and paste its ID into Armory > Configuration > ProductId_<item>. The nuke is Robux only.') }}</p>
+          <p class="cf-muted">{{ $t('Every item is a library asset with a rotating 3D preview in the game. Weapons are saved to the player forever (never sold twice); vehicles, aircraft and nukes go to the Arsenal (key 0). Free weapons are not sold: they stand on tables in FREE WEAPONS halls. Create one developer product per item on the Creator Hub and paste its ID into Armory > Configuration > ProductId_<item>. The nuke is Robux only.') }}</p>
           <div class="cf-shop">
             <div v-for="cat in CATS" :key="cat" class="cf-card">
               <h4 class="cf-shop__cat" :data-cat="cat">{{ cat }}</h4>
@@ -105,7 +105,7 @@
                 <thead><tr><th>{{ $t('Item') }}</th><th>R$</th><th>{{ $t('Coins') }}</th><th>{{ $t('Product key') }}</th></tr></thead>
                 <tbody>
                   <tr v-for="it in shopBy(cat)" :key="it.id">
-                    <td><span aria-hidden="true">{{ it.icon }}</span> {{ it.name }} <span v-if="it.free" class="cf-pill cf-pill--good">{{ $t('free on ground') }}</span></td>
+                    <td><span aria-hidden="true">{{ it.icon }}</span> {{ it.name }}</td>
                     <td class="cf-num">{{ it.robux }}</td>
                     <td class="cf-num">{{ it.coins || '—' }}</td>
                     <td><code>ProductId_{{ it.id }}</code></td>
