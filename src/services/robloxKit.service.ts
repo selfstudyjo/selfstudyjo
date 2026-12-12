@@ -58,10 +58,11 @@ export interface GameGuide { download: string[]; studio: string[]; publish: stri
 export interface GamesList { games: GameEntry[]; modes: Array<{ id: string; name: string; genre: string; about: string }>; cameras: string[]; guide: GameGuide; version: string }
 export interface GameBuildResult { game: GameEntry; spec: GameSpec; source: string; design: KitDesign; report: KitReport; guide: GameGuide }
 export interface ConflictMode { id: string; name: string; team: boolean; minutes: number; about: string }
-export interface ConflictWorld { id: string; name: string; icon: string; maps: number; themes: string[]; theme_names: string[]; weather: string; events: string; tagline: string; layout: string; starter: boolean }
+export interface ConflictWorld { id: string; name: string; icon: string; maps: number; themes: string[]; theme_names: string[]; weather: string; events: string; tagline: string; layout: string; starter: boolean; free?: { tier: string; nukes: number; vehicles: number } }
+export interface ConflictBuild { state: string; error?: string; parts?: number; worlds?: number; bytes?: number }
 export interface ConflictItem { id: string; name: string; cat: string; kind: string; robux: number; coins: number; icon: string; about: string; free: boolean }
 export interface ConflictGuideSection { title: string; icon: string; steps: string[] }
-export interface ConflictInfo { title: string; version: string; modes: ConflictMode[]; worlds: ConflictWorld[]; starter: string; shop: ConflictItem[]; config: Record<string, unknown>; guide: Record<string, ConflictGuideSection> }
+export interface ConflictInfo { title: string; version: string; modes: ConflictMode[]; worlds: ConflictWorld[]; starter: string; shop: ConflictItem[]; config: Record<string, unknown>; guide: Record<string, ConflictGuideSection>; build?: ConflictBuild }
 export interface KitExport { filename: string; mime: string; content?: string; base64?: string }
 export interface KitAdvice {
   title: string; description: string; tags: string[]; selling_points: string[];
@@ -247,9 +248,9 @@ class RobloxKitService {
     return apiService.get<ConflictInfo>(await this.base(), '/api/roblox/kit/conflict', conflictHeaders());
   }
 
-  async conflictExport(part: 'core' | 'world', world = ''): Promise<KitExport & { parts?: number }> {
-    const q = part === 'world' ? `?part=world&world=${encodeURIComponent(world)}` : '?part=core';
-    return apiService.get<KitExport>(await this.base(), '/api/roblox/kit/conflict/export' + q, conflictHeaders());
+  /** The whole game (all worlds). 202 { building } while the server builds it once, then the file. */
+  async conflictExport(): Promise<KitExport & { building?: boolean; build?: ConflictBuild }> {
+    return apiService.get(await this.base(), '/api/roblox/kit/conflict/export', conflictHeaders());
   }
 
   /** Download an export result as a file. */

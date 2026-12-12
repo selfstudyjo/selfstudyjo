@@ -13,7 +13,7 @@
         <div class="cf-hero__text">
           <p class="cf-kicker">{{ $t('Roblox multiplayer fighting game') }}</p>
           <h2 class="cf-title">THE CONFLICT</h2>
-          <p class="cf-lead">{{ $t('Four modes, thirty worlds, weapon shops that earn Robux, free weapons on the ground, nukes, disasters and a lobby where every round is voted.') }}</p>
+          <p class="cf-lead">{{ $t('Four modes, thirty worlds, bots or real players, weapon shops that earn Robux, weapons saved to each player forever, free weapons and nukes on the ground, a world map, disasters and a lobby where every round is voted.') }}</p>
           <ul class="cf-stats">
             <li><b>{{ info?.modes.length ?? 4 }}</b><span>{{ $t('modes') }}</span></li>
             <li><b>{{ info?.worlds.length ?? 30 }}</b><span>{{ $t('worlds') }}</span></li>
@@ -21,12 +21,12 @@
             <li><b>{{ info?.shop.length ?? 0 }}</b><span>{{ $t('shop items') }}</span></li>
           </ul>
           <div class="cf-actions">
-            <button type="button" class="cf-btn cf-btn--primary" :disabled="busy === 'core' || !info" @click="download('core')">
-              {{ busy === 'core' ? $t('Building…') : $t('Download The Conflict (core)') }}
+            <button type="button" class="cf-btn cf-btn--primary" :disabled="busy || !info" @click="download">
+              {{ busy ? (building ? $t('Building the game file… (1-2 min)') : $t('Downloading…')) : $t('Download The Conflict') }}
             </button>
             <a class="cf-btn" href="#cf-guides" @click.prevent="scrollTo('cf-guides')">{{ $t('Open the guides') }}</a>
           </div>
-          <p class="cf-note">{{ $t('The core file is the whole game plus the starter world (about 17 MB). Add more worlds below; each is its own file.') }}</p>
+          <p class="cf-note">{{ $t('One file (about 25 MB) holds the whole game and all 30 worlds. The first download after an update is built on the server, which takes a minute or two.') }}</p>
         </div>
         <div class="cf-hero__art" aria-hidden="true">
           <div class="cf-art__sky"></div>
@@ -72,7 +72,7 @@
               </select>
             </div>
           </div>
-          <p class="cf-muted">{{ $t('Put each downloaded world in ServerStorage > ConflictWorlds. Every world there joins the stage vote.') }}</p>
+          <p class="cf-muted">{{ $t('Every world is inside the game file. Each round, players vote between four of them; a tie or no vote picks at random.') }}</p>
           <div class="cf-grid cf-grid--worlds">
             <article v-for="w in worlds" :key="w.id" class="cf-card cf-world">
               <div class="cf-world__top">
@@ -84,11 +84,10 @@
               </div>
               <p>{{ w.tagline }}</p>
               <ul class="cf-chips"><li v-for="(t, i) in w.theme_names" :key="w.id + i">{{ t }}</li></ul>
-              <div class="cf-world__foot">
-                <span v-if="w.starter" class="cf-pill cf-pill--good">{{ $t('In the core file') }}</span>
-                <button type="button" class="cf-btn cf-btn--sm" :disabled="busy === w.id" @click="download('world', w.id)">
-                  {{ busy === w.id ? $t('Building…') : $t('Download world') }}
-                </button>
+              <div class="cf-world__foot" v-if="w.free">
+                <span class="cf-pill cf-pill--solo">{{ $t('Free weapons') }}: {{ w.free.tier }}</span>
+                <span class="cf-pill cf-pill--team">{{ w.free.vehicles }} {{ $t('free vehicles') }}</span>
+                <span v-if="w.free.nukes" class="cf-pill cf-pill--nuke">☢ {{ w.free.nukes }} {{ $t('free nukes') }}</span>
               </div>
             </article>
           </div>
@@ -98,7 +97,7 @@
         <!-- shop -->
         <section class="cf-block">
           <h3 class="cf-h">{{ $t('Weapon shops') }}</h3>
-          <p class="cf-muted">{{ $t('Every item is a library asset. Create one developer product per item on the Creator Hub and paste its ID into Armory > Configuration > ProductId_<item>. Coins are earned in matches; the nuke is Robux only.') }}</p>
+          <p class="cf-muted">{{ $t('Every item is a library asset with a rotating 3D preview in the game. Weapons are saved to the player forever (never sold twice); vehicles and nukes are one use. Create one developer product per item on the Creator Hub and paste its ID into Armory > Configuration > ProductId_<item>. The nuke is Robux only.') }}</p>
           <div class="cf-shop">
             <div v-for="cat in CATS" :key="cat" class="cf-card">
               <h4 class="cf-shop__cat" :data-cat="cat">{{ cat }}</h4>
@@ -173,7 +172,8 @@ const isAdmin = computed(() => !!auth.user?.is_admin);
 const info = ref<ConflictInfo | null>(null);
 const loading = ref(false);
 const error = ref('');
-const busy = ref('');
+const busy = ref(false);
+const building = ref(false);
 const q = ref('');
 const mapsFilter = ref('');
 const guideKey = ref('install');
@@ -201,11 +201,26 @@ async function load() {
   catch (e: any) { error.value = String(e?.message || e); }
   finally { loading.value = false; }
 }
-async function download(part: 'core' | 'world', id = '') {
-  busy.value = part === 'core' ? 'core' : id; error.value = '';
-  try { robloxKit.save(await robloxKit.conflictExport(part, id)); }
-  catch (e: any) { error.value = String(e?.message || e); }
-  finally { busy.value = ''; }
+let alive = true;
+async function download() {
+  busy.value = true; building.value = false; error.value = '';
+  try {
+    // the server builds the file once per version (1-2 minutes); poll until it is ready
+    for (let i = 0; i < 60 && alive; i++) {
+      const r = await robloxKit.conflictExport();
+      if (r.building) {
+        building.value = true;
+        if (r.build?.state === 'failed') throw new Error(r.build.error || 'The build failed.');
+        await new Promise((ok) => setTimeout(ok, 6000));
+        continue;
+      }
+      building.value = false;
+      robloxKit.save(r);
+      return;
+    }
+    if (alive) throw new Error('The game file is still being built. Try again in a minute.');
+  } catch (e: any) { error.value = String(e?.message || e); }
+  finally { busy.value = false; building.value = false; }
 }
 function openGuide(k: string) { guideKey.value = k; step.value = 0; playing.value = true; }
 function go(d: number) {
@@ -226,7 +241,7 @@ watch(playing, (on) => {
 });
 watch(isAdmin, (v) => { if (v && !info.value) load(); });
 onMounted(load);
-onBeforeUnmount(() => window.clearInterval(timer));
+onBeforeUnmount(() => { alive = false; window.clearInterval(timer); });
 </script>
 
 <style scoped>
@@ -290,6 +305,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
 .cf-pill--team { background: rgb(30 136 229 / 0.25); }
 .cf-pill--solo { background: rgb(255 122 26 / 0.25); }
 .cf-pill--good { background: rgb(var(--sfs-success-rgb, 76 199 120) / 0.25); }
+.cf-pill--nuke { background: rgb(255 64 64 / 0.28); }
 .cf-chips { list-style: none; padding: 0; margin: 0.4rem 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .cf-chips li { padding: 0.1rem 0.5rem; border-radius: 999px; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.1); font-size: 0.78rem; }
 .cf-world { display: flex; flex-direction: column; }
