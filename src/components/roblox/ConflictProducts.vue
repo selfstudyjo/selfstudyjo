@@ -5,6 +5,33 @@
       {{ $t('On create.roblox.com open YOUR published experience > Monetization > Developer Products > Create. For each item below: upload its image, copy each field into the form, switch "Item for sale" on, save, then paste the new product ID here. When all IDs are in, copy the Studio script at the bottom and run it once in the Studio command bar, then publish.') }}
     </p>
 
+    <div class="cf-dp__auto">
+      <h4 class="cf-dp__h4">⚡ {{ $t('Create ALL products automatically (recommended)') }}</h4>
+      <ol class="cf-dp__steps">
+        <li>{{ $t('Universe ID: create.roblox.com > Creations > your experience > the "..." menu on its card > Copy Universe ID.') }}</li>
+        <li>{{ $t('API key: create.roblox.com > Open Cloud > API Keys > Create API Key. Name it "Conflict products", Add API System: developer-product, tick read and write, choose your experience, Accepted IP Addresses: 0.0.0.0/0, Save & Generate, then Copy the key.') }}</li>
+        <li>{{ $t('Paste both below and press Create. Every missing product is created with its name, description, price, image and "for sale" on, and its ID is filled in here. Then run the Studio script at the bottom.') }}</li>
+      </ol>
+      <div class="cf-dp__autoRow">
+        <label class="cf-dp__autoField">
+          <span class="cf-dp__label">{{ $t('Universe ID') }}</span>
+          <input v-model.trim="universe" class="cf-dp__input" inputmode="numeric" placeholder="1234567890" @input="saveUniverse" />
+        </label>
+        <label class="cf-dp__autoField">
+          <span class="cf-dp__label">{{ $t('Open Cloud API key (not saved)') }}</span>
+          <input v-model.trim="apiKey" class="cf-dp__input" type="password" autocomplete="off" :placeholder="$t('paste the key')" />
+        </label>
+        <button type="button" class="cf-dp__btn cf-dp__btn--go" :disabled="autoBusy || !universe || !apiKey" @click="createAll">
+          {{ autoBusy ? $t('Creating…') + ' ' + autoDone + '/' + autoTotal : $t('Create missing products') }}
+        </button>
+        <button v-if="autoBusy" type="button" class="cf-dp__btn" @click="autoStop = true">{{ $t('Stop') }}</button>
+      </div>
+      <p v-if="autoMsg" class="cf-dp__autoMsg" :class="{ 'cf-dp__bad': autoFailed }" role="status">{{ autoMsg }}</p>
+      <ul v-if="autoErrors.length" class="cf-dp__errs">
+        <li v-for="e in autoErrors" :key="e.id"><strong>{{ e.name }}</strong>: {{ e.error }}</li>
+      </ul>
+    </div>
+
     <div class="cf-dp__bar">
       <input v-model="q" class="cf-dp__search" type="search" :placeholder="$t('Search items')" :aria-label="$t('Search items')" />
       <span class="cf-dp__progress" role="status">{{ filled }} / {{ items.length }} {{ $t('IDs entered') }}</span>
@@ -76,7 +103,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import type { ConflictItem } from '@/services/robloxKit.service';
+import { robloxKit, type ConflictItem } from '@/services/robloxKit.service';
 
 const props = defineProps<{ items: ConflictItem[] }>();
 const STORE = 'sfs-conflict-product-ids';
@@ -87,6 +114,44 @@ const ids = reactive<Record<string, string>>({});
 const images = reactive<Record<string, string>>({});
 
 const items = computed(() => props.items.filter((i) => !i.free && i.robux > 0));
+const UNI = 'sfs-conflict-universe';
+const universe = ref('');
+const apiKey = ref('');
+const autoBusy = ref(false);
+const autoStop = ref(false);
+const autoDone = ref(0);
+const autoTotal = ref(0);
+const autoMsg = ref('');
+const autoFailed = ref(false);
+const autoErrors = ref<{ id: string; name: string; error: string }[]>([]);
+function saveUniverse() { try { localStorage.setItem(UNI, universe.value); } catch { /* ignore */ } }
+async function createAll() {
+  const todo = items.value.filter((i) => !/^\d{5,}$/.test(ids[i.id] || ''));
+  autoErrors.value = []; autoFailed.value = false; autoStop.value = false;
+  if (!todo.length) { autoMsg.value = 'Every item already has a product ID.'; return; }
+  autoBusy.value = true; autoDone.value = 0; autoTotal.value = todo.length;
+  autoMsg.value = '';
+  for (const it of todo) {
+    if (autoStop.value) break;
+    try {
+      const r = await robloxKit.conflictCreateProduct({ universe_id: universe.value, api_key: apiKey.value, item_id: it.id, image: images[it.id] || draw(it) });
+      if (r.product_id) { ids[it.id] = String(r.product_id); save(); }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      autoErrors.value.push({ id: it.id, name: it.name, error: msg });
+      // a wrong key / universe fails the same way for every item: stop after two in a row
+      if (autoErrors.value.length >= 2 && autoDone.value === 0) { autoFailed.value = true; break; }
+    }
+    autoDone.value += 1;
+    await new Promise((r) => setTimeout(r, 450)); // Roblox allows a few requests per second
+  }
+  autoBusy.value = false;
+  const made = items.value.filter((i) => /^\d{5,}$/.test(ids[i.id] || '')).length;
+  autoMsg.value = autoFailed.value
+    ? 'Stopped: Roblox refused the first requests - check the Universe ID, the API key and its developer-product read + write permission.'
+    : `Done: ${made} of ${items.value.length} items have a product ID. ${autoErrors.value.length ? 'Fix the errors below and press Create again (only missing ones are created).' : 'Now copy the Studio script below.'}`;
+  apiKey.value = '';
+}
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase();
   return s ? items.value.filter((i) => (i.name + ' ' + i.id + ' ' + i.cat).toLowerCase().includes(s)) : items.value;
@@ -191,6 +256,7 @@ function render() { for (const it of items.value) if (!images[it.id]) images[it.
 
 onMounted(() => {
   try { Object.assign(ids, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* ignore */ }
+  try { universe.value = localStorage.getItem(UNI) || ''; } catch { /* ignore */ }
   render();
 });
 watch(items, render);
@@ -229,6 +295,15 @@ watch(items, render);
 .cf-dp__bad { color: var(--sfs-danger-text, #ff6b6b); font-size: 0.8rem; }
 .cf-dp__ok { color: var(--sfs-success-text, #4cc778); font-weight: 800; }
 .cf-dp__script { margin-block-start: 1.2rem; }
+.cf-dp__auto { margin: 0.8rem 0 1rem; padding: 0.9rem 1rem; border-radius: 0.9rem; border: 2px solid var(--sfs-accent, #ff8a1f);
+  background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.07); }
+.cf-dp__steps { margin: 0.3rem 0 0.7rem; padding-inline-start: 1.2rem; display: grid; gap: 0.3rem; font-size: 0.92rem; }
+.cf-dp__autoRow { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; }
+.cf-dp__autoField { display: grid; gap: 0.25rem; flex: 1 1 14rem; min-inline-size: 0; }
+.cf-dp__btn--go { background: var(--sfs-accent, #ff8a1f); color: var(--sfs-on-accent, #1a0e04); border-color: transparent; }
+.cf-dp__btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.cf-dp__autoMsg { margin: 0.6rem 0 0; font-weight: 700; }
+.cf-dp__errs { margin: 0.4rem 0 0; padding-inline-start: 1.2rem; font-size: 0.85rem; color: var(--sfs-danger-text, #ff8a8a); }
 .cf-dp__code { inline-size: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 0.8rem; padding: 0.7rem; border-radius: 0.6rem;
   background: #0f1422; color: #d7e3ff; border: 1px solid rgb(255 255 255 / 0.15); direction: ltr; resize: vertical; }
 .cf-dp__row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block-start: 0.5rem; }

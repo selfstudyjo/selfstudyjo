@@ -253,6 +253,11 @@ class RobloxKitService {
     return apiService.get(await this.base(), '/api/roblox/kit/conflict/export', conflictHeaders());
   }
 
+  /** Create ONE developer product on Roblox through Open Cloud (the key is used for this call only, never stored). */
+  async conflictCreateProduct(body: { universe_id: string; api_key: string; item_id: string; image?: string }): Promise<{ item_id: string; product_id: number }> {
+    return apiService.post(await this.base(), '/api/roblox/kit/conflict/products/create', body, conflictHeaders());
+  }
+
   /** Download an export result as a file. */
   save(ex: KitExport): void {
     let blob: Blob;
