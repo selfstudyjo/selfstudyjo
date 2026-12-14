@@ -181,6 +181,8 @@ const SKINS: Record<string, Component> = {
   prometheus: lazy(() => import('./sre/PrometheusApp.vue')),
   grafanaslo: lazy(() => import('./sre/GrafanaSlo.vue')),
   pagerduty: lazy(() => import('./sre/PagerDutyApp.vue')),
+  sentinel: lazy(() => import('./soc/SentinelApp.vue')),
+  snowsir: lazy(() => import('./soc/SnowSirApp.vue')),
   cockpit: lazy(() => import('./sre/CockpitApp.vue')),
   // The twelve enterprise consoles of SRE labs 19-30: one data-driven component.
   cloudctl: lazy(() => import('./enterprise/EnterpriseConsole.vue')),
@@ -238,6 +240,8 @@ const DEFAULT_LOCATIONS: Record<string, string> = {
   prometheus: 'http://mon-1:9090/graph',
   grafanaslo: 'http://grafana.shopfront.internal:3000/a/grafana-slo-app/manage-slos',
   pagerduty: 'https://shopfront.pagerduty.com/incidents',
+  sentinel: 'https://security.microsoft.com/alerts',
+  snowsir: 'https://aeronova.service-now.com/now/sir/list/sn_si_incident',
   cockpit: 'https://mon-1.shopfront.internal:9090/dashboard',
   cloudctl: 'https://cloudctl.shopfront.internal/workspaces/hybrid',
   updatemgr: 'https://updates.shopfront.internal/patching/ring-prod',

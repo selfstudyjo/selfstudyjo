@@ -25,7 +25,7 @@ import type { LocaleId } from '@/i18n/locales';
 
 /** The menu's groups, in the order they are drawn. Matches app 11's GROUPS. */
 export const GROUPS = [
-    'cloud', 'data', 'devops', 'programming', 'web', 'ai', 'management',
+    'cloud', 'data', 'devops', 'security', 'programming', 'web', 'ai', 'management',
     'networking', 'hardware',
 ] as const;
 

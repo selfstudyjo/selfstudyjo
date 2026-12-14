@@ -22,6 +22,7 @@ export function groupLabel(group: string): string {
         case 'web': return t('Web & mobile');
         case 'ai': return t('AI');
         case 'management': return t('Management');
+        case 'security': return t('Security');
         case 'networking': return t('Networking');
         case 'hardware': return t('Hardware');
         default: return group;
