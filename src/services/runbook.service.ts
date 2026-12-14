@@ -26,6 +26,14 @@ export interface Runbook {
      */
     course_id?: string;
     lesson_id?: string;
+    /**
+     * The document this runbook solves (an exam paper), opened in a window on
+     * the runbook page: a URL to the PDF and a clean transcription in the lesson
+     * notation. `''` / absent on every runbook that has none.
+     */
+    document_url?: string;
+    document_title?: string;
+    document_text?: string;
     sections?: RunBookSection[];
 }
 

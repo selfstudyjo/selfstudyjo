@@ -62,6 +62,11 @@
                      here="runbook" :course-id="runbook.course_id" :lesson-id="runbook.lesson_id"
                      :heading="$t('Related to this lesson')" />
 
+        <!-- The exam paper (or lab sheet) this runbook solves, in a window. -->
+        <RunbookDocument v-if="runbook.document_url || runbook.document_text"
+                         :url="runbook.document_url" :title="runbook.document_title"
+                         :text="runbook.document_text" />
+
         <!-- Sections -->
         <div class="sections-container">
           <div
@@ -146,6 +151,7 @@ import { computed, ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ReadAloud from '@/components/ReadAloud.vue';
 import LessonTrail from '@/components/LessonTrail.vue';
+import RunbookDocument from '@/components/runbook/RunbookDocument.vue';
 import { td } from '@/i18n/runtime';
 import { runbookService, type Runbook, type RunBookSection } from '@/services/runbook.service';
 

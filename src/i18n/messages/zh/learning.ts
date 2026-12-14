@@ -685,6 +685,12 @@ const learning: Catalogue = {
     '{v0}% ({v1} attempts)': '{v0}%（{v1} 次尝试）',
     'Practice now - no appointment, no certificate': '立即练习——无需预约，不颁发证书',
     'Practice now': '立即练习',
+    // The exam paper window on a runbook (RunbookDocument.vue)
+    'View the exam paper': '查看试卷',
+    'Original PDF': '原始 PDF',
+    'Open in a new tab': '在新标签页中打开',
+    'Exam paper': '试卷',
+    'Close this window to follow the solution steps one by one.': '关闭此窗口，逐步按照解答步骤操作。',
 };
 
 export default learning;

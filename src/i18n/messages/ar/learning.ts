@@ -711,6 +711,12 @@ const learning: Catalogue = {
     '{v0}% ({v1} attempts)': '{v0}% ({v1} محاولات)',
     'Practice now - no appointment, no certificate': 'تدرّب الآن — بلا موعد وبلا شهادة',
     'Practice now': 'تدرّب الآن',
+    // The exam paper window on a runbook (RunbookDocument.vue)
+    'View the exam paper': 'عرض ورقة الاختبار',
+    'Original PDF': 'ملف PDF الأصلي',
+    'Open in a new tab': 'فتح في علامة تبويب جديدة',
+    'Exam paper': 'ورقة الاختبار',
+    'Close this window to follow the solution steps one by one.': 'أغلق هذه النافذة لتتبع خطوات الحل واحدة تلو الأخرى.',
 };
 
 export default learning;
