@@ -233,11 +233,12 @@ export function paintScreen(ctx: CanvasRenderingContext2D, paint: Paint): Rect {
     return target;
 }
 
-type BenchMode = 'console' | 'query' | 'files' | 'web';
+type BenchMode = 'console' | 'query' | 'files' | 'web' | 'browser';
 
 /** Which workbench tool a section drives, read from its own steps. */
 export function benchMode(section: GuiSection): BenchMode {
     const targets = section.steps.map(s => s.target);
+    if (targets.includes('Address')) return 'browser';
     if (targets.includes('Command line') || targets.includes('Enter')) return 'console';
     if (targets.includes('Query editor') || targets.includes('Run')) return 'query';
     if (section.steps.some(s => /web|html/i.test(s.nav || '') || /HTML|CSS|JavaScript/.test(s.target))) return 'web';
@@ -301,7 +302,35 @@ function paintWorkbench(ctx: CanvasRenderingContext2D, paint: Paint): Rect {
         tx += w + 8;
     }
     const box: Rect = { x: 22, y: 122, w: CW - 44, h: CH - 144 };
-    if (mode === 'console') {
+    if (mode === 'browser') {
+        ctx.fillStyle = '#ffffff';
+        rr(ctx, box.x, box.y, box.w, box.h, 12); ctx.fill();
+        ctx.fillStyle = '#f1f3f4'; ctx.fillRect(box.x, box.y + 12, box.w, 56);
+        const bar: Rect = { x: box.x + 70, y: box.y + 22, w: box.w - 240, h: 38 };
+        ctx.fillStyle = '#ffffff'; rr(ctx, bar.x, bar.y, bar.w, bar.h, 19); ctx.fill();
+        ctx.strokeStyle = step.target === 'Address' ? brand : '#dadce0'; ctx.lineWidth = 2; ctx.stroke();
+        text(ctx, '⟳', box.x + 28, box.y + 41, 22, '#5f6368', 400);
+        const addr = 'http://127.0.0.1:8000' + (typedText || '');
+        mono(ctx, addr, bar.x + 18, bar.y + 19, 17, '#202124', bar.w - 36);
+        if (step.target === 'Address') target = bar;
+        if (step.target === 'Enter') {
+            const k: Rect = { x: bar.x + bar.w + 14, y: bar.y, w: 120, h: 38 };
+            ctx.fillStyle = paint.pressed ? brand : '#e8eaed'; rr(ctx, k.x, k.y, k.w, k.h, 8); ctx.fill();
+            text(ctx, 'Enter ⏎', k.x + 22, k.y + 19, 16, paint.pressed ? '#fff' : '#202124', 600, 90);
+            target = k;
+        }
+        const page: Rect = { x: box.x + 30, y: box.y + 96, w: box.w - 60, h: box.h - 120 };
+        if (done) {
+            text(ctx, 'Your page', page.x, page.y + 20, 30, '#202124', 700, page.w);
+            ['Rendered by your view and template, live.', 'ID   Title                    Author'].forEach((l, i) =>
+                mono(ctx, l, page.x, page.y + 80 + i * 40, 17, i ? '#3c4043' : '#5f6368', page.w));
+            for (let r = 0; r < 3; r += 1) { ctx.fillStyle = r % 2 ? '#f8f9fa' : '#ffffff'; ctx.fillRect(page.x, page.y + 140 + r * 40, page.w, 38);
+                mono(ctx, String(r + 1) + '    row from your data', page.x + 4, page.y + 159 + r * 40, 16, '#202124', page.w); }
+            if (step.action === 'see') target = page;
+        } else {
+            text(ctx, 'Type the address, then press Enter', page.x, page.y + 40, 20, '#9aa0a6', 500, page.w);
+        }
+    } else if (mode === 'console') {
         ctx.fillStyle = '#0b1020';
         rr(ctx, box.x, box.y, box.w, box.h, 12); ctx.fill();
         ctx.strokeStyle = '#1f2a44'; ctx.lineWidth = 2; ctx.stroke();

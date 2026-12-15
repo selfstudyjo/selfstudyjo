@@ -1,0 +1,359 @@
+{
+ "skin": "testrail",
+ "product": "Test Management",
+ "brand": "#65c179",
+ "top": "TestRail",
+ "nav": [
+  "Dashboard",
+  "Requirements",
+  "Test Cases",
+  "Risks",
+  "Exploratory"
+ ],
+ "recipes": [
+  {
+   "id": "case-add",
+   "title": "Add a test case",
+   "match": "qa case add(?=.*?--id [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--req [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--technique [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--input [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--expected [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--title [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?",
+   "steps": [
+    {
+     "say": "Open Test Cases.",
+     "screen": "Test Cases",
+     "zone": "nav",
+     "action": "click",
+     "target": "Test Cases",
+     "nav": "Test Cases"
+    },
+    {
+     "say": "Press + Add Test Case.",
+     "screen": "Test Cases",
+     "zone": "toolbar",
+     "action": "click",
+     "target": "+ Add Test Case",
+     "nav": "Test Cases"
+    },
+    {
+     "say": "Type the ID: {1}",
+     "screen": "New test case",
+     "zone": "dialog",
+     "action": "type",
+     "target": "ID",
+     "nav": "Test Cases",
+     "value": "{1}",
+     "optional": true
+    },
+    {
+     "say": "Type the Title: {6}",
+     "screen": "New test case",
+     "zone": "dialog",
+     "action": "type",
+     "target": "Title",
+     "nav": "Test Cases",
+     "value": "{6}",
+     "optional": true
+    },
+    {
+     "say": "Choose the Requirement: {2}.",
+     "screen": "New test case",
+     "zone": "dialog",
+     "action": "select",
+     "target": "Requirement",
+     "nav": "Test Cases",
+     "value": "{2}",
+     "optional": true
+    },
+    {
+     "say": "Choose the Technique: {3}.",
+     "screen": "New test case",
+     "zone": "dialog",
+     "action": "select",
+     "target": "Technique",
+     "nav": "Test Cases",
+     "value": "{3}",
+     "optional": true
+    },
+    {
+     "say": "Type the Input: {4}",
+     "screen": "New test case",
+     "zone": "dialog",
+     "action": "type",
+     "target": "Input",
+     "nav": "Test Cases",
+     "value": "{4}",
+     "optional": true
+    },
+    {
+     "say": "Type the Expected result: {5}",
+     "screen": "New test case",
+     "zone": "dialog",
+     "action": "type",
+     "target": "Expected",
+     "nav": "Test Cases",
+     "value": "{5}",
+     "optional": true
+    },
+    {
+     "say": "Press Add Test Case.",
+     "screen": "New test case",
+     "zone": "dialog",
+     "action": "click",
+     "target": "Add Test Case",
+     "nav": "Test Cases"
+    }
+   ],
+   "verify": "The case is listed, and Coverage by requirement counts it."
+  },
+  {
+   "id": "case-run",
+   "title": "Run test cases",
+   "match": "qa case run(?: (--all|[\\w, -]+))?",
+   "steps": [
+    {
+     "say": "Open Test Cases.",
+     "screen": "Test Cases",
+     "zone": "nav",
+     "action": "click",
+     "target": "Test Cases",
+     "nav": "Test Cases"
+    },
+    {
+     "say": "Tick the cases to run ({1}), or skip this to run them all.",
+     "screen": "Test Cases",
+     "zone": "main",
+     "action": "check",
+     "target": "Select",
+     "nav": "Test Cases",
+     "optional": true
+    },
+    {
+     "say": "Press Run selected (or Run all).",
+     "screen": "Test Cases",
+     "zone": "toolbar",
+     "action": "click",
+     "target": "Run all",
+     "nav": "Test Cases"
+    },
+    {
+     "say": "Read Passed / Failed per case and the Progress bar on the Dashboard.",
+     "screen": "Test Cases",
+     "zone": "main",
+     "action": "see",
+     "target": "Results",
+     "nav": "Test Cases"
+    }
+   ],
+   "verify": "Every case shows passed or failed."
+  },
+  {
+   "id": "case-list",
+   "title": "Review the test cases",
+   "match": "qa case list\\b",
+   "steps": [
+    {
+     "say": "Open Test Cases.",
+     "screen": "Test Cases",
+     "zone": "nav",
+     "action": "click",
+     "target": "Test Cases",
+     "nav": "Test Cases"
+    },
+    {
+     "say": "Read the table: ID, requirement, technique, input and expected result.",
+     "screen": "Test Cases",
+     "zone": "main",
+     "action": "see",
+     "target": "Cases",
+     "nav": "Test Cases"
+    }
+   ],
+   "verify": "The list matches what the console prints."
+  },
+  {
+   "id": "risk-add",
+   "title": "Add a risk",
+   "match": "qa risk add(?=.*?--area [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--likelihood [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--impact [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--note [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?",
+   "steps": [
+    {
+     "say": "Open Risks.",
+     "screen": "Risks",
+     "zone": "nav",
+     "action": "click",
+     "target": "Risks",
+     "nav": "Risks"
+    },
+    {
+     "say": "Type the Area: {1}",
+     "screen": "Add risk",
+     "zone": "main",
+     "action": "type",
+     "target": "Area",
+     "nav": "Risks",
+     "value": "{1}"
+    },
+    {
+     "say": "Set Likelihood (1-5): {2}",
+     "screen": "Add risk",
+     "zone": "main",
+     "action": "select",
+     "target": "Likelihood (1-5)",
+     "nav": "Risks",
+     "value": "{2}",
+     "optional": true
+    },
+    {
+     "say": "Set Impact (1-5): {3}",
+     "screen": "Add risk",
+     "zone": "main",
+     "action": "select",
+     "target": "Impact (1-5)",
+     "nav": "Risks",
+     "value": "{3}",
+     "optional": true
+    },
+    {
+     "say": "Type the Note: {4}",
+     "screen": "Add risk",
+     "zone": "main",
+     "action": "type",
+     "target": "Note",
+     "nav": "Risks",
+     "value": "{4}",
+     "optional": true
+    },
+    {
+     "say": "Press Save risk.",
+     "screen": "Add risk",
+     "zone": "main",
+     "action": "click",
+     "target": "Save risk",
+     "nav": "Risks"
+    }
+   ],
+   "verify": "The risk appears in the Risk matrix at likelihood x impact."
+  },
+  {
+   "id": "risk-list",
+   "title": "Review the risk matrix",
+   "match": "qa risk list\\b",
+   "steps": [
+    {
+     "say": "Open Risks.",
+     "screen": "Risks",
+     "zone": "nav",
+     "action": "click",
+     "target": "Risks",
+     "nav": "Risks"
+    },
+    {
+     "say": "Read the Risk matrix: the top-right cells are tested first.",
+     "screen": "Risks",
+     "zone": "main",
+     "action": "see",
+     "target": "Risk matrix",
+     "nav": "Risks"
+    }
+   ],
+   "verify": "Every risk is placed by likelihood and impact."
+  },
+  {
+   "id": "explore-start",
+   "title": "Start an exploratory session",
+   "match": "qa explore start(?=.*?--charter [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?(?=.*?--timebox [\"']?([^\"'\\s][^\"']*?)[\"']?(?:\\s+--|\\s+-\\s|\\s*$))?",
+   "steps": [
+    {
+     "say": "Open Exploratory.",
+     "screen": "Exploratory",
+     "zone": "nav",
+     "action": "click",
+     "target": "Exploratory",
+     "nav": "Exploratory"
+    },
+    {
+     "say": "Type the Charter: {1}",
+     "screen": "Start a session",
+     "zone": "main",
+     "action": "type",
+     "target": "Charter",
+     "nav": "Exploratory",
+     "value": "{1}"
+    },
+    {
+     "say": "Set the Timebox (min): {2}",
+     "screen": "Start a session",
+     "zone": "main",
+     "action": "type",
+     "target": "Timebox (min)",
+     "nav": "Exploratory",
+     "value": "{2}",
+     "optional": true
+    },
+    {
+     "say": "Press Start session.",
+     "screen": "Start a session",
+     "zone": "main",
+     "action": "click",
+     "target": "Start session",
+     "nav": "Exploratory"
+    }
+   ],
+   "verify": "The session is running; notes are timestamped."
+  },
+  {
+   "id": "explore-note",
+   "title": "Add a session note",
+   "match": "qa explore note [\"']([^\"']+)[\"']",
+   "steps": [
+    {
+     "say": "Open Exploratory (a session must be running).",
+     "screen": "Exploratory",
+     "zone": "nav",
+     "action": "click",
+     "target": "Exploratory",
+     "nav": "Exploratory"
+    },
+    {
+     "say": "Type what you tried and saw: {1}",
+     "screen": "Session",
+     "zone": "main",
+     "action": "type",
+     "target": "What you tried and what you saw",
+     "nav": "Exploratory",
+     "value": "{1}"
+    },
+    {
+     "say": "Press Add note.",
+     "screen": "Session",
+     "zone": "main",
+     "action": "click",
+     "target": "Add note",
+     "nav": "Exploratory"
+    }
+   ],
+   "verify": "The note is listed under the session."
+  },
+  {
+   "id": "explore-stop",
+   "title": "Stop the session",
+   "match": "qa explore stop\\b",
+   "steps": [
+    {
+     "say": "Open Exploratory.",
+     "screen": "Exploratory",
+     "zone": "nav",
+     "action": "click",
+     "target": "Exploratory",
+     "nav": "Exploratory"
+    },
+    {
+     "say": "Press Stop session and read the summary under Sessions.",
+     "screen": "Session",
+     "zone": "main",
+     "action": "click",
+     "target": "Stop session",
+     "nav": "Exploratory"
+    }
+   ],
+   "verify": "The session moves to Sessions with its notes."
+  }
+ ]
+}

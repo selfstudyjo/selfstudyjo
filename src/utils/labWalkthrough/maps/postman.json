@@ -1,0 +1,98 @@
+{
+ "skin": "postman",
+ "product": "Postman",
+ "brand": "#ff6c37",
+ "top": "Postman",
+ "nav": [
+  "Collections",
+  "Environments",
+  "History"
+ ],
+ "recipes": [
+  {
+   "id": "newman",
+   "title": "Run the collection in the Collection Runner",
+   "match": "newman run (\\S+)(?: -e (\\S+))?",
+   "steps": [
+    {
+     "say": "Open the Collection Runner tab.",
+     "screen": "Collection Runner",
+     "zone": "tab",
+     "action": "click",
+     "target": "Collection Runner",
+     "nav": "Collections"
+    },
+    {
+     "say": "Choose the Collection: {1}",
+     "screen": "Collection Runner",
+     "zone": "main",
+     "action": "select",
+     "target": "Collection",
+     "nav": "Collections",
+     "value": "{1}"
+    },
+    {
+     "say": "Choose the Environment: {2}",
+     "screen": "Collection Runner",
+     "zone": "main",
+     "action": "select",
+     "target": "Environment",
+     "nav": "Environments",
+     "value": "{2}",
+     "optional": true
+    },
+    {
+     "say": "Press Run and read each request and its tests: green passed, red failed.",
+     "screen": "Collection Runner",
+     "zone": "main",
+     "action": "click",
+     "target": "Run",
+     "nav": "Collections"
+    }
+   ],
+   "verify": "The run summary shows requests, assertions passed and failed."
+  },
+  {
+   "id": "http",
+   "title": "Send a request",
+   "match": "qa http (GET|POST|PUT|PATCH|DELETE) (\\S+)",
+   "steps": [
+    {
+     "say": "Open the Request tab.",
+     "screen": "Request",
+     "zone": "tab",
+     "action": "click",
+     "target": "Request",
+     "nav": "Collections"
+    },
+    {
+     "say": "Choose the Method: {1}.",
+     "screen": "Request",
+     "zone": "toolbar",
+     "action": "select",
+     "target": "Method",
+     "nav": "Collections",
+     "value": "{1}"
+    },
+    {
+     "say": "Type the URL: {2}",
+     "screen": "Request",
+     "zone": "toolbar",
+     "action": "type",
+     "target": "URL",
+     "nav": "Collections",
+     "value": "{2}"
+    },
+    {
+     "say": "Press Send and read the status code, time and body.",
+     "screen": "Request",
+     "zone": "toolbar",
+     "action": "click",
+     "target": "Send",
+     "nav": "Collections"
+    }
+   ],
+   "verify": "The response panel shows status, headers and body."
+  }
+ ]
+}

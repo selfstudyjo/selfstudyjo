@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
   SCENE_KINDS, briefProse, fillCaptures, findRecipeHits, guiSections, labFlow, layoutDiagram,
-  rankNodes, resolveRecipe, searchTerms, stepCommands, workbenchSections, wrapLabel, type Diagram, type WalkthroughMap,
+  rankNodes, resolveRecipe, searchTerms, stepCommands, workbenchSections, browserPath, proseFile, netsimSections, wrapLabel, type Diagram, type WalkthroughMap,
 } from '@/utils/labDocs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -109,6 +109,20 @@ check('bench: a portal match suppresses the fallback', guiSections(task, [...too
 check('bench: no console, no fallback', workbenchSections(benchTask, [{ id: 'files', label: 'Files', kind: 'editor' }]).length === 0);
 check('bench: an unquoted "Type:" command is read', stepCommands('Type: python manage.py migrate').join() === 'python manage.py migrate');
 check('bench: prose after Run: is not a command', stepCommands('Run it and check each country appears once.').length === 0);
+check('bench: a browser path from a URL', browserPath('Open http://127.0.0.1:8000/books/123 and more in the Browser.') === '/books/123');
+check('bench: a browser path from prose', browserPath('In the Browser open /books/search/, type delivery.') === '/books/search/');
+check('bench: a prose file edit', proseFile('In apps/bookmodule/urls.py add path(...)') === 'apps/bookmodule/urls.py');
+check('bench: no edit verb, no file', proseFile('Read views.py carefully.') === '');
+const proseTask = { id: 'p', title: 'P', instructions: { steps: ['In views.py write viewbook(request, bookId).', 'In the Browser open /books/123.', 'Press Check my work.'] } };
+const proseBench = workbenchSections(proseTask, [...benchTools, { id: 'web', label: 'Browser', kind: 'preview' }]);
+check('bench: prose steps give Files then Browser sections', proseBench.length === 2 && proseBench[0].toolId === 'files' && proseBench[1].toolId === 'web'
+  && proseBench[1].steps.some(s => s.value === '/books/123'), JSON.stringify(proseBench.map(p => p.title)));
+const nsTask = { id: 'n', title: 'N', instructions: { steps: ['Place a switch and four PCs; cable each PC to the switch.', 'On the switch: vlan 10, vlan 20.', 'Press Check my work.'] } };
+const ns = netsimSections(nsTask, [{ id: 'netsim', label: 'Network Simulator', kind: 'external' }]);
+check('netsim: one canvas section from the steps', ns.length === 1 && ns[0].steps.length === 3);
+check('netsim: cabling uses Connect devices', ns[0]?.steps[1].target === 'Connect devices');
+check('netsim: device config goes to Properties with the value', ns[0]?.steps[2].value === 'vlan 10, vlan 20.');
+check('netsim: no netsim tool, no section', netsimSections(nsTask, benchTools).length === 0);
 check('bench: fenced block is one command', stepCommands('Run:\n```\nline one\nline two\n```').length === 1);
 
 // --- every recipe map, compiled with the browser's regex engine ---------------

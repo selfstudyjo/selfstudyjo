@@ -1,0 +1,70 @@
+{
+ "skin": "qamobile",
+ "product": "Mobile Simulator",
+ "brand": "#34a853",
+ "top": "Mobile Simulator",
+ "nav": [
+  "Devices",
+  "Page",
+  "Console"
+ ],
+ "recipes": [
+  {
+   "id": "device",
+   "title": "Pick a device",
+   "match": "qa (?:ui device|try checkout --device) [\"']?([^\"']+?)[\"']?(?=\\s+-\\s|\\s*$)",
+   "steps": [
+    {
+     "say": "Open the device list.",
+     "screen": "Mobile Simulator",
+     "zone": "toolbar",
+     "action": "click",
+     "target": "Device",
+     "nav": "Devices"
+    },
+    {
+     "say": "Choose the device: {1}",
+     "screen": "Mobile Simulator",
+     "zone": "toolbar",
+     "action": "select",
+     "target": "Device",
+     "nav": "Devices",
+     "value": "{1}"
+    },
+    {
+     "say": "Look at the page at that size: cut-off buttons and overlaps are the bugs to find.",
+     "screen": "Mobile Simulator",
+     "zone": "main",
+     "action": "see",
+     "target": "Page",
+     "nav": "Page"
+    }
+   ],
+   "verify": "The phone frame resizes to the device."
+  },
+  {
+   "id": "devices",
+   "title": "List the devices",
+   "match": "qa devices\\b",
+   "steps": [
+    {
+     "say": "Open the device list.",
+     "screen": "Mobile Simulator",
+     "zone": "toolbar",
+     "action": "click",
+     "target": "Device",
+     "nav": "Devices"
+    },
+    {
+     "say": "Read the sizes and platforms of each device.",
+     "screen": "Mobile Simulator",
+     "zone": "toolbar",
+     "action": "see",
+     "target": "Devices",
+     "nav": "Devices"
+    }
+   ],
+   "verify": "Every simulated device is listed."
+  }
+ ]
+}

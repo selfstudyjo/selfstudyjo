@@ -509,7 +509,7 @@ export function guiSections(task: TaskLike, tools: ToolLike[], maps: Record<stri
     // Nothing else covers it: show where to click and type in the lab's OWN
     // workbench, step by step - never a dead end saying "use the terminal".
     if (!sections.length) {
-        for (const section of workbenchSections(task, tools)) push(section);
+        for (const section of [...netsimSections(task, tools), ...workbenchSections(task, tools)]) push(section);
     }
     return sections;
 }
@@ -561,6 +561,57 @@ function toolNamed(step: string, tools: ToolLike[]): ToolLike | null {
     return null;
 }
 
+/**
+ * The Network Simulator canvas, step by step: each of the task's written steps
+ * becomes the matching studio action - drag from the Devices palette, the
+ * Connect devices tool, double-click a device for its Properties / Terminal,
+ * Ping from the Simulation panel. Labels are the ones the studio draws.
+ */
+export function netsimSections(task: TaskLike, tools: ToolLike[]): GuiSection[] {
+    const tool = tools.find(t => t.id === 'netsim');
+    const steps = (task.instructions?.steps || []).filter(x => !/check my work/i.test(x));
+    if (!tool || !steps.length) return [];
+    const nav = ['Devices', 'Canvas', 'Properties', 'Terminal', 'Simulation'];
+    const out: GuiStep[] = [{ say: `Open the ${tool.label} tab.`, screen: 'Canvas', nav: 'Canvas', zone: 'tab', action: 'click', target: tool.label }];
+    for (const raw of steps) {
+        const step = raw.replace(/`/g, '');
+        const say = step.length > 158 ? step.slice(0, 155) + '...' : step;
+        const colon = step.match(/^[^:]{2,40}:\s*(.+)$/);
+        if (/\b(cable|connect|link|plug)\b/i.test(step)) {
+            out.push({ say: 'Pick Connect devices in the toolbar (C), click the first device, then the second. ' + say, screen: 'Canvas', nav: 'Canvas', zone: 'toolbar', action: 'click', target: 'Connect devices' });
+        } else if (/\b(place|add|drag|drop|put)\b/i.test(step)) {
+            out.push({ say: 'Drag each device from the Devices palette onto the canvas. ' + say, screen: 'Canvas', nav: 'Devices', zone: 'nav', action: 'drag', target: 'Devices' });
+        } else if (/\bping|traceroute|test|reach\b/i.test(step)) {
+            out.push({ say: 'Use Ping from the Simulation panel (or type it in the device Terminal). ' + say, screen: 'Simulation', nav: 'Simulation', zone: 'panel', action: 'click', target: 'Ping' });
+        } else {
+            out.push({ say: 'Double-click the device to open it, then set it in Properties or type it in its Terminal. ' + say, screen: 'Properties', nav: 'Properties', zone: 'panel', action: 'type', target: 'Properties', value: colon ? colon[1] : '...' });
+        }
+        if (out.length >= 9) break;
+    }
+    if (out.length < 2) return [];
+    return [{ skin: 'netsim', toolId: tool.id, product: tool.label, brand: '#0e7490', top: tool.label, nav,
+        title: 'Build it on the canvas', command: 'the topology on the canvas', steps: out,
+        verify: 'Hover a link: green means up. Then press Check my work - it reads the topology you built.' }];
+}
+
+/** A path a prose step opens in the browser: "/books/search/" or "http://127.0.0.1:8000/books/123". */
+export function browserPath(step: string): string {
+    const url = step.match(/https?:\/\/[^\s/]+(\/[^\s,;)]*)/);
+    if (url) return url[1].replace(/[.]$/, '') || '/';
+    const path = step.match(/(?:^|[\s(`])(\/[\w./<>{}?=&-]*)/);
+    return path ? path[1].replace(/[.]$/, '') : '';
+}
+
+const FILE_EXT = /(?:^|[\s(])((?:[\w.-]+\/)*[\w-]+\.(?:py|html|css|js|ts|json|ya?ml|txt|md|tf|sql|java|luau|lua|sh|cfg|ini|toml|xml|j2|pp|rb|vue))\b/;
+const EDIT_VERB = /\b(write|add|create|edit|change|replace|update|put|define|register|import|fill)\b/i;
+
+/** A file a prose step edits: "In apps/bookmodule/urls.py add ..." -> apps/bookmodule/urls.py. */
+export function proseFile(step: string): string {
+    if (!EDIT_VERB.test(step)) return '';
+    const m = step.match(FILE_EXT);
+    return m ? m[1] : '';
+}
+
 /** Commands written in a step: backticked text that reads as something to type. */
 export function stepCommands(step: string): string[] {
     const out: string[] = [];
@@ -600,10 +651,41 @@ export function workbenchSections(task: TaskLike, tools: ToolLike[]): GuiSection
     const out: GuiSection[] = [];
     let current: ToolLike = consoles[0];
     const seen = new Set<string>();
+    const preview = tools.find(t => t.kind === 'preview');
     for (const step of task.instructions?.steps || []) {
         const named = toolNamed(step, tools);
         if (named && (named.kind === 'console' || named.kind === 'query')) current = named;
-        for (const command of stepCommands(step)) {
+        const commands = stepCommands(step);
+        if (!commands.length) {
+            // Prose steps: "In the Browser open /books/search/ ..." and
+            // "In views.py write ..." have a real GUI too.
+            const url = preview && (named === preview || /\bbrowser\b/i.test(step) || /https?:\/\/(?:127\.0\.0\.1|localhost)\b/.test(step)) ? browserPath(step) : '';
+            const file = !url && editor ? proseFile(step) : '';
+            const key = url ? 'url:' + url : file ? 'file:' + file : '';
+            if (key && !seen.has(key) && out.length < MAX_GUI_SECTIONS) {
+                seen.add(key);
+                const base = { brand: WORKBENCH_BRAND, nav, verify: '' };
+                if (url && preview) {
+                    out.push({ ...base, skin: 'workspace', toolId: preview.id, product: preview.label, top: preview.label,
+                        title: `Open ${url} in the ${preview.label}`, command: url, steps: [
+                            { say: `Open the ${preview.label} tab.`, screen: preview.label, nav: preview.label, zone: 'tab', action: 'click', target: preview.label },
+                            { say: `Click the Address bar and type: ${url}`, screen: preview.label, nav: preview.label, zone: 'top', action: 'type', target: 'Address', value: url },
+                            { say: 'Press Enter. The page is rendered by your own code, live.', screen: preview.label, nav: preview.label, zone: 'top', action: 'click', target: 'Enter' },
+                            { say: step.length > 150 ? 'Do what the step says on the page (fill in, tick, submit) and read the result.' : step,
+                              screen: preview.label, nav: preview.label, zone: 'main', action: 'see', target: 'Page' },
+                        ], verify: 'The page shows what the task asks; the SQL panel under it lists the queries it ran.' });
+                } else if (file && editor) {
+                    out.push({ ...base, skin: 'workspace', toolId: editor.id, product: editor.label, top: editor.label,
+                        title: `Edit ${file} in ${editor.label}`, command: file, steps: [
+                            { say: `Open the ${editor.label} tab.`, screen: 'Explorer', nav: editor.label, zone: 'tab', action: 'click', target: editor.label },
+                            { say: `Click ${file} in the tree (New File creates it if it is not there yet).`, screen: 'Explorer', nav: editor.label, zone: 'main', action: 'click', target: file },
+                            { say: step.length > 150 ? step.slice(0, 147) + '...' : step, screen: file, nav: editor.label, zone: 'editor', action: 'type', target: 'File contents', value: '...' },
+                            { say: 'Press Save (or Ctrl+S).', screen: file, nav: editor.label, zone: 'toolbar', action: 'click', target: 'Save' },
+                        ], verify: 'The file is saved; the next command or page load uses it.' });
+                }
+            }
+        }
+        for (const command of commands) {
             if (seen.has(command) || out.length >= MAX_GUI_SECTIONS) continue;
             seen.add(command);
             const firstLine = command.split('\n')[0].trim();
