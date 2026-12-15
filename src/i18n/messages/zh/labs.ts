@@ -1367,6 +1367,7 @@ const labs: Catalogue = {
     'Search terms': '搜索术语',
     'Search the whole glossary': '搜索整个术语表',
     'Speed': '速度',
+    'This step has no point-and-click product in this lab, so here is exactly where to click and what to type in the lab workbench - watch it, then do it yourself.': '本实验中这一步没有图形化产品，下面准确演示在实验工作台中点击哪里、输入什么——先观看，再亲手完成。',
     'The same task, done by clicking. Watch the walkthrough, or step through it with the list - then open the tool and do it yourself.': '同一个任务，用点击来完成。观看演示，或通过列表逐步查看——然后打开工具亲手完成。',
     'The tools in this lab': '本实验中的工具',
     'Think of it like this': '可以这样理解',

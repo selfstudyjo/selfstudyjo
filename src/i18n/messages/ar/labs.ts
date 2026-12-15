@@ -1379,6 +1379,7 @@ const labs: Catalogue = {
     'Search terms': 'ابحث في المصطلحات',
     'Search the whole glossary': 'ابحث في المسرد كاملًا',
     'Speed': 'السرعة',
+    'This step has no point-and-click product in this lab, so here is exactly where to click and what to type in the lab workbench - watch it, then do it yourself.': 'لا يوجد منتج بواجهة رسومية لهذه الخطوة في هذا المختبر، لذلك إليك بالضبط أين تنقر وماذا تكتب في أدوات المختبر - شاهد ثم نفّذ بنفسك.',
     'The same task, done by clicking. Watch the walkthrough, or step through it with the list - then open the tool and do it yourself.': 'المهمة نفسها، بالنقر. شاهد الشرح أو تنقّل بين خطواته من القائمة - ثم افتح الأداة ونفّذها بنفسك.',
     'The tools in this lab': 'الأدوات في هذا المختبر',
     'Think of it like this': 'فكّر فيها هكذا',

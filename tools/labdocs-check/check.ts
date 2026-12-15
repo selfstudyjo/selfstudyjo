@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
   SCENE_KINDS, briefProse, fillCaptures, findRecipeHits, guiSections, labFlow, layoutDiagram,
-  rankNodes, resolveRecipe, searchTerms, wrapLabel, type Diagram, type WalkthroughMap,
+  rankNodes, resolveRecipe, searchTerms, stepCommands, workbenchSections, wrapLabel, type Diagram, type WalkthroughMap,
 } from '@/utils/labDocs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -90,6 +90,26 @@ check('gui: the portal recipe first, then the Files explorer for the file', sect
   && sections[0].skin === 'demo' && sections[1].title.includes('Files') && sections[1].command === 'main.tf');
 check('gui: the file path reaches the steps', sections[1].steps.some(s => s.value === 'main.tf' || s.say.includes('main.tf')));
 check('gui: nothing for a task no tool can do', guiSections({ id: 'x', title: 'x' }, tools, { demo: map }, ws).length === 0);
+
+// --- the workbench fallback: never "use the terminal" when there are commands ----
+const benchTools = [{ id: 'terminal', label: 'Linux Terminal', kind: 'console' }, { id: 'sql', label: 'SQL Editor', kind: 'query' },
+  { id: 'files', label: 'Files', kind: 'editor' }];
+const benchTask = { id: 'b', title: 'B', instructions: { steps: [
+  'Open the Linux Terminal.', 'Type: `echo "first" > notes.txt`', 'Open `notes.txt` in Files to read it.',
+  'Edit it: `nano notes.txt`', 'Open the SQL Editor and type: `SELECT 1;`', 'Press Check my work.'] } };
+const bench = guiSections(benchTask, benchTools, {}, ws);
+check('bench: one section per command, in order', bench.length === 3, JSON.stringify(bench.map(b => b.command)));
+check('bench: the command goes to the tool the step names', bench[0]?.toolId === 'terminal' && bench[0]?.steps.some(s => s.value === 'echo "first" > notes.txt'));
+check('bench: a bare file name is not a command', !bench.some(b => b.command === 'notes.txt'));
+check('bench: nano becomes the Files explorer', bench[1]?.toolId === 'files' && bench[1]?.title.includes('notes.txt'));
+check('bench: a statement for a query tool runs there', bench[2]?.toolId === 'sql' && bench[2]?.steps.some(s => s.target === 'Run'));
+check('bench: every step is a valid zone and action', bench.every(b => b.steps.every(s => ['tab', 'main', 'editor', 'toolbar'].includes(s.zone)
+  && ['click', 'type', 'see'].includes(s.action))));
+check('bench: a portal match suppresses the fallback', guiSections(task, [...tools, ...benchTools], { demo: map }, ws).every(s => s.skin !== 'workspace' || s.title.includes('Files')));
+check('bench: no console, no fallback', workbenchSections(benchTask, [{ id: 'files', label: 'Files', kind: 'editor' }]).length === 0);
+check('bench: an unquoted "Type:" command is read', stepCommands('Type: python manage.py migrate').join() === 'python manage.py migrate');
+check('bench: prose after Run: is not a command', stepCommands('Run it and check each country appears once.').length === 0);
+check('bench: fenced block is one command', stepCommands('Run:\n```\nline one\nline two\n```').length === 1);
 
 // --- every recipe map, compiled with the browser's regex engine ---------------
 const ZONES = new Set(['top', 'nav', 'tab', 'toolbar', 'main', 'panel', 'dialog', 'editor']);

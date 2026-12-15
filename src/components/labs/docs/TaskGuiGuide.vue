@@ -2,7 +2,10 @@
   <div class="stg">
     <p v-if="loading" class="stg__state">{{ $t('Preparing the GUI walkthrough...') }}</p>
     <template v-else-if="sections.length">
-      <p class="stg__intro">
+      <p v-if="workbenchOnly" class="stg__intro">
+        {{ $t('This step has no point-and-click product in this lab, so here is exactly where to click and what to type in the lab workbench - watch it, then do it yourself.') }}
+      </p>
+      <p v-else class="stg__intro">
         {{ $t('The same task, done by clicking. Watch the walkthrough, or step through it with the list - then open the tool and do it yourself.') }}
       </p>
       <nav v-if="sections.length > 1" class="stg__pick" :aria-label="$t('GUI walkthroughs for this task')">
@@ -46,6 +49,9 @@ const picked = ref(0);
 
 const sections = computed<GuiSection[]>(() =>
   guiSections(props.task, props.tools, maps.value, workspaceMap));
+
+// Every section is the lab's own workbench (no product portal matched): say so.
+const workbenchOnly = computed(() => sections.value.length > 0 && sections.value.every(s => s.skin === 'workspace'));
 
 function toolLabel(id: string) {
   return props.tools.find(tool => tool.id === id)?.label || id;

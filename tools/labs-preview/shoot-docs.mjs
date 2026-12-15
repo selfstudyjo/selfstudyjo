@@ -24,6 +24,10 @@ const CHROME_CANDIDATES = [
     '/usr/bin/google-chrome',
     '/usr/bin/chromium',
 ];
+// DOC_LAB=<id> runs only the task window's GUI tab on another fixture lab
+// (e.g. dj-08-admin, a lab with no product portal: the workbench walkthrough).
+const LAB = process.env.DOC_LAB || 'fab-01-platform';
+const GUI_ONLY = Boolean(process.env.DOC_LAB);
 const BASE = process.env.PREVIEW_URL || 'http://127.0.0.1:8795/index.html';
 const outDir = resolve(process.argv[2] || 'tools/labs-preview/shots');
 const browser = CHROME_CANDIDATES.find(p => existsSync(p));
@@ -119,8 +123,9 @@ const painted = sel => evaluate(`(() => { const c = document.querySelector(${JSO
 
 for (const [w, h] of [[1440, 900], [390, 844]]) {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
-    await cdp.send('Page.navigate', { url: `${BASE}?lab=fab-01-platform` });
+    await cdp.send('Page.navigate', { url: `${BASE}?lab=${LAB}` });
     check(`${w}: the workspace opened`, await waitFor(`!!document.querySelector('.sl-defs-card')`, 12000));
+    if (!GUI_ONLY) {
     await click('.sl-defs-card .sl-btn');
     check(`${w}: Definitions opened and loaded`, await waitFor(`!!document.querySelector('.sld__article')`));
     const about = await evaluate(`document.querySelector('.sld__article')?.innerText || ''`);
@@ -149,6 +154,7 @@ for (const [w, h] of [[1440, 900], [390, 844]]) {
     check(`${w}: the window does not scroll sideways`, overflow <= 1, overflow);
     await shot(`${w}-term`);
     await click('.sld__close');
+    }
     // The task window, GUI tab.
     if (w < 600) { await clickText('.sl-bench__tab, button', 'Tasks'); await sleep(300); }
     const opened = await evaluate(`(() => { const b = document.querySelector('.sl-task__info, [aria-label*="How to do"], button[title*="nfo"]'); if (!b) return false; b.click(); return true; })()`);
@@ -156,6 +162,8 @@ for (const [w, h] of [[1440, 900], [390, 844]]) {
     await clickText('.sltg-tab', 'GUI');
     check(`${w}: the GUI tab shows a walkthrough with steps`, await waitFor(`document.querySelectorAll('.sgw__step').length >= 2`, 8000),
         await evaluate(`document.querySelector('.stg')?.innerText?.slice(0, 200) || ''`));
+    if (GUI_ONLY) check(`${w}: the workbench intro explains where to click`,
+        /lab workbench/.test(await evaluate(`document.querySelector('.stg__intro')?.textContent || ''`)));
     await sleep(3000);
     check(`${w}: the walkthrough monitor is painted`, (await painted('.sgw__canvas')) > 20, await painted('.sgw__canvas'));
     const active = await evaluate(`Array.from(document.querySelectorAll('.sgw__steps li')).findIndex(li => li.classList.contains('is-active'))`);
