@@ -1582,7 +1582,7 @@
      "nav": "On-Call Scheduling",
      "zone": "main",
      "action": "type",
-     "target": "After (minutes)"
+     "target": "After (minutes unacknowledged)"
     },
     {
      "say": "Press Save policy.",

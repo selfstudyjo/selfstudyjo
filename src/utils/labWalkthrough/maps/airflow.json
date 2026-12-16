@@ -522,7 +522,7 @@
      "screen": "DAGs",
      "zone": "top",
      "action": "click",
-     "target": "UTC clock"
+     "target": "Platform clock (UTC)"
     },
     {
      "say": "Choose Advance clock {1}. The scheduler catches up and starts any runs that are now due.",

@@ -21,7 +21,8 @@
 import { serviceRegistry } from './config';
 import { aiLanguageHeaders } from '@/i18n/runtime';
 import { IS_DESKTOP } from '@/utils/desktop';
-import { tutorPrompt, type Lab } from '@/utils/labCatalogue';
+import { tutorPrompt, type Lab, type TutorScreens } from '@/utils/labCatalogue';
+import { loadMaps } from '@/utils/labWalkthrough';
 
 export interface TutorMessage {
     role: 'system' | 'user' | 'assistant';
@@ -65,8 +66,17 @@ class LabAiService {
                      error: 'No Self Study AI replica could be reached right now.' };
         }
 
+        // The portals' real screens, so the tutor names only pages that exist
+        // here. Each map is its own lazy chunk; a failure just means none.
+        const skins = (lab?.tool_detail || [])
+            .filter(tool => tool.kind === 'portal' && tool.skin)
+            .map(tool => String(tool.skin));
+        let screens: Record<string, TutorScreens> = {};
+        try {
+            screens = (await loadMaps(skins)) as unknown as Record<string, TutorScreens>;
+        } catch { screens = {}; }
         const messages: TutorMessage[] = [
-            { role: 'system', content: tutorPrompt(lab, context) },
+            { role: 'system', content: tutorPrompt(lab, context, screens) },
             ...history.slice(-6),
             { role: 'user', content: String(question || '').slice(0, 4000) },
         ];

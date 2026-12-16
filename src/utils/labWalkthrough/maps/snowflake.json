@@ -190,7 +190,7 @@
      "screen": "Edit warehouse",
      "zone": "dialog",
      "action": "type",
-     "target": "Auto-suspend (seconds)",
+     "target": "Auto suspend",
      "value": "{2}"
     },
     {

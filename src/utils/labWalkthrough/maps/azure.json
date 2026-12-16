@@ -1086,7 +1086,7 @@
      "screen": "Add peering",
      "zone": "panel",
      "action": "check",
-     "target": "Allow forwarded traffic"
+     "target": "Receive forwarded traffic"
     },
     {
      "say": "Press Add.",

@@ -7931,6 +7931,21 @@ section('8. The tutor prompt');
     const bare = tutorPrompt(null, '');
     check('a prompt with no lab still has the instructions',
           bare.includes('lab instructor') && !bare.includes('SIMULATED'));
+
+    // It once invented a compromised account and an "Event Log" page.
+    check('THE TUTOR IS TOLD IT CANNOT SEE THE DATA and must not state values',
+          prompt.includes('CANNOT see the lab data') && prompt.includes('never show'));
+    check('with no portal it is told not to describe a GUI',
+          prompt.includes('PORTAL SCREENS: none'));
+    const withGui = tutorPrompt(labRecord, '', {
+        sentinel: { product: 'Microsoft Defender', nav: ['Incidents', 'Advanced hunting'],
+                    recipes: [{ title: 'Run a hunting query',
+                                steps: [{ screen: 'Advanced hunting', target: 'Run query', action: 'click' }] }] },
+    });
+    check('the portal screens are listed with their real navigation and controls',
+          withGui.includes('Incidents | Advanced hunting') && withGui.includes('Advanced hunting > Run query'));
+    check('and the tutor may name only those screens',
+          withGui.includes('name ONLY the screens'));
 }
 
 /* ─────────────────── 9. the labels ─────────────────── */

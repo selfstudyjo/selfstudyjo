@@ -546,7 +546,7 @@
      "screen": "Custom detection rules",
      "zone": "main",
      "action": "see",
-     "target": "Backtest output",
+     "target": "Backtest finished",
      "nav": "Detection rules"
     }
    ],

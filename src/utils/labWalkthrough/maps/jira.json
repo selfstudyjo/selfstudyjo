@@ -147,7 +147,7 @@
      "nav": "Backlog",
      "zone": "main",
      "action": "see",
-     "target": "points effective capacity"
+     "target": "pts effective capacity"
     }
    ],
    "verify": "The sprint lists the committed issues and its point total."
@@ -241,7 +241,7 @@
      "nav": "Backlog",
      "zone": "main",
      "action": "see",
-     "target": "points effective capacity"
+     "target": "pts effective capacity"
     }
    ]
   },

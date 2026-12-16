@@ -3383,7 +3383,15 @@ export function taskQuestion(lab: Lab | null, task: LabTask,
  * blame themselves. The backend's `context` block carries the live environment;
  * this is the standing instruction around it.
  */
-export function tutorPrompt(lab: Lab | null, context: string): string {
+/** One portal's real screens, as the tutor is allowed to describe them. */
+export interface TutorScreens {
+    product: string;
+    nav: string[];
+    recipes: { title: string; steps: { screen: string; target: string; action: string }[] }[];
+}
+
+export function tutorPrompt(lab: Lab | null, context: string,
+                            screens: Record<string, TutorScreens> = {}): string {
     const tools = (lab?.tool_detail || []);
     const simulated = tools.filter(tool => tool.simulated);
     const real = tools.filter(tool => !tool.simulated);
@@ -3402,6 +3410,24 @@ export function tutorPrompt(lab: Lab | null, context: string): string {
         '- Short direct answer first, then the reasoning, then the command.',
         '- If their environment is already wrong in a way that matters, say so.',
         '- Never invent a flag or a resource type the tools below do not have.',
+        // A tutor that "knows" the answer teaches nothing and is usually wrong:
+        // it once told a student the spray compromised an account that never
+        // appears in the data, and showed result rows nobody could reproduce.
+        '- You CANNOT see the lab data. Never state a value that is in the data '
+        + '(an account, an IP, a host, a count, a time, a domain) and never show '
+        + 'example result rows or a made-up output table. Give the query or the '
+        + 'clicks that SHOW it, say which column to read, and let the student '
+        + 'read the value themselves.',
+        '- Use only tables, columns, indexes and fields that the brief, the task, '
+        + 'the context below or an earlier result name. If unsure a column exists, '
+        + 'tell the student to run `<Table> | take 5` (or `getschema`) first.',
+        '- Every query you give must run exactly as written in this lab: one '
+        + 'statement per `let`, ending with `;`, then the query.',
+        '- GUI answers: name ONLY the screens, menus, tabs and buttons listed under '
+        + '"PORTAL SCREENS" below, spelled exactly as listed. If what the student '
+        + 'asks for has no screen there, say so and give the query or console '
+        + 'command instead. Never invent a page (there is no page you have not '
+        + 'been told about).',
         '',
         // THE SHAPE, said outright. The workspace renders exactly these
         // constructs - a numbered list as step cards, a fence as a code card
@@ -3436,6 +3462,29 @@ export function tutorPrompt(lab: Lab | null, context: string): string {
         for (const tool of real) {
             lines.push(`- ${tool.label}: ${tool.fidelity || tool.summary}`);
         }
+    }
+    const portals = Object.values(screens);
+    if (portals.length) {
+        lines.push('');
+        lines.push('PORTAL SCREENS (the only GUI that exists in this lab; each '
+            + 'walkthrough is "screen > control" in the order a student clicks):');
+        let budget = 5000;
+        for (const portal of portals) {
+            const head = `${portal.product} - navigation: ${portal.nav.join(' | ')}`;
+            lines.push(head);
+            budget -= head.length;
+            for (const recipe of portal.recipes) {
+                if (budget <= 0) break;
+                const path = recipe.steps.map(step => `${step.screen} > ${step.target}`).join(' -> ');
+                const row = `  - ${recipe.title}: ${path}`;
+                lines.push(row);
+                budget -= row.length;
+            }
+        }
+    } else {
+        lines.push('');
+        lines.push('PORTAL SCREENS: none in this lab - answer with the console, '
+            + 'query, file or web tools only; do not describe a GUI.');
     }
     if (lab?.brief) {
         lines.push('');

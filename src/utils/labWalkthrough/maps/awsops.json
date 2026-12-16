@@ -608,7 +608,7 @@
      "nav": "Launch Templates",
      "zone": "toolbar",
      "action": "click",
-     "target": "Create new template version"
+     "target": "New launch template version"
     },
     {
      "say": "Type the Template version description {3}.",
@@ -701,7 +701,7 @@
      "screen": "Edit Auto Scaling group",
      "zone": "dialog",
      "action": "check",
-     "target": "Turn on ELB health checks"
+     "target": "Elastic Load Balancing health"
     },
     {
      "say": "Type {2} seconds as the Health check grace period.",
