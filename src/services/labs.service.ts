@@ -674,6 +674,78 @@ class LabsService {
         if (error?.status === 404) return 'Not found in the lab service';
         return error?.message || fallback;
     }
+
+    /* ─────────────── practical assessments (app 11 routes/assessments.py) ─────────────── */
+
+    /** The scenario and the questions, no rubric. Not homed: any replica answers. */
+    async getAssessment(labId: string): Promise<LabAssessment | null> {
+        const replica = await this.catalogueReplica();
+        if (!replica) return null;
+        try {
+            const payload = await apiService.get<{ assessment: LabAssessment }>(
+                replica, `/api/labs/${encodeURIComponent(labId)}/assessment/`);
+            return payload?.assessment || null;
+        } catch {
+            return null;
+        }
+    }
+
+    private async assessPost<T>(username: string, labId: string, action: string, body: unknown): Promise<T> {
+        const replica = (await this.replicaFor(username)) || (await this.catalogueReplica());
+        if (!replica) throw new Error('No lab replica could be reached right now.');
+        const payload = await apiService.post<T>(replica,
+            `/api/labs/${encodeURIComponent(labId)}/assessment/${action}/${encodeURIComponent(username)}/`, body);
+        this.remember(username, payload as any);
+        return payload;
+    }
+
+    /** A fresh assessment environment (earlier attempts are kept). */
+    startAssessment(username: string, labId: string, userId = ''):
+        Promise<{ assessment: LabAssessment; workspace_lab: Lab; attempts: AssessmentAttempt[] }> {
+        return this.assessPost(username, labId, 'start', { user_id: userId, fresh: true });
+    }
+
+    /** Grade the environment, keep the attempt, get the evidence pack for the AI grader. */
+    submitAssessment(username: string, labId: string, answers: Record<string, string>,
+                     integrity: Record<string, unknown>, userId = ''):
+        Promise<{ submission_id: string; evidence: AssessmentEvidence; result: AssessmentResult }> {
+        return this.assessPost(username, labId, 'submit', { answers, integrity, user_id: userId });
+    }
+
+    /** Hand app 11 the signed AI report; it verifies, bounds and stores the final result. */
+    submitAssessmentReport(username: string, labId: string, submissionId: string, report: unknown):
+        Promise<{ ok: boolean; result: AssessmentResult; error?: string }> {
+        return this.assessPost(username, labId, 'report', { submission_id: submissionId, report });
+    }
+
+    async assessmentAttempts(username: string, labId: string): Promise<AssessmentAttempt[]> {
+        const replica = (await this.replicaFor(username)) || (await this.catalogueReplica());
+        if (!replica) return [];
+        try {
+            const payload = await apiService.get<{ attempts: AssessmentAttempt[] }>(replica,
+                `/api/labs/${encodeURIComponent(labId)}/assessment/attempts/${encodeURIComponent(username)}/`);
+            return payload?.attempts || [];
+        } catch {
+            return [];
+        }
+    }
+
 }
+
+
+export interface AssessmentQuestion { id: string; number: number; title: string; points: number;
+    kind: 'environment' | 'answer' | 'written' }
+export interface LabAssessment { id: string; base_lab: string; title: string; track: string;
+    difficulty: string; minutes: number; scenario: string; total_points: number;
+    questions: AssessmentQuestion[]; tools: string[] }
+export interface AssessmentEvidence { submission_id: string; questions: Array<AssessmentQuestion & {
+    rubric: string; check_status: string; check_note: string; answer: string }>; [key: string]: unknown }
+export interface AssessmentQuestionResult { id: string; number: number; title: string; points: number;
+    score: number; check_status: string; feedback: string; model_answer?: string }
+export interface AssessmentResult { questions: AssessmentQuestionResult[]; score: number; possible: number;
+    percent: number; grade: string; passed: boolean; graded_by: string; summary: string;
+    strengths: string[]; improvements: string[] }
+export interface AssessmentAttempt { id: string; submitted_at: string; status: 'auto' | 'ai';
+    result: AssessmentResult }
 
 export const labsService = new LabsService();

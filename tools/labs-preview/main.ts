@@ -1,4 +1,5 @@
 // Mounts the real LabWorkspace.vue with app 11 stubbed. See vite.config.ts.
+import LabAssessment from '../../src/views/LabAssessment.vue';
 import { createApp, h } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { createPinia } from 'pinia';
@@ -83,6 +84,8 @@ const app = createApp({
                     ? h(SelfDrivingStudio)
                     // `?view=index` is the Labs catalogue page (`&progress=demo`).
                     : params.get('view') === 'index' ? h(LabsIndex)
+                    // `?view=assess&lab=<id>` is the practical assessment page.
+                    : params.get('view') === 'assess' ? h(LabAssessment, { labId: params.get('lab') || 'web-01-html' })
                     // `?play=1` mounts it in PLAYGROUND mode (no brief, no
                     // tasks, nothing graded) - the per-tool playgrounds' view.
                     : h(LabWorkspace, {

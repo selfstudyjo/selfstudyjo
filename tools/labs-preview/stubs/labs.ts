@@ -272,6 +272,29 @@ let current: AnyRec = (fixtures as AnyRec)['web-01-html'];
 let shellCwd = '';
 
 export const labsService = {
+
+    // Practical assessments (`?view=assess&lab=<id>`): the questions are the lab's own tasks.
+    getAssessment(labId: string) {
+        const lab = (fixtures as AnyRec)[labId] || (fixtures as AnyRec)['web-01-html'];
+        const tasks = lab.tasks || [];
+        const each = Math.floor(100 / Math.max(1, tasks.length));
+        return delay({ id: `${lab.id}--assess`, base_lab: lab.id, title: `Assessment: ${lab.title}`, track: lab.track,
+            difficulty: lab.difficulty, minutes: (lab.minutes || 20) + 10, total_points: 100, tools: [],
+            scenario: `You have just joined Pixel & Co. as a front-end developer.\n\n${lab.summary} Your manager has handed you a ticket and a clean environment.\n\nThere is no step-by-step guide and no assistant.\n\nRules: artificial-intelligence assistants are not allowed.`,
+            questions: tasks.map((t: AnyRec, i: number) => ({ id: t.id, number: i + 1, title: t.title,
+                points: i === tasks.length - 1 ? 100 - each * (tasks.length - 1) : each, kind: i === 1 ? 'written' : 'environment' })) });
+    },
+    startAssessment: () => delay({ assessment: null, workspace_lab: null, attempts: [] }),
+    assessmentAttempts: () => delay([]),
+    submitAssessment: async (_u: string, labId: string) => {
+        const a: AnyRec = await (labsService as AnyRec).getAssessment(labId);
+        const questions = a.questions.map((q: AnyRec, i: number) => ({ ...q, rubric: '', check_status: i % 2 ? 'pending' : 'passed', check_note: '', answer: '' }));
+        return delay({ submission_id: 's1', evidence: { submission_id: 's1', questions },
+            result: { questions: questions.map((q: AnyRec) => ({ ...q, score: q.check_status === 'passed' ? q.points : 0, feedback: 'Requirement met in the environment.' })),
+                score: 60, possible: 100, percent: 60, grade: 'D', passed: false, graded_by: 'automatic', summary: '', strengths: [], improvements: [] } });
+    },
+    submitAssessmentReport: () => delay({ ok: true, result: { questions: [{ id: 't1', number: 1, title: 'Create the page', points: 50, score: 45, check_status: 'passed', feedback: 'The page exists and the heading is correct; the semantic structure could be tighter.', model_answer: 'Use <header>, <main> and <footer> around the content.' }, { id: 't2', number: 2, title: 'Explain the choice', points: 50, score: 30, check_status: 'pending', feedback: 'The explanation is partly right.', model_answer: '' }],
+        score: 75, possible: 100, percent: 75, grade: 'C', passed: true, graded_by: 'ai', summary: 'A solid first attempt: the required structure is in place and most requirements are met.', strengths: ['Correct markup'], improvements: ['Explain decisions in more depth'] } }),
     getDefinitions(labId: string) {
         const all = DEFINITIONS as AnyRec;
         return delay(all[labId] || all[Object.keys(all)[0]] || null, 300);
@@ -288,7 +311,7 @@ export const labsService = {
     openLab(_username: string, labId: string) {
         if (state === 'loading') return new Promise(() => { /* never resolves */ });
         if (state === 'error') return delay(null);
-        current = (fixtures as AnyRec)[labId] || (fixtures as AnyRec)['web-01-html'];
+        current = (fixtures as AnyRec)[labId.replace(/--assess$/, '')] || (fixtures as AnyRec)['web-01-html'];
         seedFrom(current);
         return delay({
             ok: true,

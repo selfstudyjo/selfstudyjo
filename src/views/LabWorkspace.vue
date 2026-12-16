@@ -40,7 +40,7 @@
         component rather than a second one, because every tool, its saved state
         and Reset environment are exactly a lab's.
       -->
-      <header v-if="playground" class="sl-wshead sl-wshead--play">
+      <header v-if="playground && !assessment" class="sl-wshead sl-wshead--play">
         <div class="sl-wshead__row">
           <div>
             <p class="sl-wshead__kicker">
@@ -60,7 +60,7 @@
         </div>
         <p v-if="note" class="sl-wshead__note">{{ note }}</p>
       </header>
-      <header v-else class="sl-wshead">
+      <header v-else-if="!playground" class="sl-wshead">
         <nav class="sl-crumbs" aria-label="Breadcrumb">
           <router-link to="/labs">{{ $t('Labs') }}</router-link>
           <span aria-hidden="true">/</span>
@@ -122,6 +122,11 @@
                  here or she is missing from the screen with the most to ask
                  about. One window either way - see `useAssistant`. -->
             <AssistantButton />
+            <!-- The lab's practical assessment: a scenario, no brief, no help, AI-graded. -->
+            <router-link v-if="lab.tasks?.length" :to="`/lab/${lab.id}/assessment`"
+                         class="sl-btn sl-btn--ghost sl-btn--sm">
+              <ClipboardCheck class="sl-i" /> {{ $t('Take the assessment') }}
+            </router-link>
             <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm"
                     :disabled="busy" @click="resetAsk = true">
               <RotateCcw class="sl-i" /> {{ $t('Reset environment') }}
@@ -641,7 +646,7 @@ import { useRoute } from 'vue-router';
 import {
   AlertTriangle, BookMarked, BookOpen, Crown, ExternalLink, FlaskConical, Gamepad2, ListChecks,
   Maximize2, Minimize2, MonitorSmartphone, PanelRightOpen, RotateCcw, RotateCw, X,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, ClipboardCheck,
 } from 'lucide-vue-next';
 import { t, tdl, tdn } from '@/i18n/runtime';
 import { useAuthStore } from '@/store/auth';
@@ -889,9 +894,17 @@ const props = defineProps<{
    * may look as if it were.
    */
   playground?: boolean;
+  /**
+   * ASSESSMENT MODE, for a `<lab>--assess` record (views/LabAssessment.vue).
+   * Everything playground mode leaves out, plus this page's own header with
+   * its Tour and Assistant buttons: the tools and nothing else. The page
+   * around it draws the scenario, the questions and Submit.
+   */
+  assessment?: boolean;
 }>();
 const labId = computed(() => String(props.labId || route.params.labId || ''));
-const playground = computed(() => Boolean(props.playground));
+const assessment = computed(() => Boolean(props.assessment));
+const playground = computed(() => Boolean(props.playground) || assessment.value);
 
 /* ------------------------------------------------------------------ *
  * The task panel: beside the workbench, collapsible, and in full screen
@@ -1153,7 +1166,12 @@ async function open() {
         + 'starting up.';
       return;
     }
-    lab.value = payload.lab;
+    // An assessment offers no AI help: the backend already leaves the tutor out,
+    // and a stale or forwarded answer that still carried it must not show it.
+    lab.value = assessment.value
+      ? { ...payload.lab, tools: (payload.lab.tools || []).filter((t: string) => t !== 'ai_tutor'),
+          tool_detail: (payload.lab.tool_detail || []).filter((t: any) => t.id !== 'ai_tutor' && t.kind !== 'ai') }
+      : payload.lab;
     if (!playground.value) void loadLessonsForLab();
     await loadNetsimDesign();
     /*
@@ -1598,7 +1616,7 @@ async function loadNeighbours() {
 }
 
 onMounted(() => {
-  if (hasLabAccess.value) { open(); if (!props.playground) loadNeighbours(); }
+  if (hasLabAccess.value) { open(); if (!playground.value) loadNeighbours(); }
   else loading.value = false;
 });
 

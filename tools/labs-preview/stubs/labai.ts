@@ -30,6 +30,7 @@ const REPLY = [
 ].join('\n');
 
 export const labAiService = {
+    gradeAssessment: async (_e: unknown) => ({ ok: true, report: { submission_id: 's1' } }),
     ask: (_question: unknown, _lab: unknown, _context: string) =>
         new Promise(resolve => setTimeout(() => resolve({ ok: true, text: REPLY }), 300)),
     review: (_lab: unknown, _context: string) =>

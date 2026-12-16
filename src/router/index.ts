@@ -199,6 +199,18 @@ const routes = [
                   in its own workbench and two consoles for one command is a
                   student wondering which one they are typing into.
                 */
+                /*
+                  A lab's PRACTICAL ASSESSMENT: scenario + point-weighted questions,
+                  a tools-only environment, AI-graded on submit (LabAssessment.vue).
+                  Above `lab/:labId` only for reading order - the paths cannot clash.
+                */
+                path: 'lab/:labId/assessment',
+                name: 'LabAssessment',
+                component: () => import('@/views/LabAssessment.vue'),
+                meta: { title: 'Assessment', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['lab_feature'], hideTopBar: true },
+                props: true
+            },
+            {
                 path: 'lab/:labId',
                 name: 'LabWorkspace',
                 component: LabWorkspace,

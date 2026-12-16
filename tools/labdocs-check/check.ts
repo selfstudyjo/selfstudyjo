@@ -7,6 +7,7 @@
  * runs Python's, and a pattern Python accepts and JavaScript refuses is a GUI
  * tab that silently matches nothing.
  */
+import * as explainers from '../../src/utils/labDocs2d/explainers';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -168,8 +169,20 @@ if (existsSync(defsDir)) {
 } else {
   console.log('skip: ../selfstudyuserlab not checked out, glossary not checked');
 }
-const builders = read('src/utils/labDocs3d/conceptScenes.ts');
-check('3D: every scene kind has a builder', SCENE_KINDS.every(kind => builders.includes(`'${kind}': (`) || builders.includes(`\n    ${kind}: (`)));
+const builders = read('src/utils/labDocs2d/explainers.ts');
+check('explainers: every scene kind has a builder', SCENE_KINDS.every(kind => builders.includes(`'${kind}': (`) || builders.includes(`\n    ${kind}: (`)));
+{
+  // Every scene must NARRATE: at least three beats, each with a caption, whatever the labels.
+  const ex = explainers;
+  for (const kind of SCENE_KINDS) {
+    for (const labels of [[], ['A'], ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta']]) {
+      const e = ex.buildExplainer(kind, labels);
+      check(`explainers: ${kind} (${labels.length} labels) has >= 3 captioned beats`,
+        !!e && e.beats.length >= 3 && e.beats.every(b => b.caption.trim().length > 10 && b.dur > 0 && !/undefined|null/.test(b.caption)), JSON.stringify(e?.beats.map(b => b.caption)));
+    }
+  }
+  check('explainers: locate() wraps and lands in a beat', ex.locate([{ caption: 'x', dur: 1 }, { caption: 'y', dur: 2 }], 4.5).beat === 1);
+}
 
 // --- source rules ------------------------------------------------------------
 const strip = (s: string) => s.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

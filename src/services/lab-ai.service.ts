@@ -141,6 +141,43 @@ class LabAiService {
             + 'most important thing first.',
             lab, context);
     }
+
+    /**
+     * The AI grader for a practical assessment (app 27 /api/labassess/grade).
+     *
+     * The answer is a report SIGNED by app 27 with the service token; this
+     * client only carries it to app 11, which verifies the signature and bounds
+     * every score by its own environment checks - so nothing done in the
+     * browser can raise a mark. On the desktop the grader is the local model,
+     * which is slow: the timeout is the desktop's.
+     */
+    async gradeAssessment(evidence: unknown): Promise<{ ok: boolean; report?: unknown; error?: string }> {
+        if (!this.authToken) return { ok: false, error: 'The AI grader is not configured in this build.' };
+        const base = await this.replica();
+        if (!base) return { ok: false, error: 'No Self Study AI replica could be reached right now.' };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+        try {
+            const response = await fetch(`${base}/api/labassess/grade`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Token ${this.authToken}`,
+                           ...aiLanguageHeaders() },
+                body: JSON.stringify({ evidence }),
+                signal: controller.signal,
+            });
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok || !body?.ok) {
+                return { ok: false, error: body?.reason || body?.error || `The AI grader answered ${response.status}.` };
+            }
+            return { ok: true, report: body.report };
+        } catch (error: any) {
+            return { ok: false, error: error?.name === 'AbortError' ? 'The AI grader took too long to answer.'
+                                                                      : 'The AI grader could not be reached.' };
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
 }
 
 export const labAiService = new LabAiService();
