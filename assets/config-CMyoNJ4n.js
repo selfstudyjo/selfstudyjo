@@ -1,0 +1,1 @@
+import{Gr as e}from"./index-DlGcVxHA.js";export{e as serviceRegistry};
