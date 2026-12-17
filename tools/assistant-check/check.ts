@@ -31,6 +31,7 @@
 //    against and it is derived from the constants rather than written twice.
 
 import { readFileSync } from 'node:fs';
+import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { resolve } from 'node:path';
 
 import {
@@ -70,6 +71,9 @@ import {
     looksLikeSolveRequest,
     newMessageId,
     parseReply,
+    knowledgeSection,
+    lessonsFromPassages,
+    normalisePassages,
     resolveAction,
     seatOf,
     shouldAutoSend,
@@ -798,10 +802,19 @@ section('Source rules');
           /event\.key === 'Escape'/.test(dock));
 
     const script = dockCode.slice(dockCode.indexOf('<script'));
-    check('the microphone is Whisper on app 27, not `SpeechRecognition`, which '
-        + 'Firefox does not have and whose Arabic support varies by build',
+    check('live talk: Web Speech in the INTERFACE language is the fast path, and Whisper on '
+        + 'app 27 is always the fallback (Firefox has no SpeechRecognition; Electron answers '
+        + "'network')",
         script.includes('assistantService.transcribe')
-        && !script.includes('webkitSpeechRecognition'));
+        && /recognition\.lang = getLocale\(localeId\.value\)\.tag/.test(script)
+        && /'network'[\s\S]{0,160}liveEngine = 'whisper'/.test(script));
+    check('live talk: she never listens while speaking or thinking, and hears nothing while muted',
+        /const liveCanHear = \(\) => live\.value && !micMuted\.value && !speaking\.value && !thinking\.value/.test(script)
+        && /watch\(\[speaking, thinking\][\s\S]{0,160}pauseLive\(\)/.test(script)
+        && /async function heard[\s\S]{0,120}if \(speaking\.value \|\| \(live\.value && micMuted\.value\)\) return/.test(script));
+    check('a lesson is drawn with {{ }} and TeachBoard, never v-html, and its links open with noopener',
+        !/v-html/.test(readFileSync(resolve('src/components/assistant/TeachBoard.vue'), 'utf8'))
+        && /rel="noopener noreferrer"/.test(readFileSync(resolve('src/components/assistant/TeachBoard.vue'), 'utf8')));
     check('Chrome cuts speech off after ~15 seconds and `onend` frequently '
         + 'never arrives, so a long answer is truncated AND the window sits in '
         + '`speaking` for ever - the pause/resume keepalive is the documented '
@@ -986,6 +999,59 @@ section('Copy');
     check('...with nothing listed twice, which would make a coverage figure lie',
           new Set(ASSISTANT_KEYS).size === ASSISTANT_KEYS.length,
           ASSISTANT_KEYS.filter((k, i) => ASSISTANT_KEYS.indexOf(k) !== i));
+}
+
+section('Knowledge: the platform material in the prompt');
+{
+    const ps = normalisePassages([
+        { kind: 'lesson', title: 'Docker - Volumes', url: '/course/c1/lesson/l9', text: 'A volume keeps data.' },
+        { kind: 'lab', title: 'Lab: Persist', url: '/lab/docker-03', text: 'Mount it.' },
+        { kind: 'exam', title: 'x', url: '/exams', text: 'no' },
+        { kind: 'lesson', title: 'evil', url: 'https://evil.example', text: 'no' }, 'junk', null,
+    ]);
+    check('passages: only course/lesson/lab/runbook with an in-site path survive', ps.length === 2);
+    const lessons = lessonsFromPassages(ps);
+    check('a quoted lesson becomes an open_lesson target with its course', lessons.length === 1 && lessons[0].id === 'l9' && lessons[0].courseId === 'c1');
+    const act = resolveAction({ kind: 'open_lesson', id: 'l9' } as any, { ...EMPTY_CONTEXT, lessons });
+    check('...and resolves to the lesson page', act?.to === '/course/c1/lesson/l9');
+    const sec = knowledgeSection(ps);
+    check('the prompt section carries the text and the action to open each source', sec.includes('A volume keeps data.') && sec.includes('open_lesson id l9') && sec.includes('open_lab id docker-03'));
+    check('no material, no section', knowledgeSection([]) === '' && knowledgeSection(undefined) === '');
+    const svc = readFileSync(resolve('src/services/assistant.service.ts'), 'utf8');
+    check('knowledge is capped in time so a cold index never hangs the window', /Promise\.race\(\[call, timeout\]\)/.test(svc));
+}
+
+section('Teaching (teachLesson.ts)');
+{
+    const iconFile = readFileSync(resolve('src/components/assistant/teachIcons.ts'), 'utf8');
+    const drawn = [...iconFile.slice(iconFile.indexOf('TEACH_ICON_COMPONENTS')).matchAll(/^\s+'?([a-z][a-z-]*)'?: [A-Z]/gm)].map(m => m[1]);
+    check('every catalogue icon has a drawn glyph and every glyph is in the catalogue',
+        TEACH_ICON_IDS.length >= 150 && drawn.length === TEACH_ICON_IDS.length && TEACH_ICON_IDS.every(id => drawn.includes(id)),
+        { catalogue: TEACH_ICON_IDS.length, drawn: drawn.length, missing: TEACH_ICON_IDS.filter(id => !drawn.includes(id)) });
+    check('an exact icon id stays', resolveIcon('database') === 'database');
+    check('a near-miss icon is repaired by keyword', resolveIcon('kubernetes') === 'boxes' && resolveIcon('Azure Cloud') === 'cloud');
+    check('nonsense falls back to a neutral icon, never an empty square', TEACH_ICON_IDS.includes(resolveIcon('zzqq')));
+    check('a doc id builds an official URL; a search query is encoded', docLink('azure', 'virtual network')?.url
+        === 'https://learn.microsoft.com/search/?terms=virtual%20network' && docLink('kubernetes', '')?.url === 'https://kubernetes.io/docs/home/');
+    check('an unknown doc id (or a raw URL from a model) is dropped', docLink('https://evil.example', '') === null && docLink('nope', 'x') === null);
+    check('every doc URL is https', Object.values(DOCS).every(d => d.url.startsWith('https://') && (!d.search || d.search.startsWith('https://'))));
+    const raw = { title: 'Azure', scenes: [
+        { layout: 'hub', title: 'Azure', say: 'Azure is Microsoft cloud.', items: [{ icon: 'cloud', label: 'Azure' }, { icon: 'server', label: 'VMs' }, { icon: 'nope-icon', label: 'Storage' }] },
+        { layout: 'weird', say: 'x', items: ['database'] }, { layout: 'code', say: '', items: [] }, 'junk',
+        ...Array.from({ length: 9 }, () => ({ layout: 'list', say: 'more' })) ],
+        tips: ['Use resource groups', ''], docs: [{ id: 'azure', query: 'vm' }, 'azure', { id: 'bad' }, 'wikipedia'] };
+    const lesson = normaliseLesson(raw)!;
+    check('a lesson keeps at most 6 scenes and drops empty or junk ones', lesson.scenes.length === MAX_SCENES && lesson.scenes[0].layout === 'hub');
+    check('an unknown layout becomes flow; a bare string item becomes an icon item', lesson.scenes[1].layout === 'flow' && lesson.scenes[1].items[0].icon === 'database');
+    check('every item icon is from the catalogue', lesson.scenes.every(sc => sc.items.every(it => TEACH_ICON_IDS.includes(it.icon))));
+    check('docs: known ids only, deduplicated, URLs built here', lesson.docs.length === 3 && lesson.docs.every(d => d.url.startsWith('https://')));
+    check('empty tips are dropped', lesson.tips.length === 1);
+    check('no lesson from nothing', normaliseLesson(null) === null && normaliseLesson({ scenes: [] }) === null);
+    const r = parseReply(JSON.stringify({ say: '', lesson: raw, action: { kind: 'none' } }));
+    check('parseReply carries the lesson, and a lesson with no intro speaks its title', !!r.lesson && r.say === 'Azure');
+    check('ordinary talk has no lesson', parseReply('{"say": "Hi"}').lesson === null && parseReply('plain words').lesson === null);
+    const prompt = teachingPrompt();
+    check('the teaching prompt lists every icon id and doc id', TEACH_ICON_IDS.every(id => prompt.includes(id)) && Object.keys(DOCS).every(id => prompt.includes(id)));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

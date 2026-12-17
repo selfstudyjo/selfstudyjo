@@ -27,6 +27,7 @@
     <section
       ref="rootEl"
       class="sfs-bot"
+      :class="{ 'sfs-bot--wide': hasLesson, 'sfs-bot--live': live }"
       role="dialog"
       aria-modal="true"
       :aria-label="$t(BUTTON_LABEL, { bot: $t(cast.name) })"
@@ -117,6 +118,15 @@
               -->
               <span>{{ $t('Open {v0}', { v0: $t(message.action.label) }) }}</span>
             </button>
+            <TeachBoard
+              v-if="message.lesson"
+              class="sfs-bot__lesson"
+              :lesson="message.lesson"
+              :speak="speakLesson"
+              :dir="dir"
+              :autoplay="autoplayId === message.id"
+              @done="onLessonDone"
+            />
           </div>
         </div>
 
@@ -136,6 +146,21 @@
         >{{ $t(chip) }}</button>
       </div>
 
+      <!-- LIVE: one press starts a spoken conversation; mute keeps the call open -->
+      <div v-if="live" class="sfs-bot__live" role="status" aria-live="polite">
+        <span class="sfs-bot__pulse" :class="{ 'is-muted': micMuted, 'is-hearing': hearing }" :style="{ '--lvl': level }" aria-hidden="true" />
+        <span class="sfs-bot__live-text">{{ liveStatus }}</span>
+        <button type="button" class="sfs-bot__live-btn" :class="{ 'is-muted': micMuted }" :aria-pressed="micMuted" @click="toggleMute">
+          <component :is="micMuted ? MicOff : Mic" /> {{ micMuted ? $t('Unmute') : $t('Mute') }}
+        </button>
+        <button v-if="speaking" type="button" class="sfs-bot__live-btn" @click="stopSpeaking(); stopLessons()">
+          <SkipForward /> {{ $t('Skip') }}
+        </button>
+        <button type="button" class="sfs-bot__live-btn sfs-bot__live-btn--end" @click="endLive">
+          <PhoneOff /> {{ $t('End') }}
+        </button>
+      </div>
+
       <div class="sfs-bot__composer">
         <textarea
           ref="inputEl"
@@ -150,13 +175,13 @@
         <button
           type="button"
           class="sfs-bot__act"
-          :class="listening ? 'sfs-bot__act--live' : ''"
-          :disabled="!micSupported"
-          :aria-pressed="listening"
+          :class="live ? 'sfs-bot__act--live' : ''"
+          :disabled="!micSupported && !recognitionSupported"
+          :aria-pressed="live"
           :title="micLabel"
           :aria-label="micLabel"
-          @click="toggleMic"
-        ><component :is="listening ? MicOff : Mic" /></button>
+          @click="live ? endLive() : startLive()"
+        ><component :is="live ? PhoneOff : AudioLines" /></button>
 
         <button
           type="button"
@@ -210,7 +235,10 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowRight, Mic, MicOff, Send, Volume2, VolumeX, X } from 'lucide-vue-next';
+import { ArrowRight, AudioLines, Mic, MicOff, PhoneOff, Send, SkipForward, Volume2, VolumeX, X } from 'lucide-vue-next';
+import TeachBoard from './TeachBoard.vue';
+import { getLocale } from '@/i18n/locales';
+import type { Lesson } from '@/utils/teachLesson';
 
 import PersonStage, { type StageSeat } from '@/components/stage3d/PersonStage.vue';
 import { useAssistant } from '@/composables/useAssistant';
@@ -227,12 +255,12 @@ import {
 } from '@/utils/roomSpeech';
 import type { VoiceLike } from '@/components/newscast/newscastEngine';
 import {
-    BUTTON_LABEL, EMPTY_CONTEXT, GREETING_SIGNED_IN, MIC_LABEL, THINKING_LABEL,
+    BUTTON_LABEL, EMPTY_CONTEXT, GREETING_SIGNED_IN, THINKING_LABEL,
     GREETING_SIGNED_OUT, MIC_FAILED, NO_ANSWER, REFUSAL, SERVICE_BUSY,
     SERVICE_UNREACHABLE, STATE_LABELS, SUGGESTIONS_SIGNED_IN, SUGGESTIONS_SIGNED_OUT,
     VOICE_LABELS,
     buildSystemPrompt, emptySnapshot, historyFor, looksLikeSolveRequest,
-    newMessageId, parseReply, resolveAction, seatOf, shouldAutoSend,
+    newMessageId, parseReply, resolveAction, seatOf, shouldAutoSend, normalisePassages, lessonsFromPassages,
     type ActionContext, type AssistantMessage, type ResolvedAction,
     type StudentSnapshot,
 } from '@/utils/assistantEngine';
@@ -285,9 +313,9 @@ const seats = computed<StageSeat[]>(() => [
     { key: cast.value.id, figure: cast.value.id, label: t(cast.value.name) },
 ]);
 
-const micLabel = computed(() => (listening.value
-    ? t('Stop listening')
-    : t(MIC_LABEL, { bot: t(cast.value.name) })));
+const micLabel = computed(() => (live.value
+    ? t('End live conversation')
+    : t('Talk live with {bot}', { bot: t(cast.value.name) })));
 
 const suggestions = computed(() =>
     (authStore.isAuthenticated ? SUGGESTIONS_SIGNED_IN : SUGGESTIONS_SIGNED_OUT));
@@ -326,11 +354,12 @@ function scrollDown() {
 }
 
 function push(role: 'user' | 'assistant', content: string,
-              action: ResolvedAction | null = null, failed = false) {
-    messages.value.push({
-        id: newMessageId(), role, content, action, failed, at: Date.now(),
-    });
+              action: ResolvedAction | null = null, failed = false,
+              lesson: Lesson | null = null): string {
+    const id = newMessageId();
+    messages.value.push({ id, role, content, action, failed, lesson, at: Date.now() });
     scrollDown();
+    return id;
 }
 
 function stopSpeaking() {
@@ -580,7 +609,12 @@ async function ask(text: string) {
     thinking.value = true;
     warning.value = '';
     try {
-        await ensureContext();
+        // The platform's own material for this question (and the one before, so a
+        // follow-up like "tell me more" still finds the same lesson).
+        const recentAsks = messages.value.filter(m => m.role === 'user').slice(-2).map(m => m.content).join(' ');
+        const [, rawPassages] = await Promise.all([ensureContext(), assistantService.knowledge(recentAsks || question)]);
+        const passages = normalisePassages(rawPassages);
+        actionContext.value = { ...actionContext.value, lessons: lessonsFromPassages(passages) };
         const turns: ChatTurn[] = [
             {
                 role: 'system',
@@ -592,6 +626,7 @@ async function ask(text: string) {
                     courses: actionContext.value.courses,
                     labs: actionContext.value.labs,
                     runbooks: actionContext.value.runbooks,
+                    knowledge: passages,
                 }),
             },
             ...historyFor(messages.value).map(m => ({
@@ -611,8 +646,11 @@ async function ask(text: string) {
             push('assistant', t(NO_ANSWER), null, true);
             return;
         }
-        push('assistant', reply.say, action);
-        void say(reply.say);
+        const id = push('assistant', reply.say, action, false, reply.lesson);
+        thinking.value = false;
+        await say(reply.say);
+        // The lesson plays AFTER the introduction, scene by scene, in her voice.
+        if (reply.lesson) autoplayId.value = id;
     } catch (error) {
         const message = isServiceRefusal(error) ? t(SERVICE_BUSY) : t(SERVICE_UNREACHABLE);
         push('assistant', message, null, true);
@@ -683,8 +721,9 @@ function recordChunk(ms: number): Promise<void> {
 }
 
 async function heard(blob: Blob) {
+    if (speaking.value || (live.value && micMuted.value)) return;
     const text = await assistantService.transcribe(blob);
-    if (!text || !listening.value) return;
+    if (!text || !listening.value || speaking.value) return;
     // Appended to the box rather than replacing it, so anything typed by hand
     // survives — and so the reader can correct a false start before it is sent,
     // which is what Whisper transcribing a restart faithfully makes necessary.
@@ -773,7 +812,187 @@ function toggleVoice() {
     else speech.prime();
 }
 
+/* ------------------------- the live conversation ------------------------ *
+ * One press opens a spoken conversation that stays open until End. While the
+ * microphone is unmuted she listens; a short pause ends the reader's turn and
+ * she answers aloud at once. She never listens while she is speaking or
+ * thinking (so she cannot hear herself), and while muted nothing is heard.
+ *
+ * Web Speech continuous recognition in the INTERFACE language is the fast path
+ * (words appear as they are said). Where it is missing or cannot reach a
+ * recogniser (Firefox; Electron answers 'network'), the Whisper chunk loop
+ * above takes over, so the desktop app and every browser can still talk.
+ */
+const live = ref(false);
+const micMuted = ref(false);
+const hearing = ref(false);
+const level = ref(0);
+const autoplayId = ref('');
+const LIVE_SILENCE_MS = 1200;
+const RecognitionCtor: any = typeof window !== 'undefined'
+    ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
+const recognitionSupported = !!RecognitionCtor;
+const hasLesson = computed(() => messages.value.some(m => m.lesson));
+let recognition: any = null;
+let liveEngine: 'browser' | 'whisper' = 'browser';
+let liveFinals = '';
+let liveSilence: ReturnType<typeof setTimeout> | null = null;
+let meterStream: MediaStream | null = null;
+let meterCtx: AudioContext | null = null;
+let meterRaf = 0;
+
+const liveStatus = computed(() => {
+    if (micMuted.value) return t('Muted - {bot} is not listening', { bot: t(cast.value.name) });
+    if (thinking.value) return t('Thinking…');
+    if (speaking.value) return t('{bot} is speaking…', { bot: t(cast.value.name) });
+    if (hearing.value) return t('Listening to you…');
+    return t('Listening - just talk');
+});
+
+const liveCanHear = () => live.value && !micMuted.value && !speaking.value && !thinking.value;
+
+function sendLive() {
+    if (liveSilence) { clearTimeout(liveSilence); liveSilence = null; }
+    const question = draft.value.trim();
+    liveFinals = '';
+    hearing.value = false;
+    if (!question || thinking.value) return;
+    stopLessons();
+    void ask(question);
+}
+
+function startRecognition(): boolean {
+    if (!RecognitionCtor) return false;
+    try {
+        recognition = new RecognitionCtor();
+        recognition.lang = getLocale(localeId.value).tag;
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.onresult = (event: any) => {
+            if (!liveCanHear()) return;
+            let interim = '';
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+                const text = String(event.results[i][0]?.transcript || '');
+                if (event.results[i].isFinal) liveFinals = `${liveFinals} ${text}`.trim();
+                else interim += text;
+            }
+            draft.value = `${liveFinals} ${interim}`.trim();
+            hearing.value = true;
+            if (liveSilence) clearTimeout(liveSilence);
+            liveSilence = setTimeout(sendLive, LIVE_SILENCE_MS);
+        };
+        recognition.onerror = (event: any) => {
+            const code = String(event?.error || '');
+            if (code === 'no-speech' || code === 'aborted') return;
+            if (['network', 'service-not-allowed', 'language-not-supported', 'audio-capture'].includes(code)) {
+                recognition = null;
+                liveEngine = 'whisper';
+                if (liveCanHear()) void startMic();
+            } else if (code === 'not-allowed') {
+                warning.value = t(MIC_FAILED);
+                endLive();
+            }
+        };
+        recognition.onend = () => {
+            hearing.value = false;
+            if (recognition && liveCanHear()) {
+                setTimeout(() => { try { if (liveCanHear()) recognition?.start(); } catch { /* running */ } }, 200);
+            }
+        };
+        recognition.start();
+        return true;
+    } catch {
+        recognition = null;
+        return false;
+    }
+}
+
+function pauseLive() {
+    if (liveSilence) { clearTimeout(liveSilence); liveSilence = null; }
+    hearing.value = false;
+    if (liveEngine === 'browser') { try { recognition?.stop(); } catch { /* idle */ } }
+    else if (listening.value) stopMic();
+}
+
+function resumeLive() {
+    if (!liveCanHear()) return;
+    if (liveEngine === 'browser' && recognition) { try { recognition.start(); } catch { /* running */ } }
+    else if (liveEngine === 'whisper' && !listening.value) void startMic();
+}
+
+async function openMeter() {
+    try {
+        meterStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        meterCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const analyser = meterCtx.createAnalyser();
+        analyser.fftSize = 512;
+        meterCtx.createMediaStreamSource(meterStream).connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        const loop = () => {
+            analyser.getFloatTimeDomainData(buf);
+            let sum = 0; for (const v of buf) sum += v * v;
+            level.value = liveCanHear() ? Math.min(1, Math.sqrt(sum / buf.length) * 12) : 0;
+            meterRaf = requestAnimationFrame(loop);
+        };
+        meterRaf = requestAnimationFrame(loop);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+async function startLive() {
+    warning.value = '';
+    speech.prime();
+    if (!speakReplies.value) speakReplies.value = true;
+    const micOk = await openMeter();
+    if (!micOk) { warning.value = t(MIC_FAILED); return; }
+    live.value = true;
+    micMuted.value = false;
+    liveEngine = startRecognition() ? 'browser' : 'whisper';
+    if (liveEngine === 'whisper') void startMic();
+    if (!messages.value.some(m => m.role === 'user')) {
+        void say(t('I am listening. Ask me anything, or ask me to teach you a topic.'));
+    }
+}
+
+function endLive() {
+    live.value = false;
+    micMuted.value = false;
+    pauseLive();
+    if (recognition) { recognition.onend = null; try { recognition.stop(); } catch { /* idle */ } }
+    recognition = null;
+    stopMic();
+    cancelAnimationFrame(meterRaf);
+    meterStream?.getTracks().forEach(track => { try { track.stop(); } catch { /* gone */ } });
+    meterStream = null;
+    try { void meterCtx?.close(); } catch { /* closed */ }
+    meterCtx = null;
+    level.value = 0;
+}
+
+function toggleMute() {
+    micMuted.value = !micMuted.value;
+    if (micMuted.value) { draft.value = ''; liveFinals = ''; pauseLive(); }
+    else resumeLive();
+}
+
+// She never listens to herself: pause while speaking or thinking, resume after.
+watch([speaking, thinking], ([isSpeaking, isThinking]) => {
+    if (!live.value) return;
+    if (isSpeaking || isThinking) pauseLive();
+    else setTimeout(resumeLive, 250);
+});
+
+/* ------------------------------ lessons ------------------------------- */
+async function speakLesson(text: string): Promise<void> {
+    await say(text);
+}
+function onLessonDone() { autoplayId.value = ''; }
+function stopLessons() { autoplayId.value = ''; stopSpeaking(); }
+
 function close() {
+    endLive();
     stopMic();
     stopSpeaking();
     closeAssistant();
@@ -854,6 +1073,8 @@ onMounted(() => {
     // Kicked off here and awaited in `ask`, so opening the window costs nothing
     // and the record is usually in hand by the time a question is typed.
     void ensureContext();
+    // Warm the knowledge index: its first build on a replica is the slow part.
+    void assistantService.knowledge('welcome', 1);
     void probeVoices();
 });
 
@@ -894,6 +1115,7 @@ onBeforeUnmount(() => {
         ? returnFocus
         : document.querySelector<HTMLElement>('.sfs-bot-btn');
     requestAnimationFrame(() => back?.focus?.({ preventScroll: true }));
+    endLive();
     stopMic();
     stopSpeaking();
     // `speechSynthesis` belongs to the WINDOW, not to this component: without

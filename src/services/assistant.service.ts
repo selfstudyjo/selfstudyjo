@@ -146,6 +146,26 @@ class AssistantService {
      * document does not parse, so a long answer is not a long answer, it is no
      * answer at all.
      */
+    /**
+     * Passages of the platform's own lessons, labs, runbooks and course
+     * descriptions that match the question (app 27 `knowledge.py`), in the
+     * reader's language. Capped at `waitMs`: the first build of the index on a
+     * cold replica takes a while, and an answer without the passages beats a
+     * window that hangs - the build carries on server-side for the next turn.
+     */
+    async knowledge(query: string, waitMs = 9000): Promise<unknown[]> {
+        try {
+            const base = await this.aiBase();
+            const call = apiService.post<{ passages?: unknown[] }>(base, '/api/assistant/knowledge/',
+                { query: query.slice(0, 600), lang: aiLanguage(), k: 6 });
+            const timeout = new Promise<null>(done => setTimeout(() => done(null), waitMs));
+            const r = await Promise.race([call, timeout]);
+            return Array.isArray(r?.passages) ? r!.passages! : [];
+        } catch {
+            return [];
+        }
+    }
+
     async ask(turns: ChatTurn[]): Promise<string> {
         const base = await this.aiBase();
         const response = await apiService.post<{
@@ -153,7 +173,7 @@ class AssistantService {
         }>(base, '/v1/chat/completions', {
             messages: turns,
             temperature: 0.25,
-            max_tokens: 700,
+            max_tokens: 1800,   // room for a visual lesson (teachLesson.ts); a cut-off JSON reply does not parse
         }, aiLanguageHeaders());
         return response?.choices?.[0]?.message?.content || '';
     }

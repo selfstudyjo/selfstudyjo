@@ -57,6 +57,7 @@
  * nowhere.
  */
 
+import { normaliseLesson, teachingPrompt, type Lesson } from './teachLesson';
 import {
     APP_SECTIONS, canSee, globalGroups, HOME_ENTRY,
     type Access, type AccessKey, type NavEntry,
@@ -320,6 +321,8 @@ export function resolveAction(raw: RawAction | null | undefined,
 export interface AssistantReply {
     say: string;
     action: RawAction | null;
+    /** A visual lesson (teachLesson.ts), already normalised; null for ordinary talk. */
+    lesson: Lesson | null;
 }
 
 /**
@@ -365,22 +368,25 @@ function balancedObject(text: string, from: number): string {
  */
 export function parseReply(text: unknown): AssistantReply {
     const raw = typeof text === 'string' ? text.trim() : '';
-    if (!raw) return { say: '', action: null };
+    if (!raw) return { say: '', action: null, lesson: null };
 
     const start = raw.indexOf('{');
     if (start >= 0) {
         const blob = balancedObject(raw, start);
         if (blob) {
             try {
-                const parsed = JSON.parse(blob) as { say?: unknown; action?: unknown };
-                const say = typeof parsed?.say === 'string' ? parsed.say.trim() : '';
+                const parsed = JSON.parse(blob) as { say?: unknown; action?: unknown; lesson?: unknown };
+                const lesson = normaliseLesson(parsed?.lesson);
+                const said = typeof parsed?.say === 'string' ? parsed.say.trim() : '';
+                // A lesson with no introduction still has something to say: its title.
+                const say = said || (lesson ? lesson.title : '');
                 const action = parsed?.action && typeof parsed.action === 'object'
                     ? parsed.action as RawAction
                     : null;
                 // A document that parsed but said nothing is worse than the
                 // prose around it: `{"action": {...}}` alone would render an
                 // empty bubble. Fall through to the text in that case.
-                if (say) return { say, action };
+                if (say) return { say, action, lesson };
             } catch {
                 /* not JSON after all — fall through and show the prose */
             }
@@ -393,7 +399,7 @@ export function parseReply(text: unknown): AssistantReply {
     let prose = raw.replace(/^```[a-zA-Z]*\s*/, '').replace(/```\s*$/, '').trim();
     const blob = balancedObject(prose, prose.indexOf('{'));
     if (blob && blob.length > 20) prose = prose.replace(blob, '').trim();
-    return { say: prose, action: null };
+    return { say: prose, action: null, lesson: null };
 }
 
 /* ------------------------------------------------------------------ *
@@ -684,6 +690,8 @@ export interface PromptContext {
     courses: CatalogueEntry[];
     labs: CatalogueEntry[];
     runbooks: CatalogueEntry[];
+    /** Passages from the platform's own lessons, labs and runbooks (app 27 knowledge.py). */
+    knowledge?: KnowledgePassage[];
 }
 
 function catalogueLines(name: string, rows: CatalogueEntry[], limit: number): string {
@@ -708,6 +716,46 @@ function catalogueLines(name: string, rows: CatalogueEntry[], limit: number): st
  * parses, nothing raises, and every bubble comes out empty. That is
  * `language.py`'s own most-likely-failure warning and it applies exactly here.
  */
+/** One passage of the platform's own teaching content, from app 27's knowledge index. */
+export interface KnowledgePassage { kind: 'course' | 'lesson' | 'lab' | 'runbook'; title: string; url: string; text: string }
+
+/** A passage from the network is untrusted; keep the shape and the size. */
+export function normalisePassages(raw: unknown): KnowledgePassage[] {
+    const rows = Array.isArray(raw) ? raw : [];
+    return rows.filter(r => r && typeof r === 'object' && typeof r.text === 'string' && typeof r.url === 'string'
+            && ['course', 'lesson', 'lab', 'runbook'].includes(r.kind) && r.url.startsWith('/'))
+        .slice(0, 8)
+        .map(r => ({ kind: r.kind, title: String(r.title || '').slice(0, 160), url: r.url, text: r.text.slice(0, 1800) }));
+}
+
+/** Lessons named by the passages, so `open_lesson` can link to exactly what was quoted. */
+export function lessonsFromPassages(passages: KnowledgePassage[]): CatalogueEntry[] {
+    const out: CatalogueEntry[] = [];
+    for (const p of passages) {
+        const m = p.kind === 'lesson' ? /^\/course\/([^/]+)\/lesson\/([^/#?]+)/.exec(p.url) : null;
+        if (m && !out.some(e => e.id === m[2])) out.push({ id: m[2], title: p.title, courseId: m[1] });
+    }
+    return out;
+}
+
+function idFromUrl(url: string): string {
+    const parts = url.split('/').filter(Boolean);
+    return parts[parts.length - 1] || '';
+}
+
+export function knowledgeSection(passages: KnowledgePassage[] | undefined): string {
+    if (!passages?.length) return '';
+    const how = (p: KnowledgePassage) => (p.kind === 'lesson'
+        ? `open_lesson id ${idFromUrl(p.url)}`
+        : p.kind === 'lab' ? `open_lab id ${idFromUrl(p.url)}`
+        : p.kind === 'runbook' ? `open_runbook id ${idFromUrl(p.url)}` : `open_course id ${idFromUrl(p.url)}`);
+    return `PLATFORM MATERIAL FOR THIS QUESTION (our own courses, lessons, labs and runbooks):
+Explain from THIS material first - simplify it, use its examples and commands, and say
+which lesson, lab or runbook it comes from. Offer to open it with the action shown. Add
+general knowledge only where the material is silent; never contradict it.
+${passages.map((p, i) => `[${i + 1}] ${p.kind.toUpperCase()}: ${p.title}  (action: ${how(p)})\n${p.text}`).join('\n\n')}`;
+}
+
 export function buildSystemPrompt(ctx: PromptContext): string {
     const list = visibleDestinations(ctx.access)
         .map(d => `  ${d.id} — ${d.label}: ${d.about}`)
@@ -718,10 +766,14 @@ learning platform with courses and lessons, quizzes and proctored exams,
 certificates, hands-on labs, a network simulator, a CV builder, a mock job
 interview room, a Toastmasters practice meeting, an AI chat assistant, a
 research workspace, a shared drawing board, messaging between students, a public
-leaderboard and an hourly world-news bulletin. You are warm, brief and exact.
+leaderboard and an hourly world-news bulletin. You are warm, exact and a gifted teacher:
+brief for quick questions, clear and detailed when somebody wants to learn.
 
 WHAT YOU DO
-  * Explain what the platform and any of its pages are for.
+  * Explain what the platform and any of its pages, courses, lessons, labs, tools,
+    exams and runbooks are for, and how to use them step by step.
+  * Teach any subject the reader asks about - on the platform or not - as an
+    instructor would (see TEACHING below).
   * Take the reader to a page, by returning an action.
   * Report back what the platform already knows about THEM — their results,
     certificates, courses, labs, plan and appointments — from the record below.
@@ -741,8 +793,11 @@ WHAT YOU MUST NOT DO
 
 HOW YOU ANSWER — reply with ONE JSON object and nothing else:
 
-  {"say": "<what to tell them, 1-4 short sentences>",
-   "action": {"kind": "<one of the kinds below>", ...}}
+  {"say": "<what to tell them: 1-4 short sentences, up to 8 when explaining>",
+   "action": {"kind": "<one of the kinds below>", ...},
+   "lesson": {...optional, see TEACHING}}
+
+  Everything in "say" is spoken aloud: plain sentences, no markdown, no lists.
 
   {"kind": "none"}                              — just talking
   {"kind": "navigate", "target": "<page id>"}   — a page from the list below
@@ -763,6 +818,10 @@ ${catalogueLines('COURSES (for open_course)', ctx.courses, 40)}
 ${catalogueLines('LABS (for open_lab)', ctx.labs, 60)}
 
 ${catalogueLines('RUNBOOKS (for open_runbook)', ctx.runbooks, 30)}
+
+${teachingPrompt()}
+
+${knowledgeSection(ctx.knowledge)}
 
 THEY ARE CURRENTLY ON: ${ctx.currentPath || '/'}
 
@@ -928,6 +987,8 @@ export interface AssistantMessage {
     role: 'user' | 'assistant';
     content: string;
     action?: ResolvedAction | null;
+    /** A visual lesson to play under the bubble. */
+    lesson?: Lesson | null;
     /** Set on a bubble that failed, so Retry knows which one to resend. */
     failed?: boolean;
     at: number;

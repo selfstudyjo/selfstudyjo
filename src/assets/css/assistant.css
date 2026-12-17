@@ -663,3 +663,23 @@ html.sfs-bot-lock body { overflow: hidden; }
     .sfs-bot-layer,
     .sfs-bot { animation: none; }
 }
+
+/* ---- 2026-12: live spoken conversation and visual lessons ---------------- */
+.sfs-bot.sfs-bot--wide { inline-size: min(58rem, 100%); }
+.sfs-bot__lesson { margin-block-start: 0.6rem; inline-size: min(52rem, 78vw); max-inline-size: 100%; }
+.sfs-bot__live { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0.9rem; padding: 0.55rem 0.7rem; border-radius: 0.9rem;
+    background: rgb(var(--sfs-success-rgb, 16 185 129) / 0.14); border: 1px solid rgb(var(--sfs-success-rgb, 16 185 129) / 0.35); }
+.sfs-bot__live-text { flex: 1 1 10rem; font-weight: 600; font-size: 0.9rem; color: var(--sfs-text, #f1f5f9); }
+.sfs-bot__pulse { --lvl: 0; inline-size: 0.85rem; block-size: 0.85rem; border-radius: 50%; flex: 0 0 auto; background: var(--sfs-success, #10b981);
+    box-shadow: 0 0 0 calc(0.15rem + var(--lvl) * 0.7rem) rgb(var(--sfs-success-rgb, 16 185 129) / 0.3); transition: box-shadow 0.08s linear; }
+.sfs-bot__pulse.is-muted { background: var(--sfs-text-faint, #64748b); box-shadow: none; }
+.sfs-bot__live-btn { display: inline-flex; align-items: center; gap: 0.3rem; min-block-size: 2.2rem; padding: 0 0.7rem; border-radius: 0.7rem; cursor: pointer;
+    font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--sfs-text, #f1f5f9);
+    border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.2); background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.1); }
+.sfs-bot__live-btn svg { inline-size: 1rem; block-size: 1rem; }
+.sfs-bot__live-btn.is-muted { background: var(--sfs-warning, #f59e0b); color: var(--sfs-on-warning, #1f1300); border-color: transparent; }
+.sfs-bot__live-btn--end { background: var(--sfs-danger, #ef4444); color: var(--sfs-on-danger, #fff); border-color: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+    .sfs-bot--live .sfs-bot__pulse:not(.is-muted) { animation: sfs-bot-breathe 2s ease-in-out infinite; }
+}
+@keyframes sfs-bot-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }

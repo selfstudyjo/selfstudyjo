@@ -51,7 +51,6 @@ const assistant: Record<string, string> = {
     'Ask me anything about Self Study Jo…': 'اسألني أي شيء عن Self Study Jo…',
     '{bot} is thinking': '{bot} قيد التفكير',
     'Talk to {bot}': 'تحدّث إلى {bot}',
-    'Stop listening': 'أوقِف الاستماع',
     'Voice on': 'الصوت مُفعَّل',
     'Voice off': 'الصوت مُعطَّل',
     // `{v0}` is the destination's own name, and Arabic puts it after the verb.
@@ -94,6 +93,18 @@ const assistant: Record<string, string> = {
         'المساعِد مشغول بالكامل في الوقت الحالي. حاول مرّة أخرى بعد قليل.',
     'I could not reach the assistant service. Check your connection and try again.':
         'تعذّر الوصول إلى خدمة المساعِد. تحقّق من اتصالك ثم حاول مرّة أخرى.',
+    'End': 'إنهاء',
+    'End live conversation': 'إنهاء المحادثة المباشرة',
+    'I am listening. Ask me anything, or ask me to teach you a topic.': 'أنا أستمع. اسألني عن أي شيء، أو اطلب مني أن أعلّمك موضوعًا.',
+    'Listening - just talk': 'أستمع - تحدّث فقط',
+    'Mute': 'كتم',
+    'Muted - {bot} is not listening': 'مكتوم - {bot} لا يستمع',
+    'Official documentation': 'التوثيق الرسمي',
+    'Play lesson': 'تشغيل الدرس',
+    'Scene {v0}': 'المشهد {v0}',
+    'Talk live with {bot}': 'تحدّث مباشرة مع {bot}',
+    'Unmute': 'إلغاء الكتم',
+    '{bot} is speaking…': '{bot} يتحدث…',
 };
 
 export default assistant;

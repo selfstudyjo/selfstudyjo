@@ -44,7 +44,6 @@ const assistant: Record<string, string> = {
     'Ask me anything about Self Study Jo…': '关于 Self Study Jo 的任何问题都可以问我…',
     '{bot} is thinking': '{bot}正在思考',
     'Talk to {bot}': '与{bot}对话',
-    'Stop listening': '停止聆听',
     'Voice on': '语音已开启',
     'Voice off': '语音已关闭',
     // `{v0}` is the destination's own name.
@@ -86,6 +85,18 @@ const assistant: Record<string, string> = {
         '助手当前负载已满，请稍后再试。',
     'I could not reach the assistant service. Check your connection and try again.':
         '无法连接到助手服务。请检查网络连接后重试。',
+    'End': '结束',
+    'End live conversation': '结束实时对话',
+    'I am listening. Ask me anything, or ask me to teach you a topic.': '我在听。问我任何问题，或者让我教你一个主题。',
+    'Listening - just talk': '正在聆听 - 直接说话即可',
+    'Mute': '静音',
+    'Muted - {bot} is not listening': '已静音 - {bot} 不在聆听',
+    'Official documentation': '官方文档',
+    'Play lesson': '播放课程',
+    'Scene {v0}': '第 {v0} 幕',
+    'Talk live with {bot}': '与 {bot} 实时对话',
+    'Unmute': '取消静音',
+    '{bot} is speaking…': '{bot} 正在说话…',
 };
 
 export default assistant;
