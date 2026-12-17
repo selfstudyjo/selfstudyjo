@@ -1019,6 +1019,12 @@ section('Knowledge: the platform material in the prompt');
     check('no material, no section', knowledgeSection([]) === '' && knowledgeSection(undefined) === '');
     const svc = readFileSync(resolve('src/services/assistant.service.ts'), 'utf8');
     check('knowledge is capped in time so a cold index never hangs the window', /Promise\.race\(\[call, timeout\]\)/.test(svc));
+    const dockSrc = readFileSync(resolve('src/components/assistant/AssistantDock.vue'), 'utf8');
+    check('SPEED: an answer never waits more than CONTEXT_WAIT_MS for the record and catalogues',
+        /const CONTEXT_WAIT_MS = \d{3,4};/.test(dockSrc) && /await Promise\.race\(\[contextP/.test(dockSrc)
+        && !/await Promise\.all\(\[ensureContext\(\)/.test(dockSrc));
+    check('SPEED: long server speech is pipelined sentence by sentence', /next = fetchPart\(parts\[i \+ 1\]\)/.test(dockSrc));
+    check('live talk has a watchdog that restarts a silently stopped recogniser', /liveWatchdog = setInterval/.test(dockSrc) && /clearInterval\(liveWatchdog\)/.test(dockSrc));
 }
 
 section('Teaching (teachLesson.ts)');

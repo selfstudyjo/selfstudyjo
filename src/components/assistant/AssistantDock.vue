@@ -422,6 +422,18 @@ async function probeVoices() {
  * Never rejects. Every caller is a turn that has already been rendered, and a
  * rejection would leave the window in `speaking` for ever.
  */
+/** Sentences (any script), packed so no clip is tiny; for pipelined server speech. */
+function splitSentences(text: string): string[] {
+    const raw = text.match(/[^.!?\u061F\u3002\uFF01\uFF1F\u0964]+[.!?\u061F\u3002\uFF01\uFF1F\u0964]*\s*/g) || [text];
+    const out: string[] = [];
+    for (const piece of raw) {
+        const last = out[out.length - 1];
+        if (last && (last.length < 60 || piece.trim().length < 20) && last.length + piece.length < 260) out[out.length - 1] = last + piece;
+        else out.push(piece);
+    }
+    return out.map(x => x.trim()).filter(Boolean);
+}
+
 async function say(text: string): Promise<void> {
     if (!speakReplies.value || !text.trim()) return;
     if (!voicesProbed) await probeVoices();
@@ -442,6 +454,31 @@ async function say(text: string): Promise<void> {
     speaking.value = true;
 
     // ---- the server route: a real waveform, so the mouth is exact ----
+    if (plan.route === 'server' && text.length > 160) {
+        // SPEED: one clip for a long answer means waiting for all of it to be
+        // synthesised before the first word. Sentence by sentence, the next clip
+        // is fetched while this one plays.
+        const parts = splitSentences(text);
+        const fetchPart = (part: string) => newsService.speech(
+            part, locale as 'ar' | 'en' | 'zh', who.gender, 1, '', plan.allowAnyVoice).catch(() => null);
+        let next = fetchPart(parts[0]);
+        try {
+            for (let i = 0; i < parts.length; i++) {
+                const clip = await next;
+                if (i + 1 < parts.length) next = fetchPart(parts[i + 1]);
+                if (turn !== speechTurn) return;
+                if (!clip) continue;
+                voiceNote.value = describeSpeech(plan, locale, clip.voice);
+                energyTimer = setInterval(() => { energy.value = speech.energy(); }, 40);
+                const ratio = plan.shapeTo ? shapeRatio(clip.gender, plan.shapeTo) : 1;
+                try { await speech.play(clip.url, ratio); } finally {
+                    if (energyTimer) { clearInterval(energyTimer); energyTimer = null; }
+                }
+            }
+        } catch { /* fall through to silence rather than a stuck window */ }
+        if (turn === speechTurn) { speaking.value = false; energy.value = 0; }
+        return;
+    }
     if (plan.route === 'server') {
         try {
             const clip = await newsService.speech(
@@ -557,6 +594,10 @@ async function say(text: string): Promise<void> {
  * the whole point, and a heuristic that guesses wrong answers "you have no
  * certificates" from an empty snapshot.
  */
+const CONTEXT_WAIT_MS = 2500;
+const KNOWLEDGE_WAIT_MS = 3000;
+let contextP: Promise<unknown> | null = null;
+
 async function ensureContext() {
     const user = authStore.user;
     const userId = String(user?.id || '');
@@ -612,7 +653,14 @@ async function ask(text: string) {
         // The platform's own material for this question (and the one before, so a
         // follow-up like "tell me more" still finds the same lesson).
         const recentAsks = messages.value.filter(m => m.role === 'user').slice(-2).map(m => m.content).join(' ');
-        const [, rawPassages] = await Promise.all([ensureContext(), assistantService.knowledge(recentAsks || question)]);
+        // SPEED: the record and catalogues are ~10 cross-service reads, each up to
+        // ~20 s on a cold replica, and the model answers in ~2 s. So wait for them
+        // at most CONTEXT_WAIT_MS and answer with what has arrived; they keep
+        // loading (cached promises) and the next turn has them.
+        const knowledgeP = assistantService.knowledge(recentAsks || question, KNOWLEDGE_WAIT_MS);
+        await Promise.race([contextP || (contextP = ensureContext().catch(() => undefined)),
+                            new Promise(done => setTimeout(done, CONTEXT_WAIT_MS))]);
+        const rawPassages = await knowledgeP;
         const passages = normalisePassages(rawPassages);
         actionContext.value = { ...actionContext.value, lessons: lessonsFromPassages(passages) };
         const turns: ChatTurn[] = [
@@ -748,14 +796,16 @@ async function listen() {
     lastHeard = draft.value;
     try {
         while (listening.value) {
-            await recordChunk(2500);
+            await recordChunk(live.value ? 1600 : 2500);
             if (!listening.value) break;
             if (draft.value !== lastHeard) { lastGrowthAt = Date.now(); lastHeard = draft.value; }
             // Hands-free: a pause long enough to be the end of a question sends
             // it. The threshold is in the engine, where it can be checked —
             // too short cuts somebody off mid-sentence and too long reads as
             // "she is not listening".
-            if (!thinking.value && shouldAutoSend(draft.value, Date.now() - lastGrowthAt)) {
+            const quiet = Date.now() - lastGrowthAt;
+            const done = live.value ? draft.value.trim().length >= 2 && quiet >= 1300 : shouldAutoSend(draft.value, quiet);
+            if (!thinking.value && !speaking.value && done) {
                 const question = draft.value;
                 draft.value = '';
                 lastHeard = '';
@@ -834,6 +884,8 @@ const RecognitionCtor: any = typeof window !== 'undefined'
 const recognitionSupported = !!RecognitionCtor;
 const hasLesson = computed(() => messages.value.some(m => m.lesson));
 let recognition: any = null;
+let recognitionRunning = false;
+let liveWatchdog: ReturnType<typeof setInterval> | null = null;
 let liveEngine: 'browser' | 'whisper' = 'browser';
 let liveFinals = '';
 let liveSilence: ReturnType<typeof setTimeout> | null = null;
@@ -893,7 +945,9 @@ function startRecognition(): boolean {
                 endLive();
             }
         };
+        recognition.onstart = () => { recognitionRunning = true; };
         recognition.onend = () => {
+            recognitionRunning = false;
             hearing.value = false;
             if (recognition && liveCanHear()) {
                 setTimeout(() => { try { if (liveCanHear()) recognition?.start(); } catch { /* running */ } }, 200);
@@ -951,12 +1005,22 @@ async function startLive() {
     micMuted.value = false;
     liveEngine = startRecognition() ? 'browser' : 'whisper';
     if (liveEngine === 'whisper') void startMic();
+    // Every 3 s: if she should be listening and the recogniser is not running, start it.
+    liveWatchdog = setInterval(() => {
+        if (!liveCanHear()) return;
+        if (liveEngine === 'browser' && recognition && !recognitionRunning) {
+            try { recognition.start(); } catch { /* starting */ }
+        } else if (liveEngine === 'whisper' && !listening.value) {
+            void startMic();
+        }
+    }, 3000);
     if (!messages.value.some(m => m.role === 'user')) {
         void say(t('I am listening. Ask me anything, or ask me to teach you a topic.'));
     }
 }
 
 function endLive() {
+    if (liveWatchdog) { clearInterval(liveWatchdog); liveWatchdog = null; }
     live.value = false;
     micMuted.value = false;
     pauseLive();
@@ -1072,7 +1136,7 @@ onMounted(() => {
     void nextTick(() => inputEl.value?.focus());
     // Kicked off here and awaited in `ask`, so opening the window costs nothing
     // and the record is usually in hand by the time a question is typed.
-    void ensureContext();
+    contextP = ensureContext().catch(() => undefined);
     // Warm the knowledge index: its first build on a replica is the slow part.
     void assistantService.knowledge('welcome', 1);
     void probeVoices();
