@@ -14,14 +14,15 @@ import '@/style.css';
 import '@/assets/css/ui.css';
 import '@/assets/css/rtl.css';
 import { THEMES, applyTheme } from '@/theme/apply';
-import { i18n, setLocale } from '@/i18n/runtime';
+import { i18n, initLocale } from '@/i18n/runtime';
 import type { LocaleId } from '@/i18n/locales';
 
 const params = new URLSearchParams(location.search);
 applyTheme(THEMES.find(t => t.id === params.get('theme')) ?? THEMES[0]);
-setLocale((params.get('lang') || 'en') as LocaleId);
+// initLocale, not setLocale: setLocale RELOADS the page on a change, by design.
+localStorage.setItem('sfs-locale', (params.get('lang') || 'en') as LocaleId);
 
-localStorage.clear();
+for (const k of Object.keys(localStorage)) if (k.startsWith('sfs-lang-')) localStorage.removeItem(k);
 if (params.get('state') !== 'new') {
     const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
     localStorage.setItem('sfs-lang-current', JSON.stringify({ target: 'tr', native: 'en' }));
@@ -52,4 +53,4 @@ const app = createApp({ render: () => [h(AnimatedBackground), h('div', { class: 
 app.use(i18n);
 app.use(router);
 router.push('/languages' + (params.get('tool') ? '/' + params.get('tool') : ''));
-router.isReady().then(() => app.mount('#app'));
+Promise.all([router.isReady(), initLocale()]).then(() => app.mount('#app'));
