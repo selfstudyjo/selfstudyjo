@@ -1,0 +1,1 @@
+import{xi as e}from"./index-CjJMXiVo.js";export{e as serviceRegistry};
