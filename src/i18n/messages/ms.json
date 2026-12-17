@@ -3483,7 +3483,9 @@
 "Use remote gateways": "Gunakan gerbang jauh",
 "Use the console to change the {v0} environment the way the task describes.": "Gunakan konsol untuk menukar persekitaran {v0} seperti yang diterangkan tugas.",
 "Use the corrected answer": "Gunakan jawapan yang betul",
+"Use the sign-in page to log in. If you forgot your password, use the reset link there; you will get a code by email to set a new one.": "Gunakan halaman log masuk untuk masuk. Jika anda terlupa kata laluan, gunakan pautan set semula di sana; anda akan menerima kod melalui e‑mel untuk menetapkan yang baru.",
 "Use the stronger version": "Gunakan versi yang lebih kuat",
+"Use the support chat button at the bottom of the page to write to our team. An operator answers you there.": "Gunakan butang sembang sokongan di bahagian bawah halaman untuk menulis kepada pasukan kami. Seorang operator akan menjawab anda di sana.",
 "Use the template's own colour": "Gunakan warna sendiri templat",
 "Use your camera": "Gunakan kamera anda",
 "Used": "Digunakan",
@@ -3710,6 +3712,8 @@
 "You are editing the version already on your CV. “Reframe the original” goes back to the untouched upload, which keeps the quality.": "Anda sedang mengedit versi yang sudah ada dalam CV anda. “Rangka semula asal” kembali ke muat naik yang tidak diubah, yang mengekalkan kualiti.",
 "You are here": "Anda berada di sini",
 "You are not notified per message": "Anda tidak diberitahu per mesej",
+"You are welcome! Anything else?": "Sama-sama! Ada apa‑apa lagi?",
+"You get a certificate automatically when you pass an exam, and course certificates are issued when you finish a course. All of them are under My Certificates, ready to view and print.": "Anda akan mendapat sijil secara automatik apabila lulus peperiksaan, dan sijil kursus dikeluarkan apabila anda menamatkan kursus. Semua berada di bawah My Certificates, sedia untuk dilihat dan dicetak.",
 "You have a pending payment for the": "Anda mempunyai pembayaran tertunda untuk",
 "You have multiple active subscriptions. Click \"Use This Plan\" to switch between them.": "Anda mempunyai beberapa langganan aktif. Klik \\\"Use This Plan\\\" untuk menukar antara mereka.",
 "You have no CVs yet. Upload one, dictate one, or start from blank — all three end up in the same editor.": "Anda belum mempunyai CV. Muat naik satu, diktat satu, atau mulakan dari kosong — ketiga-tiganya berada dalam editor yang sama.",
@@ -4188,5 +4192,6 @@
 "🤖 AI Generate": "🤖 AI Hasilkan",
 "🤖 AI Part Generator": "🤖 AI Generator Bahagian",
 "🤖 My Animations": "🤖 Animasi Saya",
+"🤖 Self-Study Assistant (automatic answer)": "🤖 Pembantu Pembelajaran Kendiri (jawapan automatik)",
 "🤖 System": "🤖 Sistem"
 }

@@ -3455,7 +3455,9 @@
 "Use remote gateways": "Użyj zdalnych bram",
 "Use the console to change the {v0} environment the way the task describes.": "Użyj konsoli, aby zmienić środowisko {v0} w sposób opisany w zadaniu.",
 "Use the corrected answer": "Użyj poprawionego odpowiedzi",
+"Use the sign-in page to log in. If you forgot your password, use the reset link there; you will get a code by email to set a new one.": "Użyj strony logowania, aby się zalogować. Jeśli zapomniałeś hasła, użyj tamtego linku resetowania; otrzymasz kod e‑mailem, aby ustawić nowe hasło.",
 "Use the stronger version": "Użyj silniejszej wersji",
+"Use the support chat button at the bottom of the page to write to our team. An operator answers you there.": "Użyj przycisku czatu wsparcia na dole strony, aby napisać do naszego zespołu. Operator odpowie Ci tam.",
 "Use the template's own colour": "Użyj własnego koloru szablonu",
 "Use your camera": "Użyj swojej kamery",
 "Used": "Użyty",
@@ -3682,6 +3684,7 @@
 "You are editing the version already on your CV. “Reframe the original” goes back to the untouched upload, which keeps the quality.": "Edytujesz wersję już znajdującą się w Twoim CV. „Przedefiniuj oryginał” przywraca niezmieniony plik, co zachowuje jakość.",
 "You are here": "Jesteś tutaj",
 "You are not notified per message": "Nie otrzymujesz powiadomień per wiadomość",
+"You are welcome! Anything else?": "Proszę bardzo! Czy coś jeszcze?",
 "You can attach one image, text or code files, Word documents (.docx) and PDFs. Images up to 4 MB, files up to 1 MB.": "Możesz dołączyć jeden obraz, pliki tekstowe lub kodu, dokumenty Word (.docx) oraz PDFy. Obrazy do 4 MB, pliki do 1 MB.",
 "You can attach up to {v0} files to one message.": "Możesz dołączyć do {v0} plików w jednej wiadomości.",
 "You can do this in the GUI or in the terminal:": "Możesz zrobić to w interfejsie graficznym lub w terminalu:",
@@ -3697,6 +3700,7 @@
 "You cannot change your answers after submission.": "Nie możesz zmienić odpowiedzi po ich przesłaniu.",
 "You control the ports": "Kontrolujesz porty",
 "You don't have any exam appointments assigned to you.": "Nie masz przypisanych żadnych terminów egzaminów.",
+"You get a certificate automatically when you pass an exam, and course certificates are issued when you finish a course. All of them are under My Certificates, ready to view and print.": "Otrzymujesz certyfikat automatycznie po zdaniu egzaminu, a certyfikaty kursów są wydawane po ukończeniu kursu. Wszystkie znajdują się w sekcji Moje Certyfikaty, gotowe do przeglądania i drukowania.",
 "You have a pending payment for the": "Masz oczekującą płatność za",
 "You have multiple active subscriptions. Click \"Use This Plan\" to switch between them.": "Masz wiele aktywnych subskrypcji. Kliknij \\\"Use This Plan\\\", aby przełączać się między nimi.",
 "You have no CVs yet. Upload one, dictate one, or start from blank — all three end up in the same editor.": "Nie masz jeszcze CV. Prześlij jedno, dyktuj jedno lub rozpocznij od pustego — wszystkie trzy otworzą się w tym samym edytorze.",
@@ -4183,5 +4187,6 @@
 "🤖 AI Generate": "🤖 AI Generuj",
 "🤖 AI Part Generator": "🤖 AI Generator Części",
 "🤖 My Animations": "🤖 Moje Animacje",
+"🤖 Self-Study Assistant (automatic answer)": "🤖 Asystent Samokształcenia (odpowiedź automatyczna)",
 "🤖 System": "🤖 System"
 }

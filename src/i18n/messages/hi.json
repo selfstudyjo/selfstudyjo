@@ -3479,7 +3479,9 @@
 "Use remote gateways": "रिमोट गेटवे का उपयोग करें",
 "Use the console to change the {v0} environment the way the task describes.": "कंसोल का उपयोग करके {v0} वातावरण को कार्य के वर्णन के अनुसार बदलें।",
 "Use the corrected answer": "सुधारित उत्तर का उपयोग करें",
+"Use the sign-in page to log in. If you forgot your password, use the reset link there; you will get a code by email to set a new one.": "साइन‑इन पृष्ठ का उपयोग करके लॉग इन करें। यदि आप अपना पासवर्ड भूल गए हैं, तो वहाँ रीसेट लिंक का उपयोग करें; आपको ईमेल द्वारा एक कोड मिलेगा जिससे आप नया पासवर्ड सेट कर सकते हैं।",
 "Use the stronger version": "मजबूत संस्करण का उपयोग करें",
+"Use the support chat button at the bottom of the page to write to our team. An operator answers you there.": "पृष्ठ के नीचे स्थित सपोर्ट चैट बटन का उपयोग करके हमारी टीम को लिखें। वहाँ एक ऑपरेटर आपका उत्तर देगा।",
 "Use the template's own colour": "टेम्पलेट के अपने रंग का उपयोग करें",
 "Use your camera": "अपना कैमरा उपयोग करें",
 "Used": "उपयोग किया गया",
@@ -3706,6 +3708,8 @@
 "You are editing the version already on your CV. “Reframe the original” goes back to the untouched upload, which keeps the quality.": "आप अपने सीवी पर मौजूद संस्करण को संपादित कर रहे हैं। “मूल को पुनः फ्रेम करें” अनछुए अपलोड पर वापस जाता है, जिससे गुणवत्ता बनी रहती है।",
 "You are here": "आप यहाँ हैं",
 "You are not notified per message": "आपको प्रत्येक संदेश पर सूचित नहीं किया जाता",
+"You are welcome! Anything else?": "आपका स्वागत है! और कुछ?",
+"You get a certificate automatically when you pass an exam, and course certificates are issued when you finish a course. All of them are under My Certificates, ready to view and print.": "जब आप परीक्षा पास करते हैं तो आपको प्रमाणपत्र स्वचालित रूप से मिल जाता है, और कोर्स पूरा करने पर कोर्स प्रमाणपत्र जारी होते हैं। सभी प्रमाणपत्र मेरे प्रमाणपत्रों में होते हैं, देखने और प्रिंट करने के लिए तैयार।",
 "You have a pending payment for the": "आपके पास इस के लिए एक लंबित भुगतान है",
 "You have multiple active subscriptions. Click \"Use This Plan\" to switch between them.": "आपके पास कई सक्रिय सदस्यताएँ हैं। \"Use This Plan\" पर क्लिक करके उनके बीच स्विच करें।",
 "You have no CVs yet. Upload one, dictate one, or start from blank — all three end up in the same editor.": "आपके पास अभी तक कोई सीवी नहीं है। एक अपलोड करें, एक बनवाएँ, या खाली से शुरू करें — ये सभी एक ही संपादक में खुलेंगे।",
@@ -4184,5 +4188,6 @@
 "🤖 AI Generate": "🤖 AI उत्पन्न करें",
 "🤖 AI Part Generator": "🤖 AI भाग जनरेटर",
 "🤖 My Animations": "🤖 मेरी एनिमेशन",
+"🤖 Self-Study Assistant (automatic answer)": "🤖 स्व-अध्ययन सहायक (स्वचालित उत्तर)",
 "🤖 System": "🤖 सिस्टम"
 }

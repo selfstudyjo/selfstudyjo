@@ -3439,7 +3439,9 @@
 "Use remote gateways": "ใช้เกตเวย์ระยะไกล",
 "Use the console to change the {v0} environment the way the task describes.": "ใช้คอนโซลเพื่อเปลี่ยนสภาพแวดล้อม {v0} ตามที่งานอธิบาย",
 "Use the corrected answer": "ใช้คำตอบที่แก้ไขแล้ว",
+"Use the sign-in page to log in. If you forgot your password, use the reset link there; you will get a code by email to set a new one.": "ใช้หน้าล็อกอินเพื่อเข้าสู่ระบบ หากคุณลืมรหัสผ่าน ให้ใช้ลิงก์รีเซ็ตที่นั่น; คุณจะได้รับรหัสทางอีเมลเพื่อกำหนดรหัสใหม่",
 "Use the stronger version": "ใช้เวอร์ชันที่แข็งแกร่งกว่า",
+"Use the support chat button at the bottom of the page to write to our team. An operator answers you there.": "ใช้ปุ่มแชทสนับสนุนที่ด้านล่างของหน้าเพื่อเขียนถึงทีมของเรา ผู้ปฏิบัติงานจะตอบคุณที่นั่น",
 "Use the template's own colour": "ใช้สีของแม่แบบเอง",
 "Use your camera": "ใช้กล้องของคุณ",
 "Used": "ใช้แล้ว",
@@ -3666,6 +3668,8 @@
 "You are editing the version already on your CV. “Reframe the original” goes back to the untouched upload, which keeps the quality.": "คุณกำลังแก้ไขเวอร์ชันที่มีอยู่ใน CV ของคุณ “ปรับกรอบต้นฉบับ” จะกลับไปที่การอัปโหลดที่ไม่ได้แก้ไข ซึ่งรักษาคุณภาพไว้",
 "You are here": "คุณอยู่ที่นี่",
 "You are not notified per message": "คุณไม่ได้รับการแจ้งเตือนตามข้อความ",
+"You are welcome! Anything else?": "ยินดีต้อนรับ! มีอะไรอีกไหม?",
+"You get a certificate automatically when you pass an exam, and course certificates are issued when you finish a course. All of them are under My Certificates, ready to view and print.": "คุณจะได้รับใบรับรองโดยอัตโนมัติเมื่อผ่านการสอบ และใบรับรองของคอร์สจะออกเมื่อคุณจบคอร์สทั้งหมดอยู่ในเมนู My Certificates พร้อมให้ดูและพิมพ์",
 "You have a pending payment for the": "คุณมีการชำระเงินที่ค้างอยู่สำหรับ",
 "You have multiple active subscriptions. Click \"Use This Plan\" to switch between them.": "คุณมีการสมัครสมาชิกหลายรายการที่ใช้งานอยู่ คลิก \\\"Use This Plan\\\" เพื่อสลับระหว่างพวกมัน.",
 "You have no CVs yet. Upload one, dictate one, or start from blank — all three end up in the same editor.": "คุณยังไม่มี CV ใดเลย อัปโหลดหนึ่งรายการ, พากย์หนึ่งรายการ, หรือเริ่มจากศูนย์ — ทั้งสามจะอยู่ในโปรแกรมแก้ไขเดียวกัน.",
@@ -4077,5 +4081,6 @@
 "🤖 AI Generate": "🤖 สร้าง AI",
 "🤖 AI Part Generator": "🤖 AI สร้างส่วน",
 "🤖 My Animations": "🤖 การ์ตูนของฉัน",
+"🤖 Self-Study Assistant (automatic answer)": "🤖 ผู้ช่วยการเรียนด้วยตนเอง (คำตอบอัตโนมัติ)",
 "🤖 System": "🤖 ระบบ"
 }
