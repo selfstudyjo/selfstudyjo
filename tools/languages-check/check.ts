@@ -8,6 +8,9 @@ import {
     dueQueue, emptyProgress, fold, makeQuestion, makeQuiz, newsAllowed, normalisePack, recordActivity,
     review, shuffle, similarity, streak, verdict, type Word,
 } from '@/utils/languageLearning';
+import {
+    countWords, isStageDone, languageLog, levelComplete, measuredReport, normaliseReport, stagesFor, stageStates, TEST_PASS,
+} from '@/utils/languagePath';
 
 let failed = 0;
 const ok = (name: string, cond: boolean) => { console.log((cond ? '  ok    ' : '  FAIL  ') + name); if (!cond) failed++; };
@@ -80,12 +83,54 @@ if (!existsSync(builtin)) {
             qq.options.length === 4 && qq.options.filter(o => o.id === qq.answer).length === 1 && new Set(qq.options.map(o => o.label)).size === 4));
     }
     const q1 = makeQuestion(words[0], words, 'pick-word', 'en', 'ar', 'x');
+    // the staged path (languagePath.ts) on the real pack
+    const pack = normalisePack({ version: 't', manifest: man, levels: JSON.parse(readFileSync(join(builtin, 'content', 'levels.json'), 'utf8')).levels,
+        phrases: [], topics: Object.fromEntries(man.topics.map((tp: any) => [tp.id, words.filter(w => w.topic === tp.id)])) })!;
+    const keysOf = (lv: any) => stagesFor(pack, lv).map(s => s.key);
+    const all = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].flatMap(keysOf);
+    ok('every stage key is unique across all levels (no level repeats another)', new Set(all).size === all.length);
+    ok('B2-C2 have no word stages and no word quiz (they used to repeat A1 words)', ['B2', 'C1', 'C2'].every(lv =>
+        stagesFor(pack, lv as any).every(s => s.kind !== 'words' && s.kind !== 'quiz')));
+    ok('every level ends with a speaking test', ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].every(lv => stagesFor(pack, lv as any).at(-1)?.kind === 'test'));
+    const b2 = stagesFor(pack, 'B2').filter(s => s.kind === 'dialogue').map(s => s.ref).join();
+    const c1 = stagesFor(pack, 'C1').filter(s => s.kind === 'dialogue').map(s => s.ref).join();
+    ok('upper levels rotate different themes', b2 !== c1 && b2.length > 0);
+    const pr = emptyProgress('tr', 'en');
+    const st = stagesFor(pack, 'A1');
+    let states = stageStates(st, pr, pack);
+    ok('a fresh path: first stage current, the rest locked', states[0] === 'current' && states.slice(1).every(x => x === 'locked'));
+    pr.done[st[0].key] = 1; pr.done[st[2].key] = 1;
+    states = stageStates(st, pr, pack);
+    ok('done stages stay done; the first unfinished one is current', states[0] === 'done' && states[1] === 'current' && states[2] === 'done');
+    const w = st.find(s => s.kind === 'words')!;
+    for (const wd of words.filter(x => x.topic === w.ref)) pr.cards[wd.id] = { box: 2, due: 0, seen: 1, right: 1 };
+    ok('a words stage completes itself from the cards', isStageDone(w, pr, pack));
+    ok('old completion keys still count (quiz:<level>)', st.some(s => s.key === 'quiz:A1'));
+    ok('a level is complete only when its checkpoints are', !levelComplete(pack, pr, 'A1'));
+    pr.done['quiz:A1'] = 1; pr.done['A1:test:A1'] = 1;
+    ok('...and complete once quiz and test are done', levelComplete(pack, pr, 'A1'));
+    const log = languageLog(pack, [pr], ['ja', 'tr']);
+    ok('language log: studied first, planned after, no duplicate', log.length === 2 && log[0].target === 'tr' && log[1].status === 'planned');
     ok('same seed, same options', JSON.stringify(q1) === JSON.stringify(makeQuestion(words[0], words, 'pick-word', 'en', 'ar', 'x')));
 }
+
+// reports
+const said = [{ role: 'assistant' as const, content: 'Hi!' }, { role: 'user' as const, content: 'I like tea very much' }];
+ok('measured report counts the learner words only', measuredReport(said, 'talk').words === 5 && measuredReport(said, 'talk').turns === 1);
+ok('nothing said scores 0', measuredReport(said.slice(0, 1), 'test').score === 0);
+ok('CJK words counted per character', countWords('我喜欢 tea') === 4);
+const nr = normaliseReport({ score: 130, breakdown: { grammar: 55, junk: 1 }, strengths: ['a'], corrections: [{ said: 'x' }, { said: 'y', better: 'z' }], source: 'ai' }, measuredReport(said, 'test'));
+ok('a network report is clamped and cleaned', nr.score === 100 && Object.keys(nr.breakdown).join() === 'grammar' && nr.corrections.length === 1);
+ok('a broken network report falls back to the measured one', normaliseReport({ nope: 1 }, measuredReport(said, 'talk')).source === 'measured');
+ok('the pass mark is 60', TEST_PASS === 60);
 
 // the view: no v-html, Babylon/three not imported
 const view = readFileSync(resolve('src/views/LanguageLearning.vue'), 'utf8');
 ok('no v-html in the view', !/v-html/.test(view));
+for (const f of ['LiveTalk.vue', 'TalkReport.vue']) ok(`no v-html in ${f}`, !/v-html/.test(readFileSync(resolve('src/components/languages', f), 'utf8')));
+const live = readFileSync(resolve('src/components/languages/LiveTalk.vue'), 'utf8');
+ok('a muted microphone stops listening', /toggleMic[\s\S]{0,200}pauseListening\(\)/.test(live) && /canListen = \(\) => alive && micOn\.value/.test(live));
+ok('the AI does not listen to itself (listening paused while it speaks)', /async function say[\s\S]{0,120}pauseListening\(\)/.test(live));
 ok('no 3D engine import in the view', !/from ['"](three|@babylonjs)/.test(view));
 ok('every target-language text carries a lang attribute', (view.match(/:lang="target"/g) || []).length >= 10);
 

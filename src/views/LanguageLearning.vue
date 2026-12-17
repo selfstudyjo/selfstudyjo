@@ -9,23 +9,30 @@
 
     <!-- ======== setup: native + target + level ======== -->
     <section v-else-if="!progress" class="ll-setup">
-      <header class="ll-hero">
-        <h1>{{ $t('Learn a language') }}</h1>
-        <p>{{ $t('Pick the language you speak and the one you want to learn. Every lesson can be translated into your language at any time.') }}</p>
+      <header class="ll-hero ll-hero--setup">
+        <div class="ll-hero__art" aria-hidden="true"><span>A</span><span>あ</span><span>ع</span><span>Ж</span></div>
+        <div>
+          <h1>{{ $t('Learn a language') }}</h1>
+          <p>{{ $t('Pick the language you speak and the one you want to learn. Every lesson can be translated into your language at any time.') }}</p>
+        </div>
       </header>
-      <div class="ll-setup__grid">
-        <label class="ll-field">
-          <span>{{ $t('I speak') }}</span>
-          <select v-model="setupNative">
-            <option v-for="l in pack.manifest.languages" :key="l.id" :value="l.id">{{ l.native_name }} · {{ l.name }}</option>
-          </select>
-        </label>
-        <label class="ll-field">
-          <span>{{ $t('I want to learn') }}</span>
-          <select v-model="setupTarget">
-            <option v-for="l in pack.manifest.languages" :key="l.id" :value="l.id" :disabled="l.id === setupNative">{{ l.native_name }} · {{ l.name }}</option>
-          </select>
-        </label>
+      <label class="ll-field ll-field--narrow">
+        <span>{{ $t('I speak') }}</span>
+        <select v-model="setupNative">
+          <option v-for="l in pack.manifest.languages" :key="l.id" :value="l.id">{{ l.native_name }} · {{ l.name }}</option>
+        </select>
+      </label>
+      <h2 class="ll-h2">{{ $t('I want to learn') }}</h2>
+      <div class="ll-langs">
+        <div v-for="l in pack.manifest.languages" :key="l.id" class="ll-lang" :class="{ 'is-on': setupTarget === l.id, 'is-off': l.id === setupNative }">
+          <button class="ll-lang__pick" :disabled="l.id === setupNative" :aria-pressed="setupTarget === l.id" @click="setupTarget = l.id">
+            <span class="ll-lang__glyph" :style="{ '--h': hueOf(l.id) }" aria-hidden="true">{{ glyphOf(l) }}</span>
+            <strong :lang="l.id">{{ l.native_name }}</strong><small>{{ l.name }}</small>
+            <small v-if="logRow(l.id)?.status === 'studying'" class="ll-lang__tag">{{ $t('Studying') }} · {{ logRow(l.id)?.percent }}%</small>
+          </button>
+          <button class="ll-lang__plan" :class="{ 'is-on': planned.includes(l.id) }" :aria-pressed="planned.includes(l.id)"
+                  :title="$t('Plan to learn')" :aria-label="$t('Plan to learn')" @click="togglePlan(l.id)">★</button>
+        </div>
       </div>
       <h2 class="ll-h2">{{ $t('Your level') }}</h2>
       <div class="ll-levels">
@@ -35,68 +42,125 @@
         </button>
       </div>
       <p v-if="setupTarget === setupNative" class="ll-warn">{{ $t('Choose two different languages.') }}</p>
-      <button class="ll-btn ll-btn--primary" :disabled="setupTarget === setupNative" @click="startCourse">{{ $t('Start learning') }}</button>
+      <button class="ll-btn ll-btn--primary ll-btn--big" :disabled="setupTarget === setupNative" @click="startCourse">🚀 {{ $t('Start learning') }}</button>
     </section>
 
     <!-- ======== the course ======== -->
     <template v-else>
       <header class="ll-bar">
         <div class="ll-bar__lang">
-          <span class="ll-badge">{{ targetInfo?.native_name }}</span>
-          <span class="ll-muted">{{ $t('from') }} {{ nativeInfo?.native_name }}</span>
+          <span class="ll-lang__glyph ll-lang__glyph--sm" :style="{ '--h': hueOf(target) }" aria-hidden="true">{{ targetInfo ? glyphOf(targetInfo) : '' }}</span>
+          <span><strong :lang="target">{{ targetInfo?.native_name }}</strong>
+            <small class="ll-muted">{{ $t('from') }} {{ nativeInfo?.native_name }}</small></span>
         </div>
-        <label class="ll-bar__level">
-          <span class="sr-only">{{ $t('Level') }}</span>
-          <select :value="progress.level" @change="setLevel(($event.target as HTMLSelectElement).value)">
-            <option v-for="lv in pack.levels" :key="lv.id" :value="lv.id">{{ lv.id }} · {{ lv.title }}</option>
-          </select>
-        </label>
+        <div class="ll-xp" :title="$t('Experience points')">
+          <span class="ll-xp__lvl">{{ $t('Rank {v0}', { v0: rank.n }) }}</span>
+          <span class="ll-xp__bar"><span :style="{ inlineSize: rank.pct + '%' }" /></span>
+          <small>{{ progress.xp }} XP</small>
+        </div>
         <div class="ll-stats">
-          <span :title="$t('Experience points')">⭐ {{ progress.xp }} XP</span>
-          <span :title="$t('Days in a row')">🔥 {{ streakDays }}</span>
-          <span :title="$t('Words mastered')">🧠 {{ masteredCount }}/{{ allWords.length }}</span>
+          <span :title="$t('Days in a row')"><Flame :size="16" /> {{ streakDays }}</span>
+          <span :title="$t('Words mastered')"><Brain :size="16" /> {{ masteredCount }}</span>
+          <span :title="$t('Milestones earned')"><Award :size="16" /> {{ earnedCount }}/{{ badges.length }}</span>
         </div>
-        <button class="ll-btn ll-btn--ghost" @click="changeLanguages">{{ $t('Change languages') }}</button>
+        <button class="ll-btn ll-btn--ghost" @click="go('log')"><Languages :size="16" /> {{ $t('My languages') }}</button>
       </header>
 
       <!-- hub -->
       <section v-if="!tool" class="ll-hub">
-        <div class="ll-path">
-          <h2 class="ll-h2">{{ level?.id }} · {{ level?.title }}</h2>
-          <p class="ll-muted">{{ level?.summary }}</p>
-          <ol class="ll-steps">
-            <li v-for="t in levelTopics" :key="'t' + t.id">
-              <button class="ll-step" @click="openObjects(t.id)">
-                <span class="ll-step__icon">{{ t.icon }}</span>
-                <span><strong>{{ $t('Words') }}: {{ t.title }}</strong><small>{{ topicMastery(t.id) }}</small></span>
-              </button>
-            </li>
-            <li v-for="g in level?.grammar || []" :key="'g' + g.id">
-              <button class="ll-step" @click="openGrammar(g.id)">
-                <span class="ll-step__icon">{{ isDone('grammar:' + g.id) ? '✅' : '📘' }}</span>
-                <span><strong>{{ $t('Grammar') }}</strong><small>{{ g.title }}</small></span>
-              </button>
-            </li>
-            <li>
-              <button class="ll-step" @click="go('quiz')">
-                <span class="ll-step__icon">{{ isDone('quiz:' + progress.level) ? '🏆' : '🎯' }}</span>
-                <span><strong>{{ $t('Level quiz') }}</strong><small>{{ $t('Finish the level') }}</small></span>
-              </button>
-            </li>
-          </ol>
+        <nav class="ll-ltabs" :aria-label="$t('Level')">
+          <button v-for="lv in pack.levels" :key="lv.id" class="ll-ltab" :class="{ 'is-on': progress.level === lv.id, 'is-done': levelDone(lv.id) }"
+                  :aria-current="progress.level === lv.id ? 'step' : undefined" @click="setLevel(lv.id)">
+            <span class="ll-ltab__ring" :style="{ '--v': levelPct(lv.id) }"><b>{{ lv.id }}</b></span>
+            <small>{{ levelDone(lv.id) ? '✓ ' : '' }}{{ lv.title }}</small>
+          </button>
+        </nav>
+
+        <div class="ll-grid2">
+          <article class="ll-card ll-continue">
+            <p class="ll-kicker">{{ level?.id }} · {{ level?.title }} · {{ levelPct(progress.level) }}%</p>
+            <template v-if="nextStage">
+              <h2>{{ $t('Next up') }}: {{ stageLabel(nextStage) }}</h2>
+              <p class="ll-muted">{{ stageHint(nextStage) }}</p>
+              <button class="ll-btn ll-btn--primary ll-btn--big" @click="openStage(nextStage)"><Play :size="16" /> {{ $t('Continue') }} <small>+{{ nextStage.xp }} XP</small></button>
+            </template>
+            <template v-else>
+              <h2>🏆 {{ $t('Level {v0} complete!', { v0: progress.level }) }}</h2>
+              <p class="ll-muted">{{ $t('Move to the next level, or keep practising with a live conversation.') }}</p>
+              <button v-if="nextLevel" class="ll-btn ll-btn--primary" @click="setLevel(nextLevel)">{{ $t('Go to {v0}', { v0: nextLevel }) }} →</button>
+            </template>
+          </article>
+          <article class="ll-card ll-live-cta">
+            <div class="ll-live-cta__orb" aria-hidden="true"><Mic :size="28" /></div>
+            <div>
+              <h2>{{ $t('Talk with AI') }}</h2>
+              <p class="ll-muted">{{ $t('A live voice conversation on any topic, with a report on your strengths and what to improve.') }}</p>
+              <div class="ll-row">
+                <button class="ll-btn ll-btn--primary" @click="openTalk('')">🎙️ {{ $t('Start a conversation') }}</button>
+                <button class="ll-btn" @click="go('test')">🎖️ {{ $t('Speaking test') }}</button>
+              </div>
+            </div>
+          </article>
         </div>
-        <h2 class="ll-h2">{{ $t('Tools') }}</h2>
+
+        <h2 class="ll-h2">{{ $t('Your path') }} · {{ level?.id }}</h2>
+        <ol class="ll-path2">
+          <li v-for="(s, i) in stages" :key="s.key" class="ll-node" :class="'is-' + stageState[i]" :style="{ '--i': i }">
+            <button class="ll-node__btn" :aria-disabled="stageState[i] === 'locked'" @click="openStage(s, stageState[i])">
+              <span class="ll-node__icon" :class="'k-' + s.kind">
+                <Lock v-if="stageState[i] === 'locked'" :size="20" />
+                <Check v-else-if="stageState[i] === 'done'" :size="22" />
+                <span v-else-if="s.icon && (s.kind === 'words')">{{ s.icon }}</span>
+                <component :is="kindIcon(s.kind)" v-else :size="22" />
+              </span>
+              <span class="ll-node__text">
+                <small>{{ kindLabel(s.kind) }}</small>
+                <strong>{{ stageLabel(s) }}</strong>
+                <small v-if="s.kind === 'words'" class="ll-muted">{{ $t('{v0} of {v1} words learned', wordsLearned(s.ref)) }}</small>
+                <small v-else-if="stageState[i] === 'current'" class="ll-node__now">{{ $t('You are here') }} · +{{ s.xp }} XP</small>
+              </span>
+            </button>
+          </li>
+        </ol>
+
+        <h2 class="ll-h2">{{ $t('Practice tools') }}</h2>
         <div class="ll-tools">
-          <button class="ll-tool" @click="openObjects(levelTopics[0]?.id)"><span>🍎</span><strong>{{ $t('Object recognition') }}</strong><small>{{ $t('See a realistic object, hear its name and reveal the translation.') }}</small></button>
-          <button class="ll-tool" @click="go('flashcards')"><span>🃏</span><strong>{{ $t('Vocabulary review') }}</strong><small>{{ $t('{v0} words to review today', { v0: dueCount }) }}</small></button>
-          <button class="ll-tool" @click="go('grammar')"><span>📘</span><strong>{{ $t('Grammar & dialogues') }}</strong><small>{{ $t('An AI teacher explains each point in your language.') }}</small></button>
-          <button class="ll-tool" @click="go('phrases')"><span>💬</span><strong>{{ $t('Phrases') }}</strong><small>{{ $t('The sentences you need on day one.') }}</small></button>
-          <button class="ll-tool" @click="go('listening')"><span>🎧</span><strong>{{ $t('Listening') }}</strong><small>{{ $t('Hear a word and pick the picture.') }}</small></button>
-          <button class="ll-tool" @click="go('speaking')"><span>🎙️</span><strong>{{ $t('Speaking') }}</strong><small>{{ $t('Say the word and check your pronunciation.') }}</small></button>
-          <button class="ll-tool" @click="go('conversation')"><span>🤖</span><strong>{{ $t('Conversation') }}</strong><small>{{ $t('Chat with an AI partner at your level.') }}</small></button>
-          <button class="ll-tool" @click="go('reading')"><span>📰</span><strong>{{ $t('Reading') }}</strong><small>{{ $t('Short news on sport, technology and travel. Never politics.') }}</small></button>
-          <button class="ll-tool" @click="go('quiz')"><span>🎯</span><strong>{{ $t('Level quiz') }}</strong><small>{{ $t('Mixed questions to finish a level.') }}</small></button>
+          <button class="ll-tool" style="--h: 210" @click="go('flashcards')"><span class="ll-tool__ic"><Layers :size="22" /></span><strong>{{ $t('Vocabulary review') }}</strong><small>{{ $t('{v0} words to review today', { v0: dueCount }) }}</small></button>
+          <button class="ll-tool" style="--h: 150" @click="openObjects(levelTopics[0]?.id)"><span class="ll-tool__ic"><Shapes :size="22" /></span><strong>{{ $t('Object recognition') }}</strong><small>{{ $t('See a realistic object, hear its name and reveal the translation.') }}</small></button>
+          <button class="ll-tool" style="--h: 260" @click="go('grammar')"><span class="ll-tool__ic"><BookOpen :size="22" /></span><strong>{{ $t('Grammar & dialogues') }}</strong><small>{{ $t('An AI teacher explains each point in your language.') }}</small></button>
+          <button class="ll-tool" style="--h: 30" @click="go('phrases')"><span class="ll-tool__ic"><Quote :size="22" /></span><strong>{{ $t('Phrases') }}</strong><small>{{ $t('The sentences you need on day one.') }}</small></button>
+          <button class="ll-tool" style="--h: 190" @click="go('listening')"><span class="ll-tool__ic"><Headphones :size="22" /></span><strong>{{ $t('Listening') }}</strong><small>{{ $t('Hear a word and pick the picture.') }}</small></button>
+          <button class="ll-tool" style="--h: 340" @click="go('speaking')"><span class="ll-tool__ic"><AudioLines :size="22" /></span><strong>{{ $t('Pronunciation') }}</strong><small>{{ $t('Say the word and check your pronunciation.') }}</small></button>
+          <button class="ll-tool" style="--h: 280" @click="go('conversation')"><span class="ll-tool__ic"><MessagesSquare :size="22" /></span><strong>{{ $t('Text chat') }}</strong><small>{{ $t('Chat with an AI partner at your level.') }}</small></button>
+          <button class="ll-tool" style="--h: 100" @click="go('reading')"><span class="ll-tool__ic"><Newspaper :size="22" /></span><strong>{{ $t('Reading') }}</strong><small>{{ $t('Short news on sport, technology and travel. Never politics.') }}</small></button>
+          <button v-if="levelHasWords" class="ll-tool" style="--h: 45" @click="go('quiz')"><span class="ll-tool__ic"><Trophy :size="22" /></span><strong>{{ $t('Level quiz') }}</strong><small>{{ $t('Mixed questions to finish a level.') }}</small></button>
         </div>
+
+        <div class="ll-grid2">
+          <article class="ll-card">
+            <div class="ll-card__head"><h2>{{ $t('Milestones') }}</h2><small class="ll-muted">{{ earnedCount }}/{{ badges.length }}</small></div>
+            <ul class="ll-badges">
+              <li v-for="b in badges" :key="b.id" class="ll-badge2" :class="{ 'is-earned': b.earned }" :title="$t(b.note)">
+                <span aria-hidden="true">{{ b.icon }}</span><strong>{{ $t(b.title) }}</strong><small>{{ $t(b.note) }}</small>
+              </li>
+            </ul>
+          </article>
+          <article class="ll-card">
+            <div class="ll-card__head"><h2>{{ $t('Recent reports') }}</h2>
+              <button v-if="sessions.length" class="ll-link" @click="go('reports')">{{ $t('All reports') }} →</button></div>
+            <p v-if="!sessions.length" class="ll-muted">{{ $t('Finish a live conversation or a speaking test to see your first report here.') }}</p>
+            <ul class="ll-reports">
+              <li v-for="s in sessions.slice(0, 4)" :key="s.id">
+                <button class="ll-report-row" @click="openReport(s.id)">
+                  <span class="ll-report-row__score" :class="'b-' + band(s.report.score)">{{ s.report.score }}</span>
+                  <span><strong>{{ s.mode === 'test' ? $t('Speaking test') : $t('Live conversation') }}</strong>
+                    <small class="ll-muted">{{ s.topic }} · {{ s.level }} · {{ dateOf(s.at) }}</small></span>
+                </button>
+              </li>
+            </ul>
+          </article>
+        </div>
+
         <router-link to="/toastmasters" class="ll-tm">
           <span>🎤</span>
           <span><strong>{{ $t('Practise speaking in a Toastmasters meeting') }}</strong>
@@ -111,8 +175,51 @@
           <h2>{{ toolTitle }}</h2>
         </div>
 
+        <!-- LIVE CONVERSATION / SPEAKING TEST -->
+        <LiveTalk v-if="tool === 'talk' || tool === 'test'" :key="tool + talkSeed" :mode="tool === 'test' ? 'test' : 'talk'"
+                  :target="target" :native="native" :level="progress.level" :speech-tag="targetInfo?.speech || target"
+                  :dir-target="dirOf(target)" :dir-native="dirOf(native)" :user-id="String(auth.user?.id || '')"
+                  :topics="talkTopics" :initial-topic="talkTopic" @finish="onSession" @close="go('')" @turn="award(2)" />
+
+        <!-- REPORTS -->
+        <div v-else-if="tool === 'reports'" class="ll-reports-panel">
+          <p v-if="!sessions.length" class="ll-muted">{{ $t('Finish a live conversation or a speaking test to see your first report here.') }}</p>
+          <div v-if="testScores.length" class="ll-card">
+            <h3>{{ $t('Speaking test scores') }}</h3>
+            <div class="ll-spark" role="img" :aria-label="$t('Speaking test scores')">
+              <span v-for="(v, i) in testScores" :key="i" :style="{ blockSize: Math.max(6, v) + '%' }" :title="String(v)"><b>{{ v }}</b></span>
+            </div>
+          </div>
+          <details v-for="s in sessions" :key="s.id" class="ll-report-item" :open="s.id === openReportId">
+            <summary>
+              <span class="ll-report-row__score" :class="'b-' + band(s.report.score)">{{ s.report.score }}</span>
+              <span><strong>{{ s.mode === 'test' ? $t('Speaking test') : $t('Live conversation') }}</strong>
+                <small class="ll-muted">{{ s.topic }} · {{ s.level }} · {{ dateOf(s.at) }}</small></span>
+            </summary>
+            <TalkReport :report="s.report" :mode="s.mode" :topic="s.topic" :seconds="s.seconds" :transcript="s.transcript"
+                        :target="target" :dir-target="dirOf(target)" :dir-native="dirOf(native)" />
+          </details>
+        </div>
+
+        <!-- LANGUAGE LOG -->
+        <div v-else-if="tool === 'log'" class="ll-log">
+          <p class="ll-muted">{{ $t('Every language you study keeps its own path, progress and reports on this device.') }}</p>
+          <ul class="ll-log__list">
+            <li v-for="r in langLog" :key="r.target" class="ll-log__row" :class="{ 'is-current': r.target === target }">
+              <span class="ll-lang__glyph ll-lang__glyph--sm" :style="{ '--h': hueOf(r.target) }" aria-hidden="true">{{ langInfo(r.target) ? glyphOf(langInfo(r.target)!) : '' }}</span>
+              <span class="ll-log__name"><strong :lang="r.target">{{ langInfo(r.target)?.native_name }}</strong>
+                <small class="ll-muted">{{ r.status === 'planned' ? $t('Planned') : $t('Level {v0} · {v1} XP · last studied {v2}', { v0: r.level, v1: r.xp, v2: r.lastDay || '-' }) }}</small></span>
+              <span v-if="r.status === 'studying'" class="ll-log__meter"><span :style="{ inlineSize: r.percent + '%' }" /></span>
+              <span v-if="r.status === 'studying'" class="ll-log__pct">{{ r.percent }}%</span>
+              <button v-if="r.target !== target" class="ll-btn" @click="switchTo(r.target, r.native)">{{ r.status === 'planned' ? $t('Start') : $t('Open') }}</button>
+              <span v-else class="ll-chip is-on">{{ $t('Current') }}</span>
+            </li>
+          </ul>
+          <button class="ll-btn ll-btn--primary" @click="changeLanguages">＋ {{ $t('Learn another language') }}</button>
+        </div>
+
         <!-- OBJECT RECOGNITION -->
-        <div v-if="tool === 'objects'" class="ll-objects">
+        <div v-else-if="tool === 'objects'" class="ll-objects">
           <div class="ll-chips" role="tablist">
             <button v-for="t in pack.manifest.topics" :key="t.id" class="ll-chip" :class="{ 'is-on': topicId === t.id }"
                     role="tab" :aria-selected="topicId === t.id" @click="topicId = t.id; wordIndex = 0; revealed = false">{{ t.icon }} {{ t.title }}</button>
@@ -368,6 +475,12 @@
         </div>
       </section>
     </template>
+    <Transition name="ll-pop">
+      <div v-if="toast" class="ll-toast" role="status" aria-live="polite">
+        <span class="ll-confetti" aria-hidden="true"><i v-for="n in 12" :key="n" :style="{ '--n': n }" /></span>
+        <strong>{{ toast.text }}</strong><span v-if="toast.xp" class="ll-toast__xp">+{{ toast.xp }} XP</span>
+      </div>
+    </Transition>
     <p v-if="pack" class="ll-foot ll-muted">{{ $t('Content version') }} {{ pack.version }}<span v-if="offline"> · {{ $t('offline copy') }}</span> · {{ $t('Pictures: Microsoft Fluent Emoji (MIT)') }}</p>
   </div>
 </template>
@@ -379,6 +492,17 @@ import { useAuthStore } from '@/store/auth';
 import { localeId, t } from '@/i18n/runtime';
 import { languagesService, errorText, type Lesson } from '@/services/languages.service';
 import { newsService, type NewsHeadline } from '@/services/news.service';
+import {
+    Award, AudioLines, BookOpen, Brain, Check, Flame, Headphones, Languages, Layers, Lock, MessagesSquare, Mic,
+    Newspaper, Play, Quote, Shapes, Trophy,
+} from 'lucide-vue-next';
+import LiveTalk from '@/components/languages/LiveTalk.vue';
+import TalkReport from '@/components/languages/TalkReport.vue';
+import {
+    isStageDone, languageLog, levelComplete, levelPercent, levelThemes, milestones, scoreBand, stagesFor, stageStates,
+    KIND_LABEL, MAX_SESSIONS, PANEL_TITLE, TEST_PASS, type SessionRecord, type Stage, type StageKind, type StageState,
+} from '@/utils/languagePath';
+import type { LanguageInfo } from '@/utils/languageLearning';
 import {
     dueQueue, emptyProgress, makeQuestion, makeQuiz, mastered, newsAllowed, recordActivity, review,
     similarity, streak, verdict, LEVEL_IDS, type LangId, type LevelId, type Pack, type Progress, type Question, type Word,
@@ -425,6 +549,8 @@ function openCourse(target: LangId, native: LangId, level?: LevelId) {
     if (!LEVEL_IDS.includes(p.level)) p.level = 'A1';
     progress.value = p;
     save();
+    loadSessions();
+    readAllProgress();
 }
 function startCourse() { openCourse(setupTarget.value, setupNative.value, setupLevel.value); }
 function changeLanguages() {
@@ -450,6 +576,10 @@ const dialogueTopics = computed(() => pack.value?.manifest.topics || []);
 const masteredCount = computed(() => mastered(progress.value?.cards || {}));
 const streakDays = computed(() => streak(progress.value?.days || [], Date.now()));
 const isDone = (key: string) => !!progress.value?.done[`${progress.value?.level}:${key}`] || !!progress.value?.done[key];
+function wordsLearned(topic: string) {
+    const ws = pack.value?.topics[topic] || [];
+    return { v0: ws.filter(w => (progress.value?.cards[w.id]?.box || 0) >= 2).length, v1: ws.length };
+}
 function topicMastery(topic: string) {
     const ws = pack.value?.topics[topic] || [];
     const m = ws.filter(w => (progress.value?.cards[w.id]?.box || 0) >= 3).length;
@@ -458,15 +588,136 @@ function topicMastery(topic: string) {
 function award(xp: number) { if (progress.value) { progress.value = recordActivity(progress.value, xp, Date.now()); save(); } }
 function grade(id: string, correct: boolean) {
     if (!progress.value) return;
+    const before = doneSet();
     progress.value.cards[id] = review(progress.value.cards[id], correct, Date.now());
     award(correct ? 5 : 1);
+    celebrateNew(before);
 }
+
+// ---- the staged path, milestones, reports and the language log
+const SESSIONS_KEY = (tgt: string) => `sfs-lang-sessions:${tgt}`;
+const PLAN_KEY = 'sfs-lang-plan';
+const sessions = ref<SessionRecord[]>([]);
+const planned = ref<string[]>(readJson<string[]>(PLAN_KEY) || []);
+const savedAll = ref<Progress[]>([]);
+const openReportId = ref('');
+const talkTopic = ref('');
+const talkSeed = ref(0);
+const toast = ref<{ text: string; xp: number } | null>(null);
+let toastTimer = 0;
+
+const stages = computed<Stage[]>(() => (pack.value && progress.value ? stagesFor(pack.value, progress.value.level) : []));
+const stageState = computed<StageState[]>(() => (pack.value && progress.value ? stageStates(stages.value, progress.value, pack.value) : []));
+const nextStage = computed(() => stages.value[stageState.value.indexOf('current')] || null);
+const nextLevel = computed(() => LEVEL_IDS[LEVEL_IDS.indexOf(progress.value?.level || 'A1') + 1] || '');
+const levelHasWords = computed(() => !!level.value?.topics?.length);
+const levelPct = (id: LevelId) => (pack.value && progress.value ? levelPercent(pack.value, progress.value, id) : 0);
+const levelDone = (id: LevelId) => !!(pack.value && progress.value && levelComplete(pack.value, progress.value, id));
+const badges = computed(() => (pack.value && progress.value ? milestones(pack.value, progress.value, sessions.value, Date.now()) : []));
+const earnedCount = computed(() => badges.value.filter(b => b.earned).length);
+const talkTopics = computed(() => {
+    const all = pack.value?.manifest.topics || [];
+    const themes = pack.value && level.value ? levelThemes(pack.value, level.value) : [];
+    return [...all.filter(tp => themes.includes(tp.id)), ...all.filter(tp => !themes.includes(tp.id))];
+});
+const testScores = computed(() => sessions.value.filter(s => s.mode === 'test').map(s => s.report.score).reverse().slice(-12));
+const langLog = computed(() => (pack.value ? languageLog(pack.value, savedAll.value, planned.value) : []));
+const logRow = (id: string) => langLog.value.find(r => r.target === id);
+/** XP ranks grow 25% each, so early ranks come quickly and later ones mean something. */
+const rank = computed(() => {
+    let need = 200, n = 1, xp = progress.value?.xp || 0;
+    while (xp >= need) { xp -= need; n++; need = Math.round(need * 1.25); }
+    return { n, pct: Math.round((100 * xp) / need) };
+});
+const band = scoreBand;
+const dateOf = (ms: number) => new Date(ms).toLocaleDateString(localeId.value || undefined, { day: 'numeric', month: 'short' });
+const kindLabel = (k: StageKind) => t(KIND_LABEL[k]);
+const KIND_ICON: Record<StageKind, unknown> = { words: Shapes, grammar: BookOpen, dialogue: MessagesSquare, talk: Mic, quiz: Trophy, test: Award };
+const kindIcon = (k: StageKind) => KIND_ICON[k];
+function stageLabel(s: Stage) {
+    if (s.kind === 'quiz') return t('Level {v0} quiz', { v0: s.level });
+    if (s.kind === 'test') return t('Level {v0} speaking test', { v0: s.level });
+    return s.title;
+}
+function stageHint(s: Stage) {
+    return ({
+        words: t('Learn the words with pictures and sound until most of them stick.'),
+        grammar: t('An AI teacher explains this point in your language, then you practise.'),
+        dialogue: t('Read and listen to a real conversation written for your level.'),
+        talk: t('Talk with the AI by voice for a few minutes and get a report.'),
+        quiz: t('Score 7 out of 10 to finish the level.'),
+        test: t('Score {v0} or more in a spoken test with the AI examiner.', { v0: TEST_PASS }),
+    } as Record<StageKind, string>)[s.kind];
+}
+function doneSet() { return new Set(pack.value && progress.value ? stages.value.filter(s => isStageDone(s, progress.value!, pack.value!)).map(s => s.key) : []); }
+function celebrateNew(before: Set<string>) {
+    const fresh = stages.value.find(s => !before.has(s.key) && doneSet().has(s.key));
+    if (!fresh) return;
+    if (fresh.kind === 'words') award(fresh.xp);
+    celebrate(t('Stage complete: {v0}', { v0: stageLabel(fresh) }), fresh.xp);
+}
+function celebrate(text: string, xp = 0) {
+    toast.value = { text, xp };
+    clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { toast.value = null; }, 3200);
+}
+function markStage(key: string, xp: number) {
+    if (!progress.value) return;
+    const before = doneSet();
+    if (!progress.value.done[key]) { progress.value.done[key] = Date.now(); award(xp); }
+    save();
+    celebrateNew(before);
+}
+function openStage(s: Stage, state: StageState = 'open') {
+    if (state === 'locked') { celebrate(t('Finish the stage before this one to unlock it.')); return; }
+    if (s.kind === 'words') openObjects(s.ref);
+    else if (s.kind === 'grammar') openGrammar(s.ref);
+    else if (s.kind === 'dialogue') openDialogue(s.ref, s.title);
+    else if (s.kind === 'talk') openTalk(s.ref);
+    else go(s.kind === 'quiz' ? 'quiz' : 'test');
+}
+function openTalk(topic: string) { talkTopic.value = topic; talkSeed.value++; go('talk'); }
+function openReport(id: string) { openReportId.value = id; go('reports'); }
+function loadSessions() {
+    sessions.value = progress.value ? (readJson<SessionRecord[]>(SESSIONS_KEY(progress.value.target)) || []) : [];
+}
+function onSession(rec: SessionRecord) {
+    if (!progress.value) return;
+    sessions.value = [rec, ...sessions.value].slice(0, MAX_SESSIONS);
+    try { localStorage.setItem(SESSIONS_KEY(progress.value.target), JSON.stringify(sessions.value)); } catch { /* full */ }
+    const lv = progress.value.level;
+    if (rec.mode === 'talk' && rec.report.turns >= 3) {
+        const st = stages.value.find(s => s.kind === 'talk');
+        if (st) markStage(st.key, st.xp); else award(20);
+    }
+    if (rec.mode === 'test') {
+        award(Math.round(rec.report.score / 5));
+        if (rec.report.score >= TEST_PASS) markStage(`${lv}:test:${lv}`, 60);
+    }
+}
+function readAllProgress() {
+    const out: Progress[] = [];
+    try {
+        for (const k of Object.keys(localStorage)) if (k.startsWith('sfs-lang-progress:')) { const p = readJson<Progress>(k); if (p?.target) out.push(p); }
+    } catch { /* private mode */ }
+    savedAll.value = out;
+}
+function togglePlan(id: string) {
+    planned.value = planned.value.includes(id) ? planned.value.filter(x => x !== id) : [...planned.value, id];
+    try { localStorage.setItem(PLAN_KEY, JSON.stringify(planned.value)); } catch { /* full */ }
+}
+function switchTo(tgt: string, nat: string) {
+    openCourse(tgt, nat || progress.value?.native || setupNative.value);
+    go('');
+}
+const GLYPH: Record<string, string> = { en: 'Aa', ar: 'ع', zh: '中', ru: 'Ж', tr: 'Ş', ja: 'あ', ko: '한', fr: 'É', de: 'ß', es: 'Ñ', pt: 'Ç', hi: 'अ', ms: 'Ms', th: 'ก', pl: 'Ł' };
+const glyphOf = (l: LanguageInfo) => GLYPH[l.id] || l.native_name.slice(0, 2);
+const hueOf = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
 // ---- navigation
 const tool = computed(() => String(route.params.tool || ''));
 const TITLES: Record<string, string> = {
     objects: 'Object recognition', flashcards: 'Vocabulary review', grammar: 'Grammar & dialogues', phrases: 'Phrases',
-    listening: 'Listening', speaking: 'Speaking', conversation: 'Conversation', reading: 'Reading', quiz: 'Level quiz',
+    listening: 'Listening', reading: 'Reading', quiz: 'Level quiz', ...PANEL_TITLE,
 };
 const toolTitle = computed(() => t(TITLES[tool.value] || 'Learn a language'));
 function go(name: string) { router.push(name ? `/languages/${name}` : '/languages'); }
@@ -552,7 +803,7 @@ function answerExercise(i: number, option: string) {
     if (lesson.value && option === lesson.value.exercises[i]?.answer) award(4);
 }
 function finishLesson() {
-    if (progress.value) { progress.value.done[`${progress.value.level}:${lessonKey.value}`] = Date.now(); award(20); }
+    if (progress.value) markStage(`${progress.value.level}:${lessonKey.value}`, lessonKey.value.startsWith('grammar') ? 25 : 20);
     lesson.value = null;
 }
 
@@ -709,7 +960,7 @@ function pickQuiz(id: string) {
     const ok = id === quizQ.value?.answer; if (ok) quizScore.value++;
     if (quizQ.value) grade(quizQ.value.answer, ok);
     if (quizIndex.value === quiz.value.length - 1 && progress.value && quizScore.value >= Math.ceil(quiz.value.length * 0.7)) {
-        progress.value.done[`quiz:${progress.value.level}`] = Date.now(); award(50);
+        markStage(`quiz:${progress.value.level}`, 50);
     }
 }
 
@@ -722,6 +973,7 @@ function enterTool(name: string) {
     else if (name === 'reading' && !news.value.length) loadNews();
     else if (name === 'quiz') newQuiz();
     else if (name === 'objects' && !topicId.value) topicId.value = levelTopics.value[0]?.id || '';
+    else if (name === 'log') readAllProgress();
 }
 watch(tool, enterTool);
 
@@ -885,4 +1137,151 @@ onMounted(async () => {
 .ll-foot { text-align: center; font-size: 0.8rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (prefers-reduced-motion: reduce) { .ll-stage__obj, .ll-flash__face, .ll-level, .ll-tool { transition: none; } }
+/* ===== 2026-12 rework: setup cards, staged path, ranks, milestones, reports ===== */
+.ll-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+.ll-btn--big { padding: 0.8rem 1.5rem; font-size: 1.05rem; justify-self: start; }
+.ll-btn small { opacity: 0.85; font-weight: 600; }
+.ll-row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.ll-hero--setup { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; padding: clamp(1rem, 3vw, 1.75rem); border-radius: 1.3rem;
+  background: linear-gradient(130deg, rgb(var(--sfs-accent-rgb, 102 126 234) / 0.28), rgb(var(--sfs-tint-rgb, 255 255 255) / 0.05) 70%);
+  border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.14); }
+.ll-hero__art { display: grid; grid-template-columns: repeat(2, 2.6rem); gap: 0.4rem; direction: ltr; }
+.ll-hero__art span { display: grid; place-items: center; block-size: 2.6rem; border-radius: 0.8rem; font-weight: 800; font-size: 1.25rem;
+  color: #fff; background: linear-gradient(140deg, var(--sfs-accent, #667eea), var(--sfs-accent-2, #a855f7)); box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 0.2); }
+.ll-hero__art span:nth-child(2), .ll-hero__art span:nth-child(3) { background: linear-gradient(140deg, var(--sfs-accent-2, #a855f7), var(--sfs-accent-3, #ec4899)); }
+.ll-field--narrow { max-inline-size: 24rem; }
+.ll-langs { display: grid; gap: 0.7rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr)); }
+.ll-lang { position: relative; }
+.ll-lang__pick { inline-size: 100%; display: grid; justify-items: center; gap: 0.25rem; padding: 1rem 0.6rem; border-radius: 1rem; cursor: pointer;
+  font: inherit; color: var(--sfs-text, #f1f5f9); text-align: center; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08);
+  border: 2px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.12); transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s; }
+.ll-lang__pick:hover:not(:disabled) { transform: translateY(-3px); border-color: var(--sfs-accent, #667eea); }
+.ll-lang.is-on .ll-lang__pick { border-color: var(--sfs-accent, #667eea); box-shadow: 0 0 0 4px rgb(var(--sfs-accent-rgb, 102 126 234) / 0.25); }
+.ll-lang.is-off .ll-lang__pick { opacity: 0.4; cursor: not-allowed; }
+.ll-lang__pick small { color: var(--sfs-text-muted, #94a3b8); font-size: 0.8rem; }
+.ll-lang__tag { color: var(--sfs-success-text, #34d399) !important; font-weight: 700; }
+.ll-lang__glyph { --h: 220; display: grid; place-items: center; inline-size: 3rem; block-size: 3rem; border-radius: 0.9rem; font-weight: 800; font-size: 1.35rem;
+  color: #fff; background: linear-gradient(145deg, hsl(var(--h) 70% 52%), hsl(calc(var(--h) + 50) 70% 42%)); box-shadow: 0 0.35rem 0.9rem rgb(0 0 0 / 0.25); direction: ltr; }
+.ll-lang__glyph--sm { inline-size: 2.4rem; block-size: 2.4rem; font-size: 1.1rem; border-radius: 0.75rem; flex: 0 0 auto; }
+.ll-lang__plan { position: absolute; inset-block-start: 0.35rem; inset-inline-end: 0.35rem; inline-size: 1.9rem; block-size: 1.9rem; border-radius: 50%;
+  border: 0; cursor: pointer; font-size: 1rem; color: var(--sfs-text-muted, #94a3b8); background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.1); }
+.ll-lang__plan.is-on { color: #fff; background: var(--sfs-warning, #f59e0b); }
+
+.ll-bar { display: grid; grid-template-columns: auto minmax(8rem, 1fr) auto auto; align-items: center; gap: 0.75rem 1.25rem; }
+.ll-bar__lang { align-items: center; gap: 0.6rem; flex-wrap: nowrap; }
+.ll-bar__lang > span:last-child { display: grid; }
+.ll-xp { display: grid; grid-template-columns: auto 1fr auto; gap: 0.6rem; align-items: center; font-weight: 700; color: var(--sfs-text, #f1f5f9); }
+.ll-xp__lvl { padding: 0.15rem 0.6rem; border-radius: 2rem; font-size: 0.82rem; background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); }
+.ll-xp__bar { block-size: 0.6rem; border-radius: 1rem; background: rgb(var(--sfs-line-rgb, 255 255 255) / 0.15); overflow: hidden; }
+.ll-xp__bar span { display: block; block-size: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--sfs-accent, #667eea), var(--sfs-accent-2, #a855f7)); transition: inline-size 0.8s cubic-bezier(.2,.8,.2,1); }
+.ll-xp small { color: var(--sfs-text-muted, #94a3b8); }
+.ll-stats span { display: inline-flex; align-items: center; gap: 0.3rem; }
+@media (max-width: 820px) { .ll-bar { grid-template-columns: 1fr 1fr; } .ll-xp { grid-column: 1 / -1; order: 3; } }
+
+.ll-ltabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(5.5rem, 1fr); gap: 0.5rem; overflow-x: auto; padding-block-end: 0.3rem; }
+.ll-ltab { display: grid; justify-items: center; gap: 0.3rem; padding: 0.6rem 0.4rem; border-radius: 1rem; cursor: pointer; font: inherit; color: var(--sfs-text, #f1f5f9);
+  border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.12); background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.06); }
+.ll-ltab.is-on { border-color: var(--sfs-accent, #667eea); background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.18); }
+.ll-ltab small { font-size: 0.75rem; color: var(--sfs-text-muted, #94a3b8); text-align: center; }
+.ll-ltab__ring { --v: 0; position: relative; display: grid; place-items: center; inline-size: 2.9rem; block-size: 2.9rem; border-radius: 50%; direction: ltr; }
+.ll-ltab__ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(var(--sfs-accent, #667eea) calc(var(--v) * 1%), rgb(var(--sfs-line-rgb, 255 255 255) / 0.15) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 0.3rem), #000 calc(100% - 0.28rem));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 0.3rem), #000 calc(100% - 0.28rem)); }
+.ll-ltab.is-done .ll-ltab__ring::before { background: var(--sfs-success, #10b981); }
+
+.ll-grid2 { display: grid; gap: var(--ll-gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.ll-card { display: grid; gap: 0.6rem; align-content: start; padding: clamp(0.9rem, 2.5vw, 1.3rem); border-radius: 1.2rem; color: var(--sfs-text, #f1f5f9);
+  background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08); border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.13); }
+.ll-card h2, .ll-card h3 { margin: 0; font-size: 1.15rem; }
+.ll-card__head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.ll-kicker { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sfs-accent-text, #a5b4fc); }
+.ll-continue { background: linear-gradient(140deg, rgb(var(--sfs-accent-rgb, 102 126 234) / 0.26), rgb(var(--sfs-tint-rgb, 255 255 255) / 0.06)); }
+.ll-live-cta { grid-template-columns: auto 1fr; align-items: center; gap: 1rem; }
+.ll-live-cta__orb { display: grid; place-items: center; inline-size: 4rem; block-size: 4rem; border-radius: 50%; color: #fff;
+  background: radial-gradient(circle at 35% 30%, #ffffff55, transparent 45%), linear-gradient(150deg, var(--sfs-accent-2, #a855f7), var(--sfs-accent-3, #ec4899));
+  box-shadow: 0 0 1.8rem rgb(var(--sfs-accent-rgb, 102 126 234) / 0.45); }
+.ll-link { border: 0; background: none; cursor: pointer; font: inherit; font-weight: 600; color: var(--sfs-accent-text, #a5b4fc); }
+
+.ll-path2 { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.7rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); counter-reset: st; }
+.ll-node { position: relative; }
+.ll-node__btn { inline-size: 100%; display: grid; grid-template-columns: auto 1fr; gap: 0.8rem; align-items: center; text-align: start; padding: 0.8rem 0.9rem;
+  border-radius: 1rem; cursor: pointer; font: inherit; color: var(--sfs-text, #f1f5f9); background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.07);
+  border: 2px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.1); transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s; }
+.ll-node__btn:hover { transform: translateY(-2px); border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.6); }
+.ll-node__text { display: grid; gap: 0.1rem; }
+.ll-node__text small:first-child { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sfs-text-muted, #94a3b8); }
+.ll-node__now { color: var(--sfs-accent-text, #a5b4fc); font-weight: 700; font-size: 0.8rem; }
+.ll-node__icon { display: grid; place-items: center; inline-size: 3rem; block-size: 3rem; border-radius: 50%; font-size: 1.5rem; color: #fff;
+  background: linear-gradient(145deg, hsl(var(--kh, 230) 70% 55%), hsl(calc(var(--kh, 230) + 40) 70% 42%)); box-shadow: 0 0.3rem 0.8rem rgb(0 0 0 / 0.22); }
+.k-words { --kh: 150; } .k-grammar { --kh: 255; } .k-dialogue { --kh: 195; } .k-talk { --kh: 320; } .k-quiz { --kh: 38; } .k-test { --kh: 5; }
+.ll-node.is-done .ll-node__icon { background: var(--sfs-success, #10b981); }
+.ll-node.is-done .ll-node__btn { border-color: rgb(var(--sfs-success-rgb, 16 185 129) / 0.4); }
+.ll-node.is-current .ll-node__btn { border-color: var(--sfs-accent, #667eea); box-shadow: 0 0 0 4px rgb(var(--sfs-accent-rgb, 102 126 234) / 0.2); }
+.ll-node.is-locked .ll-node__btn { opacity: 0.55; }
+.ll-node.is-locked .ll-node__icon { background: rgb(var(--sfs-line-rgb, 255 255 255) / 0.18); box-shadow: none; }
+
+.ll-tool { grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 0.75rem; row-gap: 0.2rem; align-content: center; align-items: start; }
+.ll-tool small { grid-column: 2; }
+.ll-tool__ic { grid-row: 1 / span 2; display: grid; place-items: center; inline-size: 2.8rem; block-size: 2.8rem; border-radius: 0.85rem; font-size: 1rem !important;
+  color: #fff; background: linear-gradient(145deg, hsl(var(--h, 220) 70% 54%), hsl(calc(var(--h, 220) + 40) 70% 42%)); }
+
+.ll-badges { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); }
+.ll-badge2 { display: grid; justify-items: center; text-align: center; gap: 0.15rem; padding: 0.7rem 0.4rem; border-radius: 0.9rem;
+  background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.18); border: 1px dashed rgb(var(--sfs-line-rgb, 255 255 255) / 0.2); }
+.ll-badge2 span { font-size: 1.7rem; filter: grayscale(1); opacity: 0.45; transition: filter 0.3s, opacity 0.3s, transform 0.3s; }
+.ll-badge2 strong { font-size: 0.85rem; }
+.ll-badge2 small { font-size: 0.72rem; color: var(--sfs-text-muted, #94a3b8); }
+.ll-badge2.is-earned { border-style: solid; border-color: rgb(var(--sfs-warning-rgb, 245 158 11) / 0.55);
+  background: linear-gradient(160deg, rgb(var(--sfs-warning-rgb, 245 158 11) / 0.18), transparent); }
+.ll-badge2.is-earned span { filter: none; opacity: 1; }
+
+.ll-reports { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.ll-report-row, .ll-report-item summary { inline-size: 100%; display: flex; gap: 0.75rem; align-items: center; text-align: start; padding: 0.5rem 0.6rem;
+  border-radius: 0.8rem; border: 0; cursor: pointer; font: inherit; color: var(--sfs-text, #f1f5f9); background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.15); }
+.ll-report-row > span:last-child, .ll-report-item summary > span:last-child { display: grid; }
+.ll-report-row__score { display: grid; place-items: center; inline-size: 2.6rem; block-size: 2.6rem; border-radius: 50%; font-weight: 800; color: #fff; flex: 0 0 auto; background: var(--sfs-accent, #667eea); }
+.b-excellent, .b-good { background: var(--sfs-success, #10b981); } .b-fair { background: var(--sfs-warning, #f59e0b); } .b-weak { background: var(--sfs-danger, #ef4444); }
+.ll-reports-panel { display: grid; gap: 0.8rem; }
+.ll-report-item { display: grid; gap: 0.6rem; }
+.ll-report-item summary { list-style: none; }
+.ll-report-item[open] summary { margin-block-end: 0.6rem; }
+.ll-spark { display: flex; align-items: flex-end; gap: 0.35rem; block-size: 7rem; padding-block-start: 1.2rem; direction: ltr; }
+.ll-spark span { position: relative; flex: 1 1 0; max-inline-size: 2.4rem; border-radius: 0.4rem 0.4rem 0 0; background: var(--sfs-accent, #667eea); }
+.ll-spark b { position: absolute; inset-block-start: -1.2rem; inset-inline: 0; text-align: center; font-size: 0.75rem; color: var(--sfs-text, #f1f5f9); }
+
+.ll-log { display: grid; gap: 0.8rem; }
+.ll-log__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.ll-log__row { display: grid; grid-template-columns: auto minmax(8rem, 1fr) minmax(5rem, 10rem) auto auto; gap: 0.75rem; align-items: center; padding: 0.7rem 0.9rem;
+  border-radius: 1rem; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.07); border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.12); color: var(--sfs-text, #f1f5f9); }
+.ll-log__row.is-current { border-color: var(--sfs-accent, #667eea); }
+.ll-log__name { display: grid; }
+.ll-log__meter { block-size: 0.5rem; border-radius: 1rem; background: rgb(var(--sfs-line-rgb, 255 255 255) / 0.15); overflow: hidden; }
+.ll-log__meter span { display: block; block-size: 100%; background: var(--sfs-success, #10b981); }
+.ll-log__pct { font-weight: 700; }
+@media (max-width: 640px) { .ll-log__row { grid-template-columns: auto 1fr auto; } .ll-log__meter, .ll-log__pct { display: none; } }
+
+.ll-toast { position: fixed; z-index: 60; inset-block-end: 1.5rem; inset-inline-start: 50%; transform: translateX(-50%); display: flex; gap: 0.6rem; align-items: center;
+  padding: 0.8rem 1.2rem; border-radius: 1rem; max-inline-size: min(90vw, 30rem); color: var(--sfs-on-accent, #fff);
+  background: linear-gradient(135deg, var(--sfs-accent, #667eea), var(--sfs-accent-2, #a855f7)); box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 0.35); }
+.ll-toast__xp { padding: 0.15rem 0.55rem; border-radius: 2rem; font-weight: 800; background: rgb(255 255 255 / 0.25); }
+.ll-confetti { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.ll-confetti i { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; inline-size: 0.45rem; block-size: 0.7rem; border-radius: 0.1rem;
+  background: hsl(calc(var(--n) * 30) 85% 60%); opacity: 0; }
+.ll-pop-enter-from, .ll-pop-leave-to { opacity: 0; transform: translate(-50%, 1rem) scale(0.95); }
+.ll-pop-enter-active, .ll-pop-leave-active { transition: opacity 0.25s, transform 0.25s; }
+@media (prefers-reduced-motion: no-preference) {
+  .ll-node { animation: ll-rise 0.45s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i) * 35ms); }
+  .ll-node.is-current .ll-node__icon { animation: ll-pulse 2s ease-in-out infinite; }
+  .ll-confetti i { animation: ll-burst 1.1s ease-out both; animation-delay: calc(var(--n) * 15ms); }
+  .ll-badge2.is-earned:hover span { transform: scale(1.15) rotate(-6deg); }
+  .ll-live-cta__orb { animation: ll-float 4s ease-in-out infinite; }
+}
+@keyframes ll-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ll-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(var(--sfs-accent-rgb, 102 126 234) / 0.55); } 50% { box-shadow: 0 0 0 0.6rem rgb(var(--sfs-accent-rgb, 102 126 234) / 0); } }
+@keyframes ll-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) rotate(0); }
+  100% { opacity: 0; transform: translate(calc(-50% + (var(--n) - 6.5) * 1.6rem), calc(-50% - 2.6rem - var(--n) * 0.25rem)) rotate(calc(var(--n) * 70deg)); }
+}
+@keyframes ll-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 </style>

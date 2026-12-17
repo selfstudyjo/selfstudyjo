@@ -28,6 +28,7 @@ export interface Lesson {
     exercises: LessonExercise[];
 }
 export interface TutorTurn { reply: string; translation: string; correction: string; tip: string }
+export interface LiveTurn extends TutorTurn { done: boolean; answered: number; questions: number }
 
 function read<T>(key: string): T | null {
     try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) as T : null; } catch { return null; }
@@ -98,6 +99,21 @@ class LanguagesService {
         messages: { role: 'user' | 'assistant'; content: string }[]): Promise<TutorTurn> {
         const base = await this.base();
         return apiService.post<TutorTurn>(base, '/api/languages/tutor/', { target, native, level, topic, messages });
+    }
+
+    /** One spoken turn of a live conversation (`talk`) or a speaking test (`test`). */
+    async live(target: LangId, native: LangId, level: LevelId, topic: string, mode: 'talk' | 'test',
+        messages: { role: 'user' | 'assistant'; content: string }[]): Promise<LiveTurn> {
+        const base = await this.base();
+        return apiService.post<LiveTurn>(base, '/api/languages/live/', { target, native, level, topic, mode, messages });
+    }
+
+    /** The end-of-session report; the caller falls back to a measured report when this fails. */
+    async report(target: LangId, native: LangId, level: LevelId, topic: string, mode: 'talk' | 'test',
+        messages: { role: 'user' | 'assistant'; content: string }[]): Promise<any> {
+        const base = await this.base();
+        const r = await apiService.post<{ report: any }>(base, '/api/languages/report/', { target, native, level, topic, mode, messages });
+        return r?.report;
     }
 
     async translate(text: string, from: LangId, to: LangId): Promise<string> {
