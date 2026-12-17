@@ -1,0 +1,1 @@
+import"./dist-Dogbib18.js";import"./dist-Drq9jUaM.js";import{a as e,i as t,n,r,t as i}from"./dist-Cyd2Be4U.js";import"./dist-Dlux4tNa.js";import"./dist-CCdqhJUq.js";import"./dist-CqpIaTKb.js";export{i as autoCloseTags,n as html,r as htmlCompletionSource,t as htmlCompletionSourceWith,e as htmlLanguage};
