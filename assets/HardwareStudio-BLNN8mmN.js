@@ -1,0 +1,1 @@
+import{Zi as e,aa as t,fa as n,z as r}from"./index-BxS94Yey.js";var i=t({__name:`HardwareStudio`,setup(t){return(t,i)=>(n(),e(r,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};

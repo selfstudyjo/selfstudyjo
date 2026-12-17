@@ -1,1 +1,0 @@
-import{Di as e,Pi as t,yi as n,z as r}from"./index-DlGcVxHA.js";var i=e({__name:`HardwareStudio`,setup(e){return(e,i)=>(t(),n(r,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};

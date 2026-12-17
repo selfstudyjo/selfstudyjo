@@ -1,1 +1,0 @@
-import{Ai as e,Li as t,Si as n,z as r}from"./index-B2_-5uGp.js";var i=e({__name:`HardwareStudio`,setup(e){return(e,i)=>(t(),n(r,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};
