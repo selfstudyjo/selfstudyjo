@@ -180,6 +180,10 @@ function togglePlay() { if (playing.value) stop(); else { if (index.value >= pro
 function goTo(i: number) { stop(); index.value = Math.max(0, Math.min(props.lesson.scenes.length - 1, i)); }
 
 watch(() => props.lesson, () => { stop(); index.value = 0; if (props.autoplay) void play(); }, { immediate: true });
+// THE BUG THAT KEPT EVERY LESSON ON SLIDE 1: autoplay is switched on AFTER her
+// introduction has been spoken, i.e. after this board mounted, and only the
+// lesson was watched - so the slideshow never started on its own.
+watch(() => props.autoplay, on => { if (on && !playing.value) { index.value = 0; void play(); } });
 onBeforeUnmount(() => { run++; if (shareTimer) clearInterval(shareTimer); });
 defineExpose({ stop, play });
 </script>

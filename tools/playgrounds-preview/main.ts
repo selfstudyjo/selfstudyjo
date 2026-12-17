@@ -50,3 +50,32 @@ router.replace(start).then(() => router.isReady()).then(() => {
     app.mount('#app');
     (window as any).__router = router;
 });
+
+/*
+  `?drive=<question>` - run the ASSISTANT's demonstration for that question
+  against this real playground, with the real driver (uiDriver.ts), and log
+  every step's result. Proves her cursor operates the real interface.
+*/
+const driveQ = params.get('drive');
+if (driveQ) {
+    setTimeout(async () => {
+        const [{ localDemo }, { UiDriver }] = await Promise.all([import('@/utils/realDemos'), import('@/utils/uiDriver')]);
+        const script = localDemo(driveQ);
+        if (!script) { console.log('[drive] no demo for', driveQ); return; }
+        const dot = Object.assign(document.createElement('div'), { id: 'drive-dot' });
+        dot.style.cssText = 'position:fixed;z-index:99999;width:14px;height:14px;border-radius:50%;background:#f43f5e;pointer-events:none;transition:all .5s';
+        document.body.appendChild(dot);
+        const d = new UiDriver(() => document.querySelector<HTMLElement>('#app'), {
+            point: (x, y) => { dot.style.left = `${x}px`; dot.style.top = `${y}px`; },
+            press: () => {}, note: (t) => console.log('[drive] note', t), say: async () => {}, alive: () => true,
+        });
+        let ok = 0, miss = 0;
+        for (const st of script.steps) {
+            const r = await d.step(st);
+            if (r) ok++; else miss++;
+            console.log('[drive]', r ? 'ok  ' : 'MISS', JSON.stringify(st).slice(0, 110));
+        }
+        console.log('[drive] done', ok, 'ok', miss, 'missed');
+        document.title = `drive done ${ok}/${ok + miss}`;
+    }, 4000);
+}

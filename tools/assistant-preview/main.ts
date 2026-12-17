@@ -1,5 +1,6 @@
 // Mounts the real AssistantDock with the network stubbed. See vite.config.ts.
 import { createApp, h, nextTick } from 'vue';
+import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import AssistantDock from '@/components/assistant/AssistantDock.vue';
 import AssistantButton from '@/components/assistant/AssistantButton.vue';
@@ -101,6 +102,7 @@ const app = createApp({
         ];
     },
 });
+app.use(createPinia());
 app.use(i18n);
 app.use(router);
 
@@ -128,6 +130,9 @@ if (state) {
             ? 'How did I do in the Docker exam, and where is the certificate for it?'
             : state === 'demo' || state === 'full' ? 'Show me how to make my first git commit'
             : state === 'azure' ? 'Show me how to create a VM in the Azure portal'
+            : state === 'net' ? 'Build me a small network with a router, a switch and 3 PCs'
+            : state === 'vague' ? 'actually I want to teach me'
+            : state === 'py' ? 'I want to see real example on python compiler here'
             : 'Show me my quiz results';
         box.dispatchEvent(new Event('input', { bubbles: true }));
         void nextTick(() => send.click());

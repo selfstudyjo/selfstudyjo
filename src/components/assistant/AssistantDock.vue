@@ -27,9 +27,9 @@
     <section
       ref="rootEl"
       class="sfs-bot"
-      :class="{ 'sfs-bot--wide': hasLesson, 'sfs-bot--live': live, 'sfs-bot--full': full }"
+      :class="{ 'sfs-bot--live': live, 'sfs-bot--full': full, 'sfs-bot--staged': !!stageShow }"
       role="dialog"
-      aria-modal="true"
+      aria-modal="false"
       :aria-label="$t(BUTTON_LABEL, { bot: $t(cast.name) })"
       :dir="dir"
       @keydown.tab="trapTab"
@@ -126,15 +126,11 @@
               -->
               <span>{{ $t('Open {v0}', { v0: $t(message.action.label) }) }}</span>
             </button>
-            <TeachBoard
-              v-if="message.lesson"
-              class="sfs-bot__lesson"
-              :lesson="message.lesson"
-              :speak="speakLesson"
-              :dir="dir"
-              :autoplay="autoplayId === message.id"
-              @done="onLessonDone"
-            />
+            <button v-if="message.lesson || message.drive" type="button" class="sfs-bot__show"
+                    :class="{ 'is-on': stageMsgId === message.id }" @click="showOnStage(message.id)">
+              <component :is="message.drive ? MousePointerClick : Presentation" :size="16" />
+              <span>{{ message.drive ? $t('Show the demonstration') : $t('Show the lesson') }}: {{ message.drive ? message.drive.title : message.lesson?.title }}</span>
+            </button>
           </div>
         </div>
 
@@ -226,6 +222,8 @@
         <p v-if="warning" class="sfs-bot__warn">{{ warning }}</p>
       </div>
     </section>
+    <AssistantStage v-if="stageShow" :show="stageShow" :speak="speakLesson" :dir="dir"
+                    :autoplay="autoplayId === stageMsgId" @close="closeStage" @done="onLessonDone" />
     </div>
   </Teleport>
 </template>
@@ -254,13 +252,14 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowRight, AudioLines, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
-import TeachBoard from './TeachBoard.vue';
+import { ArrowRight, AudioLines, MousePointerClick, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
+import AssistantStage, { type StageShow } from './AssistantStage.vue';
+import { localDemo, type DriveScript } from '@/utils/realDemos';
 import { getLocale } from '@/i18n/locales';
 import { findRecipe, recipeLesson, type Lesson } from '@/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
 import { ssmModel } from '@/services/ssmModel.service';
-import { decide, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
+import { decide, stem, summarise, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
 import { aiLanguage } from '@/i18n/runtime';
 
 import PersonStage, { type StageSeat } from '@/components/stage3d/PersonStage.vue';
@@ -656,7 +655,29 @@ async function ensureContext() {
     };
 }
 
-interface AiOut { say: string; action: ResolvedAction | null; lesson: Lesson | null; hadHits: boolean }
+interface AiOut { say: string; action: ResolvedAction | null; lesson: Lesson | null; hadHits: boolean; drive?: DriveScript | null }
+
+/** A provider's stock refusal ("I'm sorry, but I can't help with that") is not an answer. */
+const REFUSAL_RE = /^\s*(i['’]?m sorry|sorry)[,.]?\s*(but\s+)?i\s+(can['’]?t|cannot|am unable to)\s+(help|assist|comply)/i;
+
+/**
+ * WHAT THE READER IS LOOKING AT, for the model: the page, and - in a lab or a
+ * playground - the open tool and the last lines of its console, so "why did
+ * this fail?" is answered about THEIR screen. Bounded, and text only.
+ */
+function pageContext(): string {
+    try {
+        const ws = document.querySelector<HTMLElement>('.sl-workspace, .sl-wsbody');
+        if (!ws) return `\n\nTHE READER'S SCREEN: ${route.path}`;
+        const tab = ws.querySelector('.sl-bench__tab.is-active')?.textContent?.trim() || '';
+        const title = document.querySelector('.sl-wshead h1, .sl-wshead h2, h1')?.textContent?.trim() || '';
+        const lines = Array.from(ws.querySelectorAll<HTMLElement>('.sl-console__line')).slice(-25)
+            .map(l => l.innerText).join('\n').slice(-1500);
+        return `\n\nTHE READER'S SCREEN (their own application, open beside you; use target "page" to operate it):
+  page ${route.path}; ${title ? `title "${title}"; ` : ''}open tool "${tab}".
+  Last console lines:\n${lines || '(none)'}`;
+    } catch { return ''; }
+}
 
 /**
  * THE ONLINE HALF of an answer, as a promise that can be started EARLY.
@@ -687,7 +708,7 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
                     ...history.slice(-5),
                 ], 600);
                 const reply = parseReply(raw);
-                if (reply.say) return { say: reply.say, action: sourceAction(localHits[0].doc), lesson: local.lesson || null, hadHits: true };
+                if (reply.say && !REFUSAL_RE.test(reply.say)) return { say: reply.say, action: sourceAction(localHits[0].doc), lesson: local.lesson || null, hadHits: true };
             } catch { /* fall through to the full path */ }
         }
         const quick = live.value;
@@ -701,15 +722,22 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
                             new Promise(done => setTimeout(done, quick ? 500 : CONTEXT_WAIT_MS))]);
         const passages = normalisePassages(await knowledgeP);
         actionContext.value = { ...actionContext.value, lessons: lessonsFromPassages(passages) };
-        const raw = await assistantService.ask([
+        const turns: ChatTurn[] = [
             { role: 'system', content: buildSystemPrompt({
                 assistant: cast.value, snapshot: snapshot.value, access: actionContext.value.access,
                 currentPath: route.path, courses: actionContext.value.courses, labs: actionContext.value.labs,
-                runbooks: actionContext.value.runbooks, knowledge: passages }) },
+                runbooks: actionContext.value.runbooks, knowledge: passages }) + pageContext() },
             ...history,
-        ], 1800);
-        const reply = parseReply(raw);
-        return reply.say ? { say: reply.say, action: resolveAction(reply.action, actionContext.value), lesson: reply.lesson, hadHits: passages.length > 0 } : null;
+        ];
+        let reply = parseReply(await assistantService.ask(turns, 1800).catch(() => ''));
+        // A busy moment or a stock refusal: one more try after a short pause.
+        if (!reply.say || REFUSAL_RE.test(reply.say)) {
+            await new Promise(r => setTimeout(r, 1200));
+            reply = parseReply(await assistantService.ask(turns, 1800));
+        }
+        if (!reply.say || REFUSAL_RE.test(reply.say)) return null;
+        return { say: reply.say, action: resolveAction(reply.action, actionContext.value), lesson: reply.lesson,
+                 hadHits: passages.length > 0, drive: reply.drive || null };
     })();
     pendingAi.set(key, job);
     job.catch(() => null).finally(() => setTimeout(() => pendingAi.delete(key), 30000));
@@ -733,9 +761,18 @@ function recallLearned(q: string): LearnedAnswer | null {
 }
 
 /** Answer with a bubble, her voice, and (after the introduction) the lesson. */
-async function deliver(text: string, action: ResolvedAction | null, lesson: Lesson | null) {
+async function deliver(text: string, action: ResolvedAction | null, lesson: Lesson | null, drive: DriveScript | null = null) {
     const id = push('assistant', text, action, false, lesson);
+    const msg = messages.value.find(m => m.id === id);
+    if (msg && drive) msg.drive = drive;
     thinking.value = false;
+    if (drive) {
+        // The stage speaks the demonstration's own introduction; say the reply first only when it differs.
+        if (text.trim() && text.trim() !== drive.intro.trim()) await say(text);
+        stageMsgId.value = id;
+        return;
+    }
+    if (lesson) { stopLessons(); stageMsgId.value = id; }
     // When the first slide narrates the same sentence, the slideshow IS the
     // introduction: start it at once rather than saying it twice.
     if (lesson && lesson.scenes[0]?.say.trim() === text.trim()) { autoplayId.value = id; return; }
@@ -762,7 +799,18 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
         return;
     }
 
-    // 1. A READY-MADE DEMO from the JSON model ("show me a git commit"): instant.
+    // 0. "Teach me" with no subject: ask which subject, rather than guessing one.
+    if (isVague(question)) {
+        await deliver(t('Gladly! What should I teach you? For example Python, SQL, networking, AWS, Docker or building a computer. Say "show me" and I will do it in the real playground.'), null, null);
+        return;
+    }
+
+    // 1a. A REAL DEMONSTRATION: her cursor in the student's own playground, the
+    // real Network Simulator or the hardware bench - instant, no model needed.
+    const realDemo = localDemo(question);
+    if (realDemo) { await deliver(realDemo.intro, null, null, realDemo); return; }
+
+    // 1b. A ready-made demo from the JSON model ("show me a git commit"): instant.
     if (aiLanguage() === 'en') {
         const recipe = findRecipe(question);
         const lesson = recipe ? recipeLesson(recipe) : null;
@@ -789,9 +837,13 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     try {
         const out = await fetchAi(question, prior, local);
         if (!out) {
-            // A reply with nothing in it is a provider that answered and said
-            // nothing, which is a different failure from one that refused —
-            // and an empty bubble reads as the window being broken.
+            // Nothing usable from the providers: answer from our OWN material when
+            // the JSON model found some, rather than an error card.
+            const hit = local && local.kind === 'ai' ? local.hits[0] : null;
+            if (hit) {
+                const text = summarise(hit.doc.x, question, 3);
+                if (text) { await deliver(text, sourceAction(hit.doc), local && local.kind === 'ai' ? local.lesson || null : null); return; }
+            }
             push('assistant', t(NO_ANSWER), null, true);
             return;
         }
@@ -801,8 +853,11 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
                 action: out.action ? { kind: out.action.kind, to: out.action.to, label: out.action.label } : null,
             });
         }
-        await deliver(out.say, out.action, out.lesson);
+        await deliver(out.say, out.action, out.lesson, out.drive || null);
     } catch (error) {
+        const hit = local && local.kind === 'ai' ? local.hits[0] : null;
+        const text = hit ? summarise(hit.doc.x, question, 3) : '';
+        if (hit && text) { await deliver(text, sourceAction(hit.doc), null); return; }
         const message = isServiceRefusal(error) ? t(SERVICE_BUSY) : t(SERVICE_UNREACHABLE);
         push('assistant', message, null, true);
     } finally {
@@ -822,11 +877,27 @@ function currentAccess() {
     };
 }
 
+/** "continue", "go on", "more", "okay continue": the conversation, not a search. */
+const FOLLOW_UP = /^(ok(ay)?|yes|yeah|sure|so|and)?[\s,]*(continue|go on|more|next|keep going|tell me more|and then|what else|اكمل|أكمل|تابع|继续)[\s.!?]*$/i;
+/** Words that say what the reader WANTS, not what it is ABOUT: they must not pick a lesson. */
+const INTENT_WORDS = new Set(['want', 'teach', 'show', 'see', 'okay', 'ok', 'continue', 'please', 'example', 'real', 'here', 'learn',
+    'know', 'tell', 'give', 'make', 'let', 'can', 'could', 'would', 'help', 'like', 'need', 'try', 'more', 'actually', 'just', 'now',
+    'start', 'go', 'about', 'something', 'thing', 'things', 'how', 'what', 'some', 'it', 'this', 'that', 'me', 'my', 'you'].map(stem));
+function topicWords(q: string): string[] { return ssmTokens(q).filter(w => !INTENT_WORDS.has(w)); }
+/** "teach me", "I want to learn", "show me" with no subject at all. */
+function isVague(q: string): boolean {
+    return q.split(/\s+/).length <= 7 && /\b(teach|learn|explain|show|lesson)\b|علمني|اشرح|教我/i.test(q) && topicWords(q).length === 0;
+}
+
 function localDecision(question: string): Decision | null {
+    if (FOLLOW_UP.test(question.trim())) return { kind: 'ai', hits: [], reason: 'work' };
     const idx = ssmModel.now(aiLanguage());
     const pages: PageRef[] = visibleDestinations(currentAccess())
         .map(d => ({ id: d.id, to: d.to, label: t(d.label), about: d.about }));
     const d = decide(question, idx, pages);
+    // A content answer needs a SUBJECT: "I want to see" matched a stakeholder lab on
+    // the word "want". Fewer than two topic words, and the AI answers with the history.
+    if (d.kind === 'content' && topicWords(question).length < 2) return { kind: 'ai', hits: [], reason: 'work' };
     // A reader of another language must not be answered in English text the
     // model happened to hold: the online AI explains the same passages in their language.
     if (d.kind === 'content' && !speaksReaderLanguage(d.say)) return { kind: 'ai', hits: d.hits, reason: 'language' };
@@ -872,8 +943,9 @@ async function answerLocally(d: Decision, question: string) {
 
 /** Speak, then play the lesson (if any) scene by scene. */
 async function say_(text: string, lessonMessageId: string) {
+    if (lessonMessageId) stageMsgId.value = lessonMessageId;
     await say(text);
-    if (lessonMessageId) autoplayId.value = lessonMessageId;
+    if (lessonMessageId) { stageMsgId.value = lessonMessageId; autoplayId.value = lessonMessageId; }
 }
 
 function go(action: ResolvedAction | null | undefined) {
@@ -1046,7 +1118,7 @@ const micMuted = ref(false);
 const hearing = ref(false);
 const level = ref(0);
 const autoplayId = ref('');
-const LIVE_SILENCE_MS = 900;
+const LIVE_SILENCE_MS = 1100;
 const PREFETCH_STILL_MS = 420;
 let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
 let speakingText = '';
@@ -1082,8 +1154,17 @@ const liveStatus = computed(() => {
 const liveCanHear = () => live.value && !micMuted.value && !thinking.value
     && (!speaking.value || liveEngine === 'browser');
 
+/** A turn that stops on "to", "the", "I want"... is a pause, not the end of a question. */
+const DANGLING = /\b(to|a|an|the|and|or|of|for|with|in|on|at|about|want|wanna|i|my|is|are|me|how|what|like|so|but|if|can|could|this|that)\s*$/i;
+let danglingWaited = false;
 function sendLive() {
     if (liveSilence) { clearTimeout(liveSilence); liveSilence = null; }
+    if (DANGLING.test(draft.value.trim()) && !danglingWaited) {
+        danglingWaited = true;
+        liveSilence = setTimeout(sendLive, 1400);
+        return;
+    }
+    danglingWaited = false;
     const question = draft.value.trim();
     liveFinals = '';
     hearing.value = false;
@@ -1120,6 +1201,7 @@ function startRecognition(): boolean {
             hearing.value = true;
             if (liveSilence) clearTimeout(liveSilence);
             liveSilence = setTimeout(sendLive, LIVE_SILENCE_MS);
+            danglingWaited = false;
             // The words have held still: start the answer before the turn ends.
             if (prefetchTimer) clearTimeout(prefetchTimer);
             const said = draft.value;
@@ -1247,6 +1329,17 @@ async function speakLesson(text: string): Promise<void> {
     await say(text);
 }
 function onLessonDone() { autoplayId.value = ''; }
+/** The message whose lesson or demonstration is on the stage. */
+const stageMsgId = ref('');
+const stageShow = computed<StageShow | null>(() => {
+    const m = messages.value.find(x => x.id === stageMsgId.value);
+    if (!m) return null;
+    if (m.drive) return { kind: m.drive.target, title: m.drive.title, script: m.drive };
+    if (m.lesson) return { kind: 'lesson', title: m.lesson.title, lesson: m.lesson };
+    return null;
+});
+function showOnStage(id: string) { stopLessons(); stageMsgId.value = ''; void nextTick(() => { stageMsgId.value = id; }); }
+function closeStage() { stopLessons(); stageMsgId.value = ''; }
 function stopLessons() { autoplayId.value = ''; stopSpeaking(); }
 
 /* ---------------------------- voice messages ---------------------------- *
@@ -1350,6 +1443,9 @@ function onScrimClick() {
  * a page the scrim is covering.
  */
 function trapTab(event: KeyboardEvent) {
+    // NON-MODAL since the panel moved to the side: the reader keeps working in
+    // the page (a lab, a playground) while she helps, so Tab may leave her.
+    if (!MODAL) return;
     const root = rootEl.value;
     if (!root) return;
     const focusable = Array.from(root.querySelectorAll<HTMLElement>(
@@ -1374,6 +1470,8 @@ function trapTab(event: KeyboardEvent) {
 let returnFocus: HTMLElement | null = null;
 let stageTimer: ReturnType<typeof setTimeout> | null = null;
 const LOCK_CLASS = 'sfs-bot-lock';
+/** She is a side panel, not a dialog: the page behind stays usable. */
+const MODAL = false;
 
 /* ------------------------------- wiring ------------------------------ */
 
@@ -1389,7 +1487,7 @@ const LOCK_CLASS = 'sfs-bot-lock';
 onMounted(() => {
     const active = document.activeElement;
     returnFocus = active instanceof HTMLElement && active !== document.body ? active : null;
-    document.documentElement.classList.add(LOCK_CLASS);
+    if (MODAL) document.documentElement.classList.add(LOCK_CLASS);
     window.addEventListener('keydown', onKey);
     document.addEventListener('fullscreenchange', onFsChange);
     // After the opening animation (220ms), not in its frame. Reduced motion

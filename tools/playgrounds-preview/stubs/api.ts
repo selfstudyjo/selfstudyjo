@@ -21,3 +21,7 @@ export const apiService = {
     delete: <T>(base: string, endpoint: string, data?: unknown) => call<T>('DELETE', base, endpoint, data),
 };
 export default apiService;
+
+export class ApiError extends Error {
+    constructor(message: string, public status?: number, public data?: any) { super(message); this.name = 'ApiError'; }
+}

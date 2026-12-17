@@ -1,0 +1,283 @@
+/**
+ * src/utils/realDemos.ts - what the assistant DOES in a real application.
+ *
+ * A script is a list of steps that name things by what the student SEES - a
+ * tab's label, a button's text, a field's label - so the same script drives
+ * the student's real playground (app 11's LabWorkspace in playground mode, with
+ * its real consoles, editors and product portals), the page the student is
+ * already working in, or the real Network Simulator canvas. Nothing here is a
+ * mock-up: the commands run in the student's own environment and the portals
+ * are the ones the labs use.
+ *
+ * Plain: no Vue, no DOM, so `check:assistant` drives it in node. The DOM half
+ * is `uiDriver.ts`; the screen is `components/assistant/AssistantStage.vue`.
+ *
+ * The portal click-paths are NOT written here: they are the GUI recipes in
+ * `labWalkthrough/maps/<skin>.json`, traced from each skin's own source for the
+ * lab "Graphical interface" tab, reused so a renamed button is fixed once.
+ */
+import awsMap from './labWalkthrough/maps/aws.json';
+import azureMap from './labWalkthrough/maps/azure.json';
+import jenkinsMap from './labWalkthrough/maps/jenkins.json';
+import dockerMap from './labWalkthrough/maps/docker.json';
+import githubMap from './labWalkthrough/maps/githubdesktop.json';
+import k8sMap from './labWalkthrough/maps/k8s.json';
+
+export type DriveStep =
+    | { do: 'tab'; text: string; say?: string }
+    | { do: 'click'; text: string; say?: string }
+    | { do: 'type'; field: string; text: string; say?: string }
+    | { do: 'select'; field: string; text: string; say?: string }
+    | { do: 'run'; text: string; say?: string }
+    | { do: 'write'; text: string; say?: string }
+    | { do: 'note'; text: string }
+    | { do: 'wait'; ms: number };
+
+export interface DriveScript {
+    title: string;
+    /** where it runs: the student's real playground, the page they are on, or the real network simulator */
+    target: 'playground' | 'page' | 'netsim';
+    playground?: string;
+    /** netsim only: the network request ("2 PCs and a switch"), built by the simulator's own quickBuild */
+    net?: string;
+    intro: string;
+    steps: DriveStep[];
+}
+
+export const MAX_DRIVE_STEPS = 30;
+
+/* ------------------------------------------------------------------ *
+ * The playgrounds she can open, and how to reach each tool in them.
+ * Pane labels are labCatalogue's family labels; tool labels are app 11's.
+ * ------------------------------------------------------------------ */
+interface PlaygroundInfo { id: string; title: string; words: RegExp; pane: string; console?: { pane: string; tool: string }; portal?: { pane: string; tool: string; map: PortalMap } }
+interface PortalMap { product: string; nav: string[]; recipes: Array<{ id: string; title: string; steps: Array<{ say?: string; action: string; target: string; value?: string }> }> }
+
+export const PLAYGROUNDS: PlaygroundInfo[] = [
+    { id: 'play-python', title: 'Python', words: /\bpython|compiler|interpreter|بايثون|パイソン/i, pane: 'Python' },
+    { id: 'play-sql', title: 'SQL', words: /\bsql\b|query|queries|select\b|database|قاعدة بيانات|استعلام/i, pane: 'SQL' },
+    { id: 'play-linux', title: 'Linux', words: /\blinux|terminal|shell|bash|command line|لينكس|طرفية/i, pane: 'Terminal & Files',
+      console: { pane: 'Terminal & Files', tool: 'Linux Terminal' } },
+    { id: 'play-docker', title: 'Docker', words: /\bdocker|container/i, pane: 'Docker',
+      console: { pane: 'Docker', tool: 'Docker CLI' }, portal: { pane: 'Docker', tool: 'Docker Desktop', map: dockerMap as PortalMap } },
+    { id: 'play-git', title: 'Git', words: /\bgit\b|github|commit|branch/i, pane: 'Git',
+      console: { pane: 'Git', tool: 'Git' }, portal: { pane: 'Git', tool: 'GitHub Desktop', map: githubMap as PortalMap } },
+    { id: 'play-aws', title: 'AWS', words: /\baws\b|amazon|ec2|\bs3\b|lambda|\biam\b/i, pane: 'AWS',
+      console: { pane: 'AWS', tool: 'AWS CLI' }, portal: { pane: 'AWS', tool: 'AWS Management Console', map: awsMap as PortalMap } },
+    { id: 'play-azure', title: 'Azure', words: /\bazure|microsoft cloud|أزور|ازور/i, pane: 'Azure',
+      console: { pane: 'Azure', tool: 'Azure CLI' }, portal: { pane: 'Azure', tool: 'Azure portal', map: azureMap as PortalMap } },
+    { id: 'play-jenkins', title: 'Jenkins', words: /\bjenkins|pipeline|ci\/cd/i, pane: 'Jenkins',
+      console: { pane: 'Jenkins', tool: 'Jenkins CLI' }, portal: { pane: 'Jenkins', tool: 'Jenkins', map: jenkinsMap as PortalMap } },
+    { id: 'play-kubernetes', title: 'Kubernetes', words: /\bkubernetes|k8s|kubectl|\bpods?\b/i, pane: 'Kubernetes',
+      console: { pane: 'Kubernetes', tool: 'kubectl' }, portal: { pane: 'Kubernetes', tool: 'Kubernetes Dashboard', map: k8sMap as PortalMap } },
+    { id: 'play-hardware', title: 'Hardware Bench', words: /\bhardware|computer|\bpc\b|motherboard|\bcpu\b|\bram\b|\bgpu\b|assemble|build a (pc|computer)|حاسوب|كمبيوتر|عتاد|电脑/i, pane: 'hardware' },
+];
+export const PLAYGROUND_IDS = PLAYGROUNDS.map(p => p.id);
+
+const NETWORK_WORDS = /\bnetwork|router|switch|subnet|\blan\b|vlan|topolog|ping\b|شبكة|راوتر|网络/i;
+/** "show me", "give me an example", "build", "set up"... in the languages that matter most here. */
+const DEMO_INTENT = /\b(show|demo|demonstrate|example|see|watch|playground|compiler|run it|try it|build|assemble|set ?up|in practice|real|simulate)\b|أرني|اعرض|مثال|طبق|ابن|演示|示例/i;
+
+/** Does this question ask her to DO something in a tool? Never for a bare definition. */
+export function wantsDemo(question: string): boolean { return DEMO_INTENT.test(question); }
+
+export function playgroundFor(question: string): PlaygroundInfo | null {
+    return PLAYGROUNDS.find(p => p.words.test(question)) || null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Ready-made scripts. Every command here was run against app 11's own
+ * engine (the playground "try" lines, and the hardware sequence below).
+ * ------------------------------------------------------------------ */
+function consoleScript(p: PlaygroundInfo, title: string, intro: string, lines: Array<[string, string]>): DriveScript {
+    const c = p.console!;
+    return { title, target: 'playground', playground: p.id, intro, steps: [
+        { do: 'tab', text: c.pane, say: `I am opening the ${c.tool}.` },
+        { do: 'tab', text: c.tool },
+        ...lines.map(([line, say]) => ({ do: 'run' as const, text: line, say })),
+    ] };
+}
+
+export function hardwareScript(stamp = Date.now()): DriveScript {
+    const name = `noor-pc-${String(stamp).slice(-4)}`;
+    const run = (text: string, say: string): DriveStep => ({ do: 'run', text, say });
+    return {
+        title: 'Assembling a desktop computer', target: 'playground', playground: 'play-hardware',
+        intro: 'Watch the bench: I will build a desktop computer part by part, wire it, and press the power button.',
+        steps: [
+            { do: 'tab', text: 'hardware' }, { do: 'tab', text: 'Hardware Console' },
+            run(`hw new desktop --name ${name}`, 'First, an empty desktop on the bench.'),
+            run('hw install case-o11', 'The case holds everything.'),
+            run('hw install psu-850-atx3', 'The power supply converts mains power for every part.'),
+            run('hw install mb-z790-d5', 'The motherboard connects all the parts together.'),
+            run('hw install cpu-i7-13700k', 'The processor goes into the socket, aligned with the gold triangle.'),
+            run('hw paste apply', 'A pea-sized dot of thermal paste carries heat to the cooler.'),
+            run('hw install cool-aio360', 'Then the cooler on top of the processor.'),
+            run('hw install ram-ddr5-6000-16', 'Memory sticks click into the slots.'),
+            run('hw install ram-ddr5-6000-16', 'A second stick, for dual channel.'),
+            run('hw install ssd-nvme4-2000', 'An NVMe drive stores the operating system and files.'),
+            run('hw install gpu-rtx4070', 'The graphics card goes into the long PCIe slot.'),
+            run('hw connect atx24', 'Now the cables: the 24-pin powers the motherboard.'),
+            run('hw connect eps', 'The 8-pin EPS powers the processor.'),
+            run('hw connect fpanel', 'The front panel wires make the power button work.'),
+            run('hw connect cpu_fan', 'The cooler fan connects to the CPU fan header.'),
+            run('hw connect pcie gpu9', 'And the graphics card gets its own power cable.'),
+            run('hw monitor gpu --cable dp', 'A DisplayPort cable from the graphics card to the monitor.'),
+            run('hw psu on', 'Switch on the power supply.'),
+            run('hw power on', 'And press the power button. It reaches the BIOS - next we would install an operating system.'),
+            { do: 'tab', text: '3D Workbench', say: 'Here is the finished computer on the 3D bench.' },
+            { do: 'click', text: 'Refresh' },
+            { do: 'select', field: 'device', text: name },
+        ],
+    };
+}
+
+const DEFAULTS: Record<string, (q: string) => DriveScript> = {
+    'play-python': () => ({ title: 'A Python program', target: 'playground', playground: 'play-python',
+        intro: 'I will write a short Python program in the editor and run it.', steps: [
+            { do: 'tab', text: 'Python' },
+            { do: 'write', text: 'fruits = ["apple", "banana", "cherry"]\n\nfor i, fruit in enumerate(fruits, start=1):\n    print(i, fruit.upper())\n\nprint("Total:", len(fruits))\n',
+              say: 'A list, then a loop that numbers every item.' },
+            { do: 'click', text: 'Run', say: 'Now I run it, and the output appears below.' },
+            { do: 'wait', ms: 1500 },
+        ] }),
+    'play-sql': () => ({ title: 'Querying with SQL', target: 'playground', playground: 'play-sql',
+        intro: 'I will query the practice database in the SQL editor.', steps: [
+            { do: 'tab', text: 'SQL' },
+            { do: 'write', text: 'SELECT * FROM orders LIMIT 10;', say: 'Ten rows from the orders table.' },
+            { do: 'click', text: 'Run', say: 'Running it shows the result grid.' },
+            { do: 'wait', ms: 1500 },
+        ] }),
+};
+
+const CONSOLE_DEFAULTS: Record<string, Array<[string, string]>> = {
+    'play-linux': [['ls -la', 'List what is here, hidden files too.'], ['mkdir -p practice && cd practice && pwd', 'Make a folder, go into it, and print where I am.'],
+                   ['echo hello > note.txt && cat note.txt', 'Write a file and read it back.']],
+    'play-docker': [['docker images', 'The images available on this machine.'], ['docker run -d --name web -p 8080:80 nginx', 'Start a web server container in the background.'],
+                    ['docker ps', 'And here it is, running.']],
+    'play-git': [['git init', 'Start a repository.'], ['git add README.md', 'Stage a file.'], ['git commit -m "first commit"', 'Save a snapshot.'],
+                 ['git log --oneline', 'The history now has one commit.']],
+    'play-aws': [['aws s3 mb s3://my-practice-bucket', 'Create an S3 bucket.'], ['aws s3 ls', 'List the buckets.'], ['aws ec2 describe-vpcs', 'And the networks in this account.']],
+    'play-azure': [['az group create --name rg-practice --location westeurope', 'Create a resource group.'], ['az group list -o table', 'List the resource groups.']],
+    'play-jenkins': [['jenkins list-jobs', 'The jobs on this Jenkins server.']],
+    'play-kubernetes': [['kubectl get nodes', 'The nodes of the cluster.'], ['kubectl apply -f deployment.yaml', 'Deploy an application.'], ['kubectl get pods', 'And its pods.']],
+};
+
+/** Simple word set for matching a question to a recipe title. */
+function words(s: string): Set<string> {
+    const common = new Set(['the', 'and', 'your', 'you', 'for', 'with', 'show', 'see', 'open', 'how', 'what', 'this', 'that', 'into', 'from',
+        'aws', 'azure', 'console', 'portal', 'jenkins', 'docker', 'kubernetes', 'github', 'desktop', 'dashboard', 'interface', 'please', 'want']);
+    return new Set(s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !common.has(w)));
+}
+const fill = (s: string, field = '') => s.replace(/\{(\d)\}/g, (_m, n) => (/region|location/i.test(field) ? 'West Europe'
+    : /size|type|sku|tier/i.test(field) ? '' : `noor-demo-${n}`));
+
+/** A portal demo from the traced GUI recipes: the real buttons, in the real portal. */
+export function portalScript(p: PlaygroundInfo, question: string): DriveScript | null {
+    const portal = p.portal;
+    if (!portal || !portal.map.recipes?.length) return null;
+    const q = words(question);
+    const creates = (title: string) => /^(create|launch|add|new|deploy)\b/i.test(title);
+    const destroys = (title: string) => /^(delete|empty|remove|download|stop|update|move)\b/i.test(title);
+    // A tour must work on a fresh playground: creating something needs nothing to exist
+    // first, while "open the bucket {1}" needs a bucket nobody made.
+    const needsExisting = (r: PortalMap['recipes'][number]) => !creates(r.title)
+        && r.steps.some(st => /\{\d\}/.test(st.target || ''));
+    let best = portal.map.recipes[0], score = -99;
+    for (const r of portal.map.recipes) {
+        const w = [...words(r.title)].filter(x => q.has(x)).length * 3 + (creates(r.title) ? 2 : 0)
+            - (destroys(r.title) ? 4 : 0) - (needsExisting(r) ? 3 : 0);
+        if (w > score) { score = w; best = r; }
+    }
+    // Nothing in the question names a task: the portal's first CREATE recipe is the tour.
+    const named = portal.map.recipes.some(r => [...words(r.title)].some(x => q.has(x) && !['create', 'show', 'see'].includes(x)));
+    if (!named) best = portal.map.recipes.find(r => creates(r.title)) || best;
+    const steps: DriveStep[] = [{ do: 'tab', text: portal.pane }, { do: 'tab', text: portal.tool, say: `This is the ${portal.map.product}.` }];
+    for (const st of best.steps.slice(0, 14)) {
+        const say = st.say ? fill(st.say) : undefined;
+        const target = fill(st.target || '');
+        if (!target) continue;
+        if (st.action === 'type') {
+            const value = fill(st.value || 'noor-demo-1', target);
+            steps.push({ do: 'type', field: target, text: value, say });
+            // typed into a portal's search box: open the result, as a person would
+            if (/search/i.test(target)) steps.push({ do: 'click', text: value });
+        }
+        else if (st.action === 'select') steps.push({ do: 'select', field: target, text: fill(st.value || '', target), say });
+        else steps.push({ do: 'click', text: target, say });
+    }
+    return { title: best.title, target: 'playground', playground: p.id, intro: `I will show you how to ${best.title.toLowerCase()} in the ${portal.map.product}.`, steps };
+}
+
+/** Portals whose GUI recipes were driven end to end against the real skin with no misses. */
+export const CLICK_VERIFIED = new Set(['play-aws']);
+
+/** The local, instant decision: which real demo (if any) answers this question. */
+export function localDemo(question: string, stamp = Date.now()): DriveScript | null {
+    if (!wantsDemo(question)) return null;
+    if (NETWORK_WORDS.test(question)) {
+        return { title: 'Building a network', target: 'netsim', net: question, intro: 'Watch the Network Simulator: I will place each device, cable them, and send a ping across.', steps: [] };
+    }
+    const p = playgroundFor(question);
+    if (!p) return null;
+    if (p.id === 'play-hardware') return hardwareScript(stamp);
+    if (p.portal && /\b(portal|console|interface|gui|ui|dashboard|desktop|click|screen)\b|واجهة|بوابة/i.test(question)) {
+        // Click-through recipes measured end to end against the real portal (8 of 8 steps
+        // for AWS). Elsewhere: the real CLI, then the same result in the real portal.
+        if (CLICK_VERIFIED.has(p.id)) { const s = portalScript(p, question); if (s) return s; }
+        if (CONSOLE_DEFAULTS[p.id] && p.console) {
+            const s = consoleScript(p, `${p.title}: command line and ${p.portal.map.product}`,
+                `I will make a change with the real ${p.console.tool}, then show it in the ${p.portal.map.product}.`, CONSOLE_DEFAULTS[p.id]);
+            s.steps.push({ do: 'tab', text: p.portal.tool, say: `And here is the same result in the ${p.portal.map.product}.` },
+                         { do: 'click', text: 'Refresh' });
+            return s;
+        }
+    }
+    if (DEFAULTS[p.id]) return DEFAULTS[p.id](question);
+    if (CONSOLE_DEFAULTS[p.id] && p.console) return consoleScript(p, `${p.title} in practice`, `I will open the real ${p.title} playground and run a few commands.`, CONSOLE_DEFAULTS[p.id]);
+    return p.portal ? portalScript(p, question) : null;
+}
+
+/** A script a model wrote is untrusted: known playgrounds and step kinds only, capped. */
+export function normaliseScript(raw: unknown): DriveScript | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const r = raw as Record<string, any>;
+    const target = r.target === 'netsim' || r.target === 'page' ? r.target : 'playground';
+    const playground = String(r.playground || '').trim();
+    if (target === 'playground' && !PLAYGROUND_IDS.includes(playground)) return null;
+    const s = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+    const steps: DriveStep[] = (Array.isArray(r.steps) ? r.steps : []).flatMap((st: any): DriveStep[] => {
+        if (!st || typeof st !== 'object') return [];
+        const say = st.say ? s(st.say, 240) : undefined;
+        switch (st.do) {
+            case 'tab': case 'click': return st.text ? [{ do: st.do, text: s(st.text, 80), say }] : [];
+            case 'type': case 'select': return st.field && st.text != null ? [{ do: st.do, field: s(st.field, 80), text: s(st.text, 400), say }] : [];
+            case 'run': return st.text ? [{ do: 'run', text: s(st.text, 600).replace(/\n/g, ' '), say }] : [];
+            case 'write': return st.text ? [{ do: 'write', text: s(st.text, 2000), say }] : [];
+            case 'note': return st.text ? [{ do: 'note', text: s(st.text, 200) }] : [];
+            case 'wait': return [{ do: 'wait', ms: Math.max(200, Math.min(4000, Number(st.ms) || 800)) }];
+            default: return [];
+        }
+    }).slice(0, MAX_DRIVE_STEPS);
+    if (target !== 'netsim' && !steps.length) return null;
+    return { title: s(r.title, 100) || 'Demonstration', target, playground: target === 'playground' ? playground : undefined,
+        net: target === 'netsim' ? s(r.net || r.title, 300) : undefined, intro: s(r.intro || r.say, 300), steps };
+}
+
+/** The prompt section that teaches her to operate the real tools. */
+export function drivingPrompt(): string {
+    const pgs = PLAYGROUNDS.map(p => `${p.id} (panes: ${[p.pane, p.console?.tool, p.portal?.tool].filter(Boolean).join(' / ')}${p.portal ? `; portal menu: ${p.portal.map.nav.slice(0, 10).join(', ')}` : ''})`).join('\n  ');
+    return `OPERATING REAL TOOLS - when the reader asks you to SHOW something, give an example in a
+tool, solve a step, build a network or assemble hardware, add "drive" to your JSON. You then
+operate the student's REAL playground on screen with a visible cursor (they watch):
+  "drive": {"target": "playground|page|netsim", "playground": "<id>", "title": "...",
+            "intro": "<one sentence>", "net": "<netsim only: e.g. 2 PCs and a switch to a router>",
+            "steps": [{"do":"tab","text":"<pane or tool label>"} | {"do":"click","text":"<visible text>"}
+              | {"do":"type","field":"<field label>","text":"..."} | {"do":"run","text":"<one console line>"}
+              | {"do":"write","text":"<code for the open editor>"} | {"do":"note","text":"..."}],
+            each step may carry "say": "<what you say while doing it>"}
+  Playgrounds:
+  ${pgs}
+  "page" = the application the reader has open right now (use its visible labels).
+  Use only real commands for that tool. 3-15 steps.`;
+}

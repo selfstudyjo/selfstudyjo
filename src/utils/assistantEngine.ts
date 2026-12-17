@@ -57,6 +57,7 @@
  * nowhere.
  */
 
+import { drivingPrompt, normaliseScript, type DriveScript } from './realDemos';
 import { normaliseLesson, teachingPrompt, type Lesson } from './teachLesson';
 import {
     APP_SECTIONS, canSee, globalGroups, HOME_ENTRY,
@@ -323,6 +324,8 @@ export interface AssistantReply {
     action: RawAction | null;
     /** A visual lesson (teachLesson.ts), already normalised; null for ordinary talk. */
     lesson: Lesson | null;
+    /** She operates a real tool on screen (realDemos.ts), already normalised; null otherwise. */
+    drive?: DriveScript | null;
 }
 
 /**
@@ -375,8 +378,9 @@ export function parseReply(text: unknown): AssistantReply {
         const blob = balancedObject(raw, start);
         if (blob) {
             try {
-                const parsed = JSON.parse(blob) as { say?: unknown; action?: unknown; lesson?: unknown };
+                const parsed = JSON.parse(blob) as { say?: unknown; action?: unknown; lesson?: unknown; drive?: unknown };
                 const lesson = normaliseLesson(parsed?.lesson);
+                const drive = normaliseScript(parsed?.drive);
                 const said = typeof parsed?.say === 'string' ? parsed.say.trim() : '';
                 // A lesson with no introduction still has something to say: its title.
                 const say = said || (lesson ? lesson.title : '');
@@ -386,7 +390,7 @@ export function parseReply(text: unknown): AssistantReply {
                 // A document that parsed but said nothing is worse than the
                 // prose around it: `{"action": {...}}` alone would render an
                 // empty bubble. Fall through to the text in that case.
-                if (say) return { say, action, lesson };
+                if (say) return { say, action, lesson, drive };
             } catch {
                 /* not JSON after all — fall through and show the prose */
             }
@@ -841,6 +845,8 @@ ${catalogueLines('RUNBOOKS (for open_runbook)', ctx.runbooks, 30)}
 
 ${teachingPrompt()}
 
+${drivingPrompt()}
+
 ${knowledgeSection(ctx.knowledge)}
 
 THEY ARE CURRENTLY ON: ${ctx.currentPath || '/'}
@@ -1013,6 +1019,8 @@ export interface AssistantMessage {
     failed?: boolean;
     /** A voice message: an object URL for the recording, played in the bubble. */
     audio?: string;
+    /** A demonstration she performs in a real tool; shown on the stage. */
+    drive?: DriveScript | null;
     at: number;
 }
 

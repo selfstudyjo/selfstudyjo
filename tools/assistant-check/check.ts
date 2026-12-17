@@ -34,6 +34,7 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, DEMO_RECIPES, docLink, findRecipe, normaliseDemo, normaliseLesson, recipeLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
+import { PLAYGROUNDS, hardwareScript, localDemo, normaliseScript, portalScript, drivingPrompt } from '../../src/utils/realDemos';
 import { resolve } from 'node:path';
 
 import {
@@ -793,9 +794,12 @@ section('Source rules');
         + 'that is full screen, where <body> is not painted), or a positioned page '
         + 'wrapper paints it under the sidebar',
         dockCode.includes('<Teleport :to="teleportTo">') && dockCode.includes('useTeleportTarget()'));
-    check('it is a modal dialog: aria-modal, a scrim, Tab kept inside, the focus returned',
-          dockCode.includes('aria-modal="true"') && dockCode.includes('class="sfs-bot-layer"')
-          && /@keydown\.tab="trapTab"/.test(dockCode) && /back\?\.focus/.test(dockCode));
+    check('it is a NON-MODAL side panel (the page stays usable while she helps), and the focus is returned',
+          dockCode.includes('aria-modal="false"') && dockCode.includes('class="sfs-bot-layer"')
+          && /const MODAL = false;/.test(dockCode) && /back\?\.focus/.test(dockCode));
+    check('the layer is click-through; only the panel and the stage take the pointer',
+          (() => { const sheet = readFileSync(resolve('src/assets/css/assistant.css'), 'utf8');
+                   return /\.sfs-bot-layer \{[^}]*pointer-events: none;/.test(sheet) && /\.sfs-bot-layer > \.sfs-bot \{[^}]*pointer-events: auto;/.test(sheet); })());
     check('a click on the scrim closes it only when the press STARTED there',
           /@pointerdown\.self="scrimDown = true"/.test(dockCode) && /if \(started\) close\(\)/.test(dockCode));
     check('the 3D stage mounts after the window opens, not in its first frame',
@@ -1122,6 +1126,27 @@ section('Demos and the learning memory');
     check('a learned answer expires', recall(store, 'en', key, 1000 + 15 * 24 * 3600 * 1000) === null);
     check('one-word questions are not memorised', memoryKey(['docker']) === '');
     check('personal questions are never memorised', isPersonal('How many certificates do I have?') && !isPersonal('What is a Docker volume?'));
+}
+
+
+section('Real demonstrations (realDemos.ts)');
+{
+    check('"show me a real example on the python compiler" opens the real Python playground', localDemo('I want to see real example on python compiler here')?.playground === 'play-python');
+    check('"show me on playground python" too', localDemo('show me on playground python')?.playground === 'play-python');
+    check('"build a small network" builds on the real Network Simulator', localDemo('build me a small network with a router')?.target === 'netsim');
+    check('"assemble a computer" uses the real hardware bench, ending on the 3D view', (() => { const d = localDemo('show me how to assemble a computer');
+        return d?.playground === 'play-hardware' && d.steps.some(st => st.do === 'tab' && st.text === '3D Workbench')
+            && d.steps[d.steps.length - 1].do === 'select'; })());
+    check('a plain definition question is NOT a demonstration', localDemo('what is python') === null && localDemo('how does a router work') === null);
+    check('"show me the AWS console" drives the real portal with its traced recipe', (() => { const d = localDemo('show me the aws console');
+        return d?.playground === 'play-aws' && d.steps.some(st => st.do === 'tab' && st.text === 'AWS Management Console'); })());
+    check('every hardware command is one that ran on app 11 (no placeholders left)', hardwareScript(1234).steps.every(st => st.do !== 'run' || /^hw /.test(st.text)));
+    check('every portal playground has traced recipes', PLAYGROUNDS.filter(p => p.portal).every(p => !!portalScript(p, 'create')));
+    check('a model script naming an unknown playground is refused', normaliseScript({ playground: 'play-photoshop', steps: [{ do: 'click', text: 'x' }] }) === null);
+    check('a model script keeps only known step kinds, and a console line is one line', (() => {
+        const d = normaliseScript({ playground: 'play-linux', steps: [{ do: 'run', text: 'ls\nrm -rf /' }, { do: 'eval', text: 'x' }, { do: 'click', text: 'Run' }] });
+        return !!d && d.steps.length === 2 && d.steps[0].do === 'run' && !(d.steps[0] as { text: string }).text.includes('\n'); })());
+    check('the prompt lists the playgrounds she can operate', /play-aws/.test(drivingPrompt()) && /netsim/.test(drivingPrompt()));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');
