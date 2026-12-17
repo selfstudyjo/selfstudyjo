@@ -87,6 +87,7 @@ import netsimAr from '../../src/netsim/i18n/ar.json';
 import netsimZh from '../../src/netsim/i18n/zh.json';
 import { BUCKET_LABELS, CONTEXT_KEYS } from '../../src/utils/aichatRooms';
 import { LANGUAGE_PATH_KEYS } from '../../src/utils/languagePath';
+import { SSM_KEYS } from '../../src/utils/ssmModel';
 import { PRACTICE_KEYS } from '../../src/utils/practiceIntegrity';
 import { LABEL_KEYS as REPORT_LABEL_KEYS, OTHER_KEYS as REPORT_OTHER_KEYS } from '../../src/utils/interviewReport/model';
 import { TOUR_KEYS } from '../../src/utils/tourSteps';
@@ -641,6 +642,8 @@ const dynamicStrings = new Set<string>([
     ...CONTEXT_KEYS,
     // SelfStudy Languages: milestones, stage kinds, skills and panel titles (languagePath.ts)
     ...LANGUAGE_PATH_KEYS,
+    // The Self-Study ML JSON Model's FAQ answers and fixed replies (ssmModel.ts)
+    ...SSM_KEYS,
     /*
       The dashboard's achievement badges — a name and a requirement each,
       reached as `t(BADGE_NAMES[id])` from a `v-for` over the badge list, so

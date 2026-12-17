@@ -79,7 +79,7 @@
             <!-- Messages List -->
             <div v-if="!isLoading && !error && chatInitialized && messages.length > 0" class="messages-list">
               <div
-                v-for="message in messages"
+                v-for="message in shownMessages"
                 :key="message.id"
                 class="message"
                 :class="{
@@ -90,7 +90,8 @@
               >
                 <div class="message-bubble">
                   <div class="message-sender">
-                    <span v-if="message.sender === 'system'" class="sender-system">{{ $t('🤖 System') }}</span>
+                    <span v-if="message.sender === 'auto'" class="sender-system">{{ $t('🤖 Self-Study Assistant (automatic answer)') }}</span>
+                    <span v-else-if="message.sender === 'system'" class="sender-system">{{ $t('🤖 System') }}</span>
                     <span v-else-if="message.sender === 'admin'" class="sender-admin">{{ $t('👨‍🏫 Support') }}</span>
                     <span v-else class="sender-user">{{ $t('You') }}</span>
                   </div>
@@ -108,6 +109,7 @@
                     :on-fill="message.sender === 'anonymous'"
                     :mentions="false"
                   />
+                  <router-link v-if="message.link" :to="message.link.to" class="auto-link">{{ $t('Open {v0}', { v0: message.link.label }) }} →</router-link>
                   <div class="message-time">
                     {{ formatTime(message.timestamp) }}
                   </div>
@@ -168,6 +170,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import RichText from '@/components/RichText.vue';
+import type { PageRef } from '@/utils/ssmModel';
+import { aiLanguage, t } from '@/i18n/runtime';
+// The answering engine loads only when the chat is used (this widget is on every
+// page, and a static import would put the engine in the entry chunk).
+const loadEngine = () => Promise.all([import('@/services/ssmModel.service'), import('@/services/assistant.service'),
+  import('@/utils/ssmModel'), import('@/utils/assistantEngine')]);
+import { useAuthStore } from '@/store/auth';
 import {
   getUserIP,
   getChatRoom,
@@ -199,6 +208,61 @@ const userIP = ref('');
 const currentRoom = ref<any>(null);
 const currentReplicaUrl = ref('');
 const messages = ref<any[]>([]);
+
+/* ---------------------------------------------------------------------------
+ * AUTOMATIC ANSWERS from the Self-Study ML JSON Model.
+ *
+ * A visitor's message is answered at once from the local model (support FAQ,
+ * pages, our own course content), or - when the model found the material but
+ * cannot word it - by the online AI from that material (~2 s). The message still
+ * reaches the operators as before. Auto answers are kept in their OWN list and
+ * shown right after the message they answer, because polling replaces
+ * `messages` from the server every few seconds.
+ * ------------------------------------------------------------------------- */
+const autoReplies = ref<Array<{ id: string; sender: 'auto'; message: string; timestamp: string; afterText: string;
+  link?: { to: string; label: string } | null; is_unread: false }>>([]);
+const shownMessages = computed(() => {
+  const pending = [...autoReplies.value];
+  const out: any[] = [];
+  for (const m of messages.value) {
+    out.push(m);
+    if (m.sender !== 'anonymous') continue;
+    const i = pending.findIndex(a => a.afterText === String(m.message || '').trim());
+    if (i >= 0) out.push(pending.splice(i, 1)[0]);
+  }
+  return [...out, ...pending];
+});
+
+async function autoAnswer(question: string) {
+  const [{ ssmModel }, { assistantService }, { decide }, { buildQuickPrompt, parseReply, visibleDestinations }] = await loadEngine();
+  const lang = aiLanguage();
+  const idx = ssmModel.now(lang) || await Promise.race([ssmModel.warm(lang), new Promise<null>(r => setTimeout(() => r(null), 1500))]);
+  const auth = useAuthStore();
+  const access = { auth: auth.isAuthenticated, ai: auth.hasAiAccess, lab: auth.hasLabAccess, runbook: auth.hasRunbookAccess,
+    research: auth.hasResearchFlowAccess, toastmasters: auth.hasToastmastersAccess, exam: auth.hasExamFeature,
+    proctor: auth.isProctor, paidAi: auth.hasPaidAiAccess };
+  const pages: PageRef[] = visibleDestinations(access).map(d => ({ id: d.id, to: d.to, label: t(d.label), about: d.about }));
+  const d = decide(question, idx, pages);
+  let text = '';
+  let link: { to: string; label: string } | null = null;
+  if (d.kind === 'smalltalk' || d.kind === 'faq') text = t(d.say);
+  if (d.kind === 'faq' && d.page) link = { to: d.page.to, label: d.page.label };
+  if (d.kind === 'navigate') { text = t(d.say, { v0: d.page.label }); link = { to: d.page.to, label: d.page.label }; }
+  if (d.kind === 'content') { text = d.say; link = { to: d.source.u, label: d.source.t }; }
+  if (d.kind === 'ai' && d.reason !== 'work' && d.hits.length) {
+    try {
+      const raw = await assistantService.ask([
+        { role: 'system', content: buildQuickPrompt(t('Self-Study Assistant'), d.hits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x }))) },
+        { role: 'user', content: question }], 600);
+      text = parseReply(raw).say;
+      link = { to: d.hits[0].doc.u, label: d.hits[0].doc.t };
+    } catch { text = ''; }
+  }
+  if (!text) return;                       // nothing good to say: the operators answer
+  autoReplies.value.push({ id: `auto-${Date.now()}`, sender: 'auto', message: text, afterText: question,
+    timestamp: new Date().toISOString(), link, is_unread: false });
+  scrollToBottom();
+}
 const newMessage = ref('');
 const error = ref<string | null>(null);
 const lastSeenMessageId = ref<number | null>(null);
@@ -357,6 +421,7 @@ async function sendMessage() {
 
   messages.value.push(tempMessage);
   newMessage.value = '';
+  void autoAnswer(message);
 
   if (messageInput.value) {
     messageInput.value.style.height = 'auto';
@@ -385,6 +450,7 @@ function toggleChat() {
 
 function openChat() {
   isOpen.value = true;
+  void loadEngine().then(([{ ssmModel }]) => ssmModel.warm(aiLanguage()));
   isMinimized.value = false;
 
   if (messagesContainer.value) {
@@ -937,6 +1003,7 @@ onUnmounted(() => {
 .message-outgoing .message-sender { color: rgb(var(--sfs-text-rgb, 255 255 255) / 0.95); }
 .message-incoming .message-sender { color: var(--cb-text-muted); }
 .sender-system { color: var(--sfs-success-text, #68d391) !important; }
+.auto-link { display: inline-block; margin-block-start: 0.35rem; font-weight: 600; font-size: 0.85rem; color: var(--sfs-accent-text, #a5b4fc); text-decoration: none; }
 .sender-admin  { color: var(--sfs-text-muted, #a3bffa) !important; }
 .message-outgoing .sender-user { color: rgb(var(--sfs-text-rgb, 255 255 255) / 0.95); }
 

@@ -166,14 +166,14 @@ class AssistantService {
         }
     }
 
-    async ask(turns: ChatTurn[]): Promise<string> {
+    async ask(turns: ChatTurn[], maxTokens = 1800): Promise<string> {
         const base = await this.aiBase();
         const response = await apiService.post<{
             choices?: Array<{ message?: { content?: string } }>;
         }>(base, '/v1/chat/completions', {
             messages: turns,
             temperature: 0.25,
-            max_tokens: 1800,   // room for a visual lesson (teachLesson.ts); a cut-off JSON reply does not parse
+            max_tokens: maxTokens,   // 1800: room for a visual lesson; the fast path asks for ~600
         }, aiLanguageHeaders());
         return response?.choices?.[0]?.message?.content || '';
     }

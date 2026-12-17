@@ -31,6 +31,7 @@
 //    against and it is derived from the constants rather than written twice.
 
 import { readFileSync } from 'node:fs';
+import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { resolve } from 'node:path';
 
@@ -808,10 +809,13 @@ section('Source rules');
         script.includes('assistantService.transcribe')
         && /recognition\.lang = getLocale\(localeId\.value\)\.tag/.test(script)
         && /'network'[\s\S]{0,160}liveEngine = 'whisper'/.test(script));
-    check('live talk: she never listens while speaking or thinking, and hears nothing while muted',
-        /const liveCanHear = \(\) => live\.value && !micMuted\.value && !speaking\.value && !thinking\.value/.test(script)
-        && /watch\(\[speaking, thinking\][\s\S]{0,160}pauseLive\(\)/.test(script)
+    check('live talk is FULL DUPLEX: nothing heard while muted or thinking; while she speaks only Web Speech listens, '
+        + 'and only a real interruption (words not in what she is saying) stops her',
+        /const liveCanHear = \(\) => live\.value && !micMuted\.value && !thinking\.value\s*&& \(!speaking\.value \|\| liveEngine === 'browser'\)/.test(script)
+        && /if \(speaking\.value\) \{[\s\S]{0,200}if \(!isBargeIn\(heardNow\)\)/.test(script)
         && /async function heard[\s\S]{0,120}if \(speaking\.value \|\| \(live\.value && micMuted\.value\)\) return/.test(script));
+    check('the local JSON model answers first; the online AI only when it decides "ai"',
+        /const local = localDecision\(question\);\s*if \(local && local\.kind !== 'ai'\)/.test(script));
     check('a lesson is drawn with {{ }} and TeachBoard, never v-html, and its links open with noopener',
         !/v-html/.test(readFileSync(resolve('src/components/assistant/TeachBoard.vue'), 'utf8'))
         && /rel="noopener noreferrer"/.test(readFileSync(resolve('src/components/assistant/TeachBoard.vue'), 'utf8')));
@@ -1026,6 +1030,40 @@ section('Knowledge: the platform material in the prompt');
     check('SPEED: long server speech is pipelined sentence by sentence', /next = fetchPart\(parts\[i \+ 1\]\)/.test(dockSrc));
     check('live talk has a watchdog that restarts a silently stopped recogniser', /liveWatchdog = setInterval/.test(dockSrc) && /clearInterval\(liveWatchdog\)/.test(dockSrc));
 }
+
+section('The Self-Study ML JSON Model (ssmModel.ts)');
+await (async () => {
+    const docs: ModelDoc[] = [
+        { k: 'lesson', t: 'Docker Mastery - Module 4: Volumes', u: '/course/c1/lesson/l4', x: '## Volumes\nA Docker volume keeps data after the container is removed. Volumes live outside the container filesystem and can be shared.\n\n1. Create a volume with docker volume create\n2. Mount it with -v name:/path\n3. Inspect it with docker volume inspect\n\n```bash\ndocker volume create web\ndocker run -v web:/data nginx\n```' },
+        { k: 'lab', t: 'Lab: Volumes and data that survives', u: '/lab/docker-03', x: 'Mount a named volume into nginx and prove the data survives a restart of the container.' },
+        { k: 'runbook', t: 'Runbook: Kubernetes pods', u: '/runbooks/5', x: 'Create a pod with kubectl run web --image=nginx and check it with kubectl get pods. A pod is the smallest deployable unit in Kubernetes.' },
+        { k: 'course', t: 'Azure Fundamentals', u: '/course/az', x: 'Microsoft Azure is a cloud platform. Resource groups hold resources such as virtual machines, storage accounts and virtual networks.' },
+    ];
+    const t0 = Date.now();
+    const idx = await buildIndex(docs, 2, async () => {});
+    check('the index builds (chunked) and has postings', idx.postings.size > 20 && Date.now() - t0 < 500);
+    const hits = searchModel(idx, 'how do docker volumes keep data', 3);
+    check('BM25 search finds the lesson first and the lab next', hits[0]?.doc.u === '/course/c1/lesson/l4' && hits.some(h => h.doc.k === 'lab'));
+    check('coverage is 0..1 and high for a covered question', hits[0].coverage > 0.6 && hits[0].coverage <= 1);
+    check('nothing for nonsense', searchModel(idx, 'zzqx qqwy', 3).length === 0);
+    const pages: PageRef[] = [{ id: 'labs', to: '/labs', label: 'Labs', about: 'Hands-on labs with real tools' },
+        { id: 'plans', to: '/plans', label: 'Plans', about: 'Subscription plans' }, { id: 'exams', to: '/exams', label: 'Exams', about: 'Book and take exams' }];
+    check('small talk is answered instantly in any language', decide('hello', idx, pages).kind === 'smalltalk' && decide('مرحبا', idx, pages).kind === 'smalltalk' && decide('merci beaucoup', idx, pages).kind === 'smalltalk');
+    const nav = decide('open the labs', idx, pages);
+    check('"open the labs" is a navigate decision to /labs', nav.kind === 'navigate' && nav.page.to === '/labs');
+    const faq = decide('how much do the plans cost', idx, pages);
+    check('a support question is an FAQ answer with its page', faq.kind === 'faq' && faq.page?.to === '/plans');
+    const content = decide('what is a docker volume', idx, pages);
+    check('a covered question is answered from OUR text, with the source', content.kind === 'content' && content.source.u === '/course/c1/lesson/l4' && /volume/i.test(content.say));
+    const lesson = content.kind === 'content' ? content.lesson : null;
+    check('...with an animated lesson built from that text: hub, steps, code, sources', !!lesson
+        && lesson.scenes[0].layout === 'hub' && lesson.scenes.some(sc => sc.layout === 'flow') && lesson.scenes.some(sc => sc.layout === 'code' && /docker volume create/.test(sc.code))
+        && lesson.scenes.every(sc => sc.items.every(it => TEACH_ICON_IDS.includes(it.icon))));
+    check('work requests go to the online AI', decide('write a python script that renames files', idx, pages).kind === 'ai');
+    check('an uncovered question goes to the online AI, with what was found', decide('explain quantum entanglement', idx, pages).kind === 'ai');
+    check('summarise keeps the answering sentences in reading order', /keeps data/.test(summarise(docs[0].x, 'volume keeps data', 2)));
+    check('every FAQ answer is a catalogue key', FAQ.every(f => SSM_KEYS.includes(f.a)));
+})();
 
 section('Teaching (teachLesson.ts)');
 {

@@ -239,6 +239,9 @@ import { ArrowRight, AudioLines, Mic, MicOff, PhoneOff, Send, SkipForward, Volum
 import TeachBoard from './TeachBoard.vue';
 import { getLocale } from '@/i18n/locales';
 import type { Lesson } from '@/utils/teachLesson';
+import { ssmModel } from '@/services/ssmModel.service';
+import { decide, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
+import { aiLanguage } from '@/i18n/runtime';
 
 import PersonStage, { type StageSeat } from '@/components/stage3d/PersonStage.vue';
 import { useAssistant } from '@/composables/useAssistant';
@@ -259,7 +262,7 @@ import {
     GREETING_SIGNED_OUT, MIC_FAILED, NO_ANSWER, REFUSAL, SERVICE_BUSY,
     SERVICE_UNREACHABLE, STATE_LABELS, SUGGESTIONS_SIGNED_IN, SUGGESTIONS_SIGNED_OUT,
     VOICE_LABELS,
-    buildSystemPrompt, emptySnapshot, historyFor, looksLikeSolveRequest,
+    buildSystemPrompt, buildQuickPrompt, emptySnapshot, historyFor, looksLikeSolveRequest, visibleDestinations,
     newMessageId, parseReply, resolveAction, seatOf, shouldAutoSend, normalisePassages, lessonsFromPassages,
     type ActionContext, type AssistantMessage, type ResolvedAction,
     type StudentSnapshot,
@@ -436,6 +439,7 @@ function splitSentences(text: string): string[] {
 
 async function say(text: string): Promise<void> {
     if (!speakReplies.value || !text.trim()) return;
+    speakingText = text;
     if (!voicesProbed) await probeVoices();
 
     const turn = ++speechTurn;
@@ -647,8 +651,34 @@ async function ask(text: string) {
         return;
     }
 
+    // 1. THE SELF-STUDY ML JSON MODEL FIRST: milliseconds, no network.
+    const local = localDecision(question);
+    if (local && local.kind !== 'ai') {
+        await answerLocally(local, question);
+        return;
+    }
+
     thinking.value = true;
     warning.value = '';
+    if (live.value) void say(t('Let me think about that.'));
+    // 2. FAST AI: the local model found the material; the AI only words it (~1-2 s).
+    if (local && local.kind === 'ai' && local.reason !== 'work' && local.hits.length) {
+        try {
+            const passages = local.hits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x }));
+            const raw = await assistantService.ask([
+                { role: 'system', content: buildQuickPrompt(t(cast.value.name), passages) },
+                ...historyFor(messages.value).slice(-4).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+            ], 600);
+            const reply = parseReply(raw);
+            if (reply.say) {
+                const id = push('assistant', reply.say, sourceAction(local.hits[0].doc), false, local.lesson || null);
+                thinking.value = false;
+                await say(reply.say);
+                if (local.lesson) autoplayId.value = id;
+                return;
+            }
+        } catch { /* fall through to the full path */ }
+    }
     try {
         // The platform's own material for this question (and the one before, so a
         // follow-up like "tell me more" still finds the same lesson).
@@ -657,7 +687,10 @@ async function ask(text: string) {
         // ~20 s on a cold replica, and the model answers in ~2 s. So wait for them
         // at most CONTEXT_WAIT_MS and answer with what has arrived; they keep
         // loading (cached promises) and the next turn has them.
-        const knowledgeP = assistantService.knowledge(recentAsks || question, KNOWLEDGE_WAIT_MS);
+        const localHits = local && local.kind === 'ai' ? local.hits : [];
+        const knowledgeP = localHits.length
+            ? Promise.resolve(localHits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x })))
+            : assistantService.knowledge(recentAsks || question, KNOWLEDGE_WAIT_MS);
         await Promise.race([contextP || (contextP = ensureContext().catch(() => undefined)),
                             new Promise(done => setTimeout(done, CONTEXT_WAIT_MS))]);
         const rawPassages = await knowledgeP;
@@ -706,6 +739,71 @@ async function ask(text: string) {
         thinking.value = false;
         scrollDown();
     }
+}
+
+/* ------------------- the Self-Study ML JSON Model (local) ------------------- */
+
+function currentAccess() {
+    return {
+        auth: authStore.isAuthenticated, ai: authStore.hasAiAccess, lab: authStore.hasLabAccess,
+        runbook: authStore.hasRunbookAccess, research: authStore.hasResearchFlowAccess,
+        toastmasters: authStore.hasToastmastersAccess, exam: authStore.hasExamFeature,
+        proctor: authStore.isProctor, paidAi: authStore.hasPaidAiAccess,
+    };
+}
+
+function localDecision(question: string): Decision | null {
+    const idx = ssmModel.now(aiLanguage());
+    const pages: PageRef[] = visibleDestinations(currentAccess())
+        .map(d => ({ id: d.id, to: d.to, label: t(d.label), about: d.about }));
+    const d = decide(question, idx, pages);
+    // A reader of another language must not be answered in English text the
+    // model happened to hold: the online AI explains the same passages in their language.
+    if (d.kind === 'content' && !speaksReaderLanguage(d.say)) return { kind: 'ai', hits: d.hits, reason: 'language' };
+    return d;
+}
+
+/** Is this text in the reader's language? Script for non-Latin locales, English stop words for the rest. */
+function speaksReaderLanguage(text: string): boolean {
+    const lang = aiLanguage();
+    if (lang === 'en') return true;
+    const nonLatin: Record<string, RegExp> = { ar: /[\u0600-\u06ff]/g, zh: /[\u4e00-\u9fff]/g, ja: /[\u3040-\u30ff\u4e00-\u9fff]/g,
+        ko: /[\uac00-\ud7af]/g, ru: /[\u0400-\u04ff]/g, hi: /[\u0900-\u097f]/g, th: /[\u0e00-\u0e7f]/g };
+    if (nonLatin[lang]) return (text.match(nonLatin[lang]) || []).length > text.length * 0.25;
+    const words = text.toLowerCase().split(/\s+/);
+    const english = words.filter(w => ['the', 'and', 'is', 'of', 'to', 'you', 'with', 'that'].includes(w)).length;
+    return english / Math.max(1, words.length) < 0.06;
+}
+
+/** The "Open …" button for the lesson, lab, runbook or course an answer came from. */
+function sourceAction(src: { k: string; u: string; t: string }): ResolvedAction | null {
+    const kind = src.k === 'lesson' ? 'open_lesson' : src.k === 'lab' ? 'open_lab' : src.k === 'runbook' ? 'open_runbook' : 'open_course';
+    const allowed = (src.k !== 'lab' || authStore.hasLabAccess) && (src.k !== 'runbook' || authStore.hasRunbookAccess);
+    return allowed && src.u.startsWith('/') ? { kind, to: src.u, label: src.t } as ResolvedAction : null;
+}
+
+async function answerLocally(d: Decision, question: string) {
+    let say = '', action: ResolvedAction | null = null, lesson: Lesson | null = null;
+    if (d.kind === 'smalltalk' || d.kind === 'faq') say = t(d.say);
+    if (d.kind === 'faq' && d.page) action = { kind: 'navigate', to: d.page.to, label: d.page.label };
+    if (d.kind === 'navigate') {
+        say = t(d.say, { v0: d.page.label });
+        action = { kind: 'navigate', to: d.page.to, label: d.page.label };
+        void router.push(d.page.to);
+    }
+    if (d.kind === 'content') {
+        say = d.say;
+        lesson = d.lesson ? { ...d.lesson, scenes: d.lesson.scenes.map(sc => ({ ...sc, title: t(sc.title) })) } : null;
+        action = sourceAction(d.source);
+    }
+    const id = push('assistant', say, action, false, lesson);
+    await say_(say, lesson ? id : '');
+}
+
+/** Speak, then play the lesson (if any) scene by scene. */
+async function say_(text: string, lessonMessageId: string) {
+    await say(text);
+    if (lessonMessageId) autoplayId.value = lessonMessageId;
 }
 
 function go(action: ResolvedAction | null | undefined) {
@@ -879,6 +977,14 @@ const hearing = ref(false);
 const level = ref(0);
 const autoplayId = ref('');
 const LIVE_SILENCE_MS = 1200;
+let speakingText = '';
+/** The reader talking over her: 2+ words that are mostly NOT in what she is saying. */
+function isBargeIn(heard: string): boolean {
+    const h = ssmTokens(heard);
+    if (h.length < 2) return false;
+    const mine = new Set(ssmTokens(speakingText));
+    return h.filter(w => mine.has(w)).length / h.length < 0.5;
+}
 const RecognitionCtor: any = typeof window !== 'undefined'
     ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
 const recognitionSupported = !!RecognitionCtor;
@@ -901,7 +1007,8 @@ const liveStatus = computed(() => {
     return t('Listening - just talk');
 });
 
-const liveCanHear = () => live.value && !micMuted.value && !speaking.value && !thinking.value;
+const liveCanHear = () => live.value && !micMuted.value && !thinking.value
+    && (!speaking.value || liveEngine === 'browser');
 
 function sendLive() {
     if (liveSilence) { clearTimeout(liveSilence); liveSilence = null; }
@@ -927,6 +1034,15 @@ function startRecognition(): boolean {
                 const text = String(event.results[i][0]?.transcript || '');
                 if (event.results[i].isFinal) liveFinals = `${liveFinals} ${text}`.trim();
                 else interim += text;
+            }
+            // FULL DUPLEX: while she speaks, the reader may interrupt. What the
+            // microphone hears of HER own voice is ignored (it matches what she is
+            // saying); anything else is the reader taking the turn.
+            if (speaking.value) {
+                const heardNow = `${liveFinals} ${interim}`.trim();
+                if (!isBargeIn(heardNow)) { liveFinals = ''; return; }
+                stopLessons();
+                stopSpeaking();
             }
             draft.value = `${liveFinals} ${interim}`.trim();
             hearing.value = true;
@@ -1044,7 +1160,9 @@ function toggleMute() {
 // She never listens to herself: pause while speaking or thinking, resume after.
 watch([speaking, thinking], ([isSpeaking, isThinking]) => {
     if (!live.value) return;
-    if (isSpeaking || isThinking) pauseLive();
+    // Web Speech keeps listening while she speaks (barge-in); the Whisper
+    // fallback cannot tell her voice from the reader's, so it pauses.
+    if (isThinking || (isSpeaking && liveEngine !== 'browser')) pauseLive();
     else setTimeout(resumeLive, 250);
 });
 
@@ -1137,6 +1255,7 @@ onMounted(() => {
     // Kicked off here and awaited in `ask`, so opening the window costs nothing
     // and the record is usually in hand by the time a question is typed.
     contextP = ensureContext().catch(() => undefined);
+    void ssmModel.warm(aiLanguage());
     // Warm the knowledge index: its first build on a replica is the slow part.
     void assistantService.knowledge('welcome', 1);
     void probeVoices();

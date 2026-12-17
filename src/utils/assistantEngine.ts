@@ -756,6 +756,26 @@ general knowledge only where the material is silent; never contradict it.
 ${passages.map((p, i) => `[${i + 1}] ${p.kind.toUpperCase()}: ${p.title}  (action: ${how(p)})\n${p.text}`).join('\n\n')}`;
 }
 
+/**
+ * The FAST prompt: used when the local Self-Study ML JSON Model already found the
+ * right material and only the WORDING is needed. No page lists, no icon catalogue,
+ * no lesson schema (the animated lesson is built locally) - a few hundred tokens,
+ * so the online AI answers in ~1-2 s.
+ */
+export function buildQuickPrompt(name: string, passages: KnowledgePassage[]): string {
+    return `You are ${name}, the tutor of the Self Study Jo learning platform. Explain like an
+excellent teacher speaking to a student: clear, simple, accurate and warm. In 3-6 short
+spoken sentences: what it is, why it matters, a concrete example from the material, and
+one practical tip. Base the answer on the MATERIAL from our own courses below (say which
+lesson, lab or runbook it comes from); add well-known facts only where it is silent.
+Never answer an exam, quiz, homework or lab task for the student.
+Plain sentences only (they are read aloud): no markdown, no lists, no code blocks.
+Reply with ONE JSON object: {"say": "..."}
+
+MATERIAL:
+${passages.slice(0, 4).map((p, i) => `[${i + 1}] ${p.kind.toUpperCase()}: ${p.title}\n${p.text.slice(0, 1200)}`).join('\n\n')}`;
+}
+
 export function buildSystemPrompt(ctx: PromptContext): string {
     const list = visibleDestinations(ctx.access)
         .map(d => `  ${d.id} — ${d.label}: ${d.about}`)
