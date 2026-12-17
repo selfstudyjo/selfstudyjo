@@ -11,6 +11,23 @@
 
       <pre v-if="scene.layout === 'code'" class="tb__code"><code>{{ scene.code }}</code></pre>
 
+      <DemoScreen v-if="scene.layout === 'demo' && scene.demo" ref="demoEl" :demo="scene.demo" :dir="dir" />
+
+      <div v-if="scene.layout === 'hero'" class="tb__hero tb__item" style="--d: 0">
+        <span class="tb__ic tb__ic--hero" :style="{ '--h': hue(scene.items[0]?.icon || scene.title || 'info') }">
+          <component :is="glyph(scene.items[0]?.icon || 'lightbulb')" :size="64" /></span>
+        <span v-for="(it, i) in scene.items.slice(1)" :key="i" class="tb__chip tb__item" :style="{ '--d': i + 1 }">
+          <component :is="glyph(it.icon)" :size="16" /> {{ it.label }}</span>
+      </div>
+
+      <div v-if="scene.layout === 'float' && scene.items.length" class="tb__float">
+        <div v-for="(it, i) in scene.items" :key="i" class="tb__card tb__item" :style="{ '--d': i, '--fx': (i % 3) - 1, '--fy': i % 2 }">
+          <span class="tb__ic" :style="{ '--h': hue(it.icon) }"><component :is="glyph(it.icon)" :size="24" /></span>
+          <span class="tb__lbl" :dir="dir">{{ it.label }}</span>
+        </div>
+      </div>
+
+      <template v-if="!['demo', 'hero', 'float'].includes(scene.layout)">
       <div v-if="scene.layout === 'compare' && scene.items.length" class="tb__compare">
         <div class="tb__col">
           <div v-for="(it, i) in halves[0]" :key="'a' + i" class="tb__item" :style="{ '--d': i }">
@@ -66,9 +83,12 @@
           </div>
         </template>
       </div>
+      </template>
 
       <p v-if="scene.say" class="tb__say" :dir="dir">{{ scene.say }}</p>
     </div>
+
+    <div class="tb__progress" aria-hidden="true"><span :style="{ inlineSize: progress + '%' }" /></div>
 
     <div class="tb__controls">
       <button type="button" class="tb__btn" :disabled="index === 0" :aria-label="$t('Previous')" @click="goTo(index - 1)"><ChevronLeft :size="18" /></button>
@@ -96,9 +116,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, ExternalLink, GraduationCap, Lightbulb, Pause, Play } from 'lucide-vue-next';
 import { TEACH_ICON_COMPONENTS } from './teachIcons';
+import DemoScreen from './DemoScreen.vue';
 import type { Lesson } from '@/utils/teachLesson';
 
 const props = defineProps<{ lesson: Lesson; speak: (text: string) => Promise<void>; dir?: string; autoplay?: boolean }>();
@@ -106,7 +127,12 @@ const emit = defineEmits<{ (e: 'done'): void; (e: 'stop'): void }>();
 
 const index = ref(0);
 const playing = ref(false);
+const demoEl = ref<InstanceType<typeof DemoScreen> | null>(null);
 let run = 0;
+/** Where the lesson is: scenes done plus the share of this scene already narrated. */
+const sceneShare = ref(0);
+const progress = computed(() => Math.min(100, ((index.value + sceneShare.value) / Math.max(1, props.lesson.scenes.length)) * 100));
+let shareTimer: ReturnType<typeof setInterval> | null = null;
 
 const scene = computed(() => props.lesson.scenes[Math.min(index.value, props.lesson.scenes.length - 1)]);
 const halves = computed(() => {
@@ -125,23 +151,36 @@ async function play() {
         const s = props.lesson.scenes[index.value];
         const text = [s.title, s.say].filter(Boolean).join('. ');
         const started = Date.now();
-        if (text) await props.speak(text);
-        // a voice that is off (or failed) returns at once: give the eye time to read
-        const minMs = 2500 + (s.items.length * 400);
+        // the reader's eye time for this scene; the bar fills over it
+        const minMs = s.layout === 'demo' ? 1500 : 2500 + (s.items.length * 400) + (s.code ? 2500 : 0);
+        sceneShare.value = 0;
+        if (shareTimer) clearInterval(shareTimer);
+        const est = Math.max(minMs, text.length * 70);
+        shareTimer = setInterval(() => { sceneShare.value = Math.min(0.95, (Date.now() - started) / est); }, 120);
+        // SPEECH AND THE DEMO TOGETHER: she talks while her cursor works, and the
+        // slide only moves on when both have finished - no "Next" to press.
+        await nextTick();
+        const demoRun = s.layout === 'demo' && demoEl.value ? demoEl.value.play() : Promise.resolve();
+        await Promise.all([text ? props.speak(text) : Promise.resolve(), demoRun]);
         const left = minMs - (Date.now() - started);
         if (left > 0) await new Promise(r => setTimeout(r, left));
+        if (shareTimer) { clearInterval(shareTimer); shareTimer = null; }
+        sceneShare.value = 1;
         if (mine !== run) return;
         if (index.value >= props.lesson.scenes.length - 1) break;
+        await new Promise(r => setTimeout(r, 350));
+        if (mine !== run) return;
         index.value++;
+        sceneShare.value = 0;
     }
     if (mine === run) { playing.value = false; emit('done'); }
 }
-function stop() { run++; playing.value = false; emit('stop'); }
+function stop() { run++; playing.value = false; demoEl.value?.stop(); if (shareTimer) { clearInterval(shareTimer); shareTimer = null; } emit('stop'); }
 function togglePlay() { if (playing.value) stop(); else { if (index.value >= props.lesson.scenes.length - 1) index.value = 0; void play(); } }
 function goTo(i: number) { stop(); index.value = Math.max(0, Math.min(props.lesson.scenes.length - 1, i)); }
 
 watch(() => props.lesson, () => { stop(); index.value = 0; if (props.autoplay) void play(); }, { immediate: true });
-onBeforeUnmount(() => { run++; });
+onBeforeUnmount(() => { run++; if (shareTimer) clearInterval(shareTimer); });
 defineExpose({ stop, play });
 </script>
 
@@ -191,6 +230,17 @@ defineExpose({ stop, play });
 .tb__code { margin: 0; inline-size: 100%; max-block-size: 14rem; overflow: auto; padding: 0.8rem; border-radius: 0.7rem; text-align: start;
   background: #0b1020; color: #e2e8f0; font-size: 0.82rem; line-height: 1.5; animation: tb-in 0.4s ease-out both; }
 
+.tb__progress { block-size: 0.3rem; border-radius: 1rem; overflow: hidden; background: rgb(var(--sfs-line-rgb, 255 255 255) / 0.15); }
+.tb__progress span { display: block; block-size: 100%; background: var(--sfs-accent, #667eea); transition: inline-size 0.2s linear; }
+.tb__hero { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.6rem; }
+.tb__ic--hero { inline-size: 7rem; block-size: 7rem; border-radius: 2rem; animation: tb-float 4s ease-in-out infinite; }
+.tb__chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.7rem; border-radius: 2rem; font-weight: 600; font-size: 0.85rem;
+  background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.2); }
+.tb__float { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem 1rem; padding: 0.5rem; }
+.tb__card { padding: 0.7rem 0.8rem; border-radius: 1rem; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.1); border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.16);
+  box-shadow: 0 0.6rem 1.4rem rgb(0 0 0 / 0.25); }
+.tb__card .tb__ic { animation: tb-float 3.6s ease-in-out infinite; animation-delay: calc(var(--d, 0) * -0.7s); }
+@keyframes tb-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -0.45rem; } }
 .tb__controls { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .tb__btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-block-size: 2.4rem; min-inline-size: 2.4rem; padding: 0 0.7rem;
   border-radius: 0.7rem; border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.2); background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08);
@@ -213,7 +263,7 @@ defineExpose({ stop, play });
 @keyframes tb-in { from { opacity: 0; translate: 0 0.5rem; } to { opacity: 1; translate: 0 0; } }
 @keyframes tb-arrow { from { opacity: 0; translate: -0.6rem 0; } to { opacity: 1; translate: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .tb__item, .tb__arrow, .tb__say, .tb__scene-title, .tb__code, .tb__vs { animation: none; }
+  .tb__item, .tb__arrow, .tb__say, .tb__scene-title, .tb__code, .tb__vs, .tb__ic--hero, .tb__card .tb__ic { animation: none; }
 }
 @media (max-width: 480px) { .tb__spoke { transform: translate(-50%, -50%) rotate(var(--a)) translateY(-6rem) rotate(calc(-1 * var(--a))); } .tb__ic { inline-size: 2.9rem; block-size: 2.9rem; } }
 </style>

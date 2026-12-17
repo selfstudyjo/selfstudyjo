@@ -166,7 +166,7 @@ class AssistantService {
         }
     }
 
-    async ask(turns: ChatTurn[], maxTokens = 1800): Promise<string> {
+    async ask(turns: ChatTurn[], maxTokens = 1800, fast = true): Promise<string> {
         const base = await this.aiBase();
         const response = await apiService.post<{
             choices?: Array<{ message?: { content?: string } }>;
@@ -174,6 +174,8 @@ class AssistantService {
             messages: turns,
             temperature: 0.25,
             max_tokens: maxTokens,   // 1800: room for a visual lesson; the fast path asks for ~600
+            // app 27: one low-latency Groq call first (~1 s), the full chain only if it fails
+            fast,
         }, aiLanguageHeaders());
         return response?.choices?.[0]?.message?.content || '';
     }

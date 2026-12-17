@@ -27,7 +27,7 @@
     <section
       ref="rootEl"
       class="sfs-bot"
-      :class="{ 'sfs-bot--wide': hasLesson, 'sfs-bot--live': live }"
+      :class="{ 'sfs-bot--wide': hasLesson, 'sfs-bot--live': live, 'sfs-bot--full': full }"
       role="dialog"
       aria-modal="true"
       :aria-label="$t(BUTTON_LABEL, { bot: $t(cast.name) })"
@@ -68,6 +68,13 @@
         </p>
 
         <button
+          type="button" class="sfs-bot__close sfs-bot__full"
+          :aria-pressed="full"
+          :aria-label="full ? $t('Exit full screen') : $t('Full screen')"
+          :title="full ? $t('Exit full screen') : $t('Full screen')"
+          @click="toggleFull"
+        ><component :is="full ? Minimize2 : Maximize2" /></button>
+        <button
           type="button" class="sfs-bot__close"
           :aria-label="$t('Close')" :title="$t('Close')"
           @click="close"
@@ -99,6 +106,7 @@
                 message.failed ? 'sfs-bot__msg--error' : '',
               ]"
             >{{ message.content }}</p>
+            <audio v-if="message.audio" class="sfs-bot__audio" :src="message.audio" controls preload="metadata" />
 
             <button
               v-if="message.action"
@@ -174,6 +182,17 @@
 
         <button
           type="button"
+          class="sfs-bot__act sfs-bot__act--note"
+          :class="noteRecording ? 'is-rec' : ''"
+          :disabled="!micSupported || live"
+          :aria-pressed="noteRecording"
+          :title="noteRecording ? $t('Stop and send the voice message') : $t('Record a voice message')"
+          :aria-label="noteRecording ? $t('Stop and send the voice message') : $t('Record a voice message')"
+          @click="toggleVoiceNote"
+        ><component :is="noteRecording ? Square : Mic" /><span v-if="noteRecording" class="sfs-bot__rec">{{ noteClock }}</span></button>
+
+        <button
+          type="button"
           class="sfs-bot__act"
           :class="live ? 'sfs-bot__act--live' : ''"
           :disabled="!micSupported && !recognitionSupported"
@@ -235,10 +254,11 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowRight, AudioLines, Mic, MicOff, PhoneOff, Send, SkipForward, Volume2, VolumeX, X } from 'lucide-vue-next';
+import { ArrowRight, AudioLines, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
 import TeachBoard from './TeachBoard.vue';
 import { getLocale } from '@/i18n/locales';
-import type { Lesson } from '@/utils/teachLesson';
+import { findRecipe, recipeLesson, type Lesson } from '@/utils/teachLesson';
+import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
 import { ssmModel } from '@/services/ssmModel.service';
 import { decide, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
 import { aiLanguage } from '@/i18n/runtime';
@@ -552,6 +572,8 @@ async function say(text: string): Promise<void> {
         }
         utterance.lang = plan.lang;
         utterance.pitch = plan.pitch;
+        // A measured teacher's pace: neither rushed nor slow.
+        utterance.rate = 0.95;
         // Left UNSET on the platform route deliberately: an explicitly assigned
         // `utterance.voice` OVERRIDES `utterance.lang`, so leaving it null is
         // what lets the platform match on the language itself and often reach
@@ -634,14 +656,103 @@ async function ensureContext() {
     };
 }
 
-async function ask(text: string) {
+interface AiOut { say: string; action: ResolvedAction | null; lesson: Lesson | null; hadHits: boolean }
+
+/**
+ * THE ONLINE HALF of an answer, as a promise that can be started EARLY.
+ *
+ * In a live call the recogniser shows the reader's words while they are still
+ * talking; once those words have held still for a moment `prefetch` starts this
+ * request, and if the turn ends with the same words `ask` reuses it — so the
+ * model has usually finished by the time the reader has. Keyed on the words and
+ * the transcript length, so a reply written for another moment is never reused.
+ */
+const pendingAi = new Map<string, Promise<AiOut | null>>();
+const aiKey = (q: string, n: number) => `${n}|${ssmTokens(q).join(' ')}`;
+
+function fetchAi(question: string, prior: AssistantMessage[], local: Decision | null): Promise<AiOut | null> {
+    const key = aiKey(question, prior.length);
+    const known = pendingAi.get(key);
+    if (known) return known;
+    const job = (async (): Promise<AiOut | null> => {
+        const history = [...historyFor(prior).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+                         { role: 'user' as const, content: question }];
+        const localHits = local && local.kind === 'ai' ? local.hits : [];
+        // FAST: the JSON model found our own material; the AI only words it (~1 s).
+        if (localHits.length && local && local.kind === 'ai' && local.reason !== 'work') {
+            try {
+                const passages = localHits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x }));
+                const raw = await assistantService.ask([
+                    { role: 'system', content: buildQuickPrompt(t(cast.value.name), passages) },
+                    ...history.slice(-5),
+                ], 600);
+                const reply = parseReply(raw);
+                if (reply.say) return { say: reply.say, action: sourceAction(localHits[0].doc), lesson: local.lesson || null, hadHits: true };
+            } catch { /* fall through to the full path */ }
+        }
+        const quick = live.value;
+        const recentAsks = [...prior.filter(m => m.role === 'user').slice(-1).map(m => m.content), question].join(' ');
+        const knowledgeP = localHits.length
+            ? Promise.resolve(localHits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x })))
+            : assistantService.knowledge(recentAsks, quick ? 1200 : KNOWLEDGE_WAIT_MS);
+        // A live call never waits long for the reader's record: the model answers
+        // in ~1 s, the record keeps loading (cached promise) for the next turn.
+        await Promise.race([contextP || (contextP = ensureContext().catch(() => undefined)),
+                            new Promise(done => setTimeout(done, quick ? 500 : CONTEXT_WAIT_MS))]);
+        const passages = normalisePassages(await knowledgeP);
+        actionContext.value = { ...actionContext.value, lessons: lessonsFromPassages(passages) };
+        const raw = await assistantService.ask([
+            { role: 'system', content: buildSystemPrompt({
+                assistant: cast.value, snapshot: snapshot.value, access: actionContext.value.access,
+                currentPath: route.path, courses: actionContext.value.courses, labs: actionContext.value.labs,
+                runbooks: actionContext.value.runbooks, knowledge: passages }) },
+            ...history,
+        ], 1800);
+        const reply = parseReply(raw);
+        return reply.say ? { say: reply.say, action: resolveAction(reply.action, actionContext.value), lesson: reply.lesson, hadHits: passages.length > 0 } : null;
+    })();
+    pendingAi.set(key, job);
+    job.catch(() => null).finally(() => setTimeout(() => pendingAi.delete(key), 30000));
+    return job;
+}
+
+/** Start the online answer while the reader is still finishing the sentence. */
+function prefetch(text: string) {
+    const q = text.trim();
+    if (q.split(/\s+/).length < 3 || thinking.value || looksLikeSolveRequest(q)) return;
+    const local = localDecision(q);
+    if (local && local.kind !== 'ai') return;
+    if (recallLearned(q)) return;
+    void fetchAi(q, messages.value.slice(), local).catch(() => null);
+}
+
+function learnedKey(q: string) { return memoryKey(ssmTokens(q)); }
+function store(): Storage | null { try { return window.localStorage; } catch { return null; } }
+function recallLearned(q: string): LearnedAnswer | null {
+    return isPersonal(q) ? null : recall(store(), aiLanguage(), learnedKey(q));
+}
+
+/** Answer with a bubble, her voice, and (after the introduction) the lesson. */
+async function deliver(text: string, action: ResolvedAction | null, lesson: Lesson | null) {
+    const id = push('assistant', text, action, false, lesson);
+    thinking.value = false;
+    // When the first slide narrates the same sentence, the slideshow IS the
+    // introduction: start it at once rather than saying it twice.
+    if (lesson && lesson.scenes[0]?.say.trim() === text.trim()) { autoplayId.value = id; return; }
+    await say(text);
+    if (lesson) autoplayId.value = id;
+}
+
+async function ask(text: string, opts: { voiceId?: string } = {}) {
     const question = (text || '').trim();
     if (!question || thinking.value) return;
 
     speech.prime();
     stopSpeaking();
+    stopLessons();
     draft.value = '';
-    push('user', question);
+    const prior = messages.value.filter(m => m.id !== opts.voiceId);
+    if (!opts.voiceId) push('user', question);
 
     // Refused before a provider is spent. The commonest phrasings never reach
     // a model at all, which is faster AND cheaper than being told no by one.
@@ -651,87 +762,46 @@ async function ask(text: string) {
         return;
     }
 
-    // 1. THE SELF-STUDY ML JSON MODEL FIRST: milliseconds, no network.
+    // 1. A READY-MADE DEMO from the JSON model ("show me a git commit"): instant.
+    if (aiLanguage() === 'en') {
+        const recipe = findRecipe(question);
+        const lesson = recipe ? recipeLesson(recipe) : null;
+        if (recipe && lesson) { await deliver(recipe.say, null, lesson); return; }
+    }
+
+    // 2. THE SELF-STUDY ML JSON MODEL: milliseconds, no network.
     const local = localDecision(question);
     if (local && local.kind !== 'ai') {
         await answerLocally(local, question);
         return;
     }
 
+    // 3. WHAT IT HAS LEARNED: an online answer to this question given before.
+    const learned = recallLearned(question);
+    if (learned) {
+        await deliver(learned.say, learned.action as ResolvedAction | null, learned.lesson);
+        return;
+    }
+
+    // 4. THE ONLINE AI (fast path first) - possibly already running (prefetch).
     thinking.value = true;
     warning.value = '';
-    if (live.value) void say(t('Let me think about that.'));
-    // 2. FAST AI: the local model found the material; the AI only words it (~1-2 s).
-    if (local && local.kind === 'ai' && local.reason !== 'work' && local.hits.length) {
-        try {
-            const passages = local.hits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x }));
-            const raw = await assistantService.ask([
-                { role: 'system', content: buildQuickPrompt(t(cast.value.name), passages) },
-                ...historyFor(messages.value).slice(-4).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-            ], 600);
-            const reply = parseReply(raw);
-            if (reply.say) {
-                const id = push('assistant', reply.say, sourceAction(local.hits[0].doc), false, local.lesson || null);
-                thinking.value = false;
-                await say(reply.say);
-                if (local.lesson) autoplayId.value = id;
-                return;
-            }
-        } catch { /* fall through to the full path */ }
-    }
     try {
-        // The platform's own material for this question (and the one before, so a
-        // follow-up like "tell me more" still finds the same lesson).
-        const recentAsks = messages.value.filter(m => m.role === 'user').slice(-2).map(m => m.content).join(' ');
-        // SPEED: the record and catalogues are ~10 cross-service reads, each up to
-        // ~20 s on a cold replica, and the model answers in ~2 s. So wait for them
-        // at most CONTEXT_WAIT_MS and answer with what has arrived; they keep
-        // loading (cached promises) and the next turn has them.
-        const localHits = local && local.kind === 'ai' ? local.hits : [];
-        const knowledgeP = localHits.length
-            ? Promise.resolve(localHits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x })))
-            : assistantService.knowledge(recentAsks || question, KNOWLEDGE_WAIT_MS);
-        await Promise.race([contextP || (contextP = ensureContext().catch(() => undefined)),
-                            new Promise(done => setTimeout(done, CONTEXT_WAIT_MS))]);
-        const rawPassages = await knowledgeP;
-        const passages = normalisePassages(rawPassages);
-        actionContext.value = { ...actionContext.value, lessons: lessonsFromPassages(passages) };
-        const turns: ChatTurn[] = [
-            {
-                role: 'system',
-                content: buildSystemPrompt({
-                    assistant: cast.value,
-                    snapshot: snapshot.value,
-                    access: actionContext.value.access,
-                    currentPath: route.path,
-                    courses: actionContext.value.courses,
-                    labs: actionContext.value.labs,
-                    runbooks: actionContext.value.runbooks,
-                    knowledge: passages,
-                }),
-            },
-            ...historyFor(messages.value).map(m => ({
-                role: m.role as 'user' | 'assistant',
-                content: m.content,
-            })),
-        ];
-
-        const raw = await assistantService.ask(turns);
-        const reply = parseReply(raw);
-        const action = resolveAction(reply.action, actionContext.value);
-
-        if (!reply.say) {
+        const out = await fetchAi(question, prior, local);
+        if (!out) {
             // A reply with nothing in it is a provider that answered and said
             // nothing, which is a different failure from one that refused —
             // and an empty bubble reads as the window being broken.
             push('assistant', t(NO_ANSWER), null, true);
             return;
         }
-        const id = push('assistant', reply.say, action, false, reply.lesson);
-        thinking.value = false;
-        await say(reply.say);
-        // The lesson plays AFTER the introduction, scene by scene, in her voice.
-        if (reply.lesson) autoplayId.value = id;
+        if (!isPersonal(question) && (out.hadHits || out.lesson)) {
+            remember(store(), aiLanguage(), learnedKey(question), {
+                say: out.say, lesson: out.lesson,
+                action: out.action ? { kind: out.action.kind, to: out.action.to, label: out.action.label } : null,
+            });
+        }
+        await deliver(out.say, out.action, out.lesson);
     } catch (error) {
         const message = isServiceRefusal(error) ? t(SERVICE_BUSY) : t(SERVICE_UNREACHABLE);
         push('assistant', message, null, true);
@@ -976,7 +1046,9 @@ const micMuted = ref(false);
 const hearing = ref(false);
 const level = ref(0);
 const autoplayId = ref('');
-const LIVE_SILENCE_MS = 1200;
+const LIVE_SILENCE_MS = 900;
+const PREFETCH_STILL_MS = 420;
+let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
 let speakingText = '';
 /** The reader talking over her: 2+ words that are mostly NOT in what she is saying. */
 function isBargeIn(heard: string): boolean {
@@ -1048,6 +1120,10 @@ function startRecognition(): boolean {
             hearing.value = true;
             if (liveSilence) clearTimeout(liveSilence);
             liveSilence = setTimeout(sendLive, LIVE_SILENCE_MS);
+            // The words have held still: start the answer before the turn ends.
+            if (prefetchTimer) clearTimeout(prefetchTimer);
+            const said = draft.value;
+            prefetchTimer = setTimeout(() => { if (draft.value === said) prefetch(said); }, PREFETCH_STILL_MS);
         };
         recognition.onerror = (event: any) => {
             const code = String(event?.error || '');
@@ -1173,7 +1249,80 @@ async function speakLesson(text: string): Promise<void> {
 function onLessonDone() { autoplayId.value = ''; }
 function stopLessons() { autoplayId.value = ''; stopSpeaking(); }
 
+/* ---------------------------- voice messages ---------------------------- *
+ * Distinct from a live call: the reader records a message, it appears in the
+ * transcript as audio they can replay, it is transcribed, and she answers it.
+ */
+const noteRecording = ref(false);
+const noteSecs = ref(0);
+let noteRecorder: MediaRecorder | null = null;
+let noteStream: MediaStream | null = null;
+let noteTimer: ReturnType<typeof setInterval> | null = null;
+const noteUrls: string[] = [];
+const NOTE_MAX_S = 120;
+
+async function toggleVoiceNote() {
+    if (noteRecording.value) { stopVoiceNote(); return; }
+    warning.value = '';
+    speech.prime();
+    stopSpeaking();
+    try { noteStream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { warning.value = t(MIC_FAILED); return; }
+    const mimeType = preferredMimeType();
+    try { noteRecorder = mimeType ? new MediaRecorder(noteStream, { mimeType, audioBitsPerSecond: 64000 }) : new MediaRecorder(noteStream); }
+    catch { warning.value = t(MIC_FAILED); releaseNoteStream(); return; }
+    const parts: Blob[] = [];
+    noteRecorder.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+    noteRecorder.onstop = () => {
+        const type = noteRecorder?.mimeType || 'audio/webm';
+        releaseNoteStream();
+        if (parts.length) void sendVoiceNote(new Blob(parts, { type }));
+    };
+    noteSecs.value = 0;
+    noteRecording.value = true;
+    noteRecorder.start(1000);
+    noteTimer = setInterval(() => { noteSecs.value++; if (noteSecs.value >= NOTE_MAX_S) stopVoiceNote(); }, 1000);
+}
+function releaseNoteStream() {
+    noteStream?.getTracks().forEach(tr => { try { tr.stop(); } catch { /* gone */ } });
+    noteStream = null;
+}
+function stopVoiceNote() {
+    if (noteTimer) { clearInterval(noteTimer); noteTimer = null; }
+    noteRecording.value = false;
+    try { if (noteRecorder?.state === 'recording') noteRecorder.stop(); } catch { /* stopped */ }
+}
+async function sendVoiceNote(blob: Blob) {
+    const url = URL.createObjectURL(blob);
+    noteUrls.push(url);
+    const id = push('user', t('Voice message - transcribing…'));
+    const msg = messages.value.find(m => m.id === id);
+    if (msg) msg.audio = url;
+    const text = await assistantService.transcribe(blob);
+    if (!msg) return;
+    if (!text) { msg.content = t('Voice message - I could not hear any words in it.'); msg.failed = true; return; }
+    msg.content = text;
+    await ask(text, { voiceId: id });
+}
+const noteClock = computed(() => `${Math.floor(noteSecs.value / 60)}:${String(noteSecs.value % 60).padStart(2, '0')}`);
+
+/* ------------------------------ full screen ------------------------------ *
+ * The window fills the screen (CSS), and the browser goes full screen on the
+ * DOCUMENT where it allows it. Not on the window itself: `useTeleportTarget`
+ * would then teleport the window into its own element.
+ */
+const full = ref(false);
+async function toggleFull() {
+    full.value = !full.value;
+    try {
+        if (full.value && !document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+        else if (!full.value && document.fullscreenElement === document.documentElement) await document.exitFullscreen?.();
+    } catch { /* refused: the CSS full window still applies */ }
+}
+function onFsChange() { if (!document.fullscreenElement && full.value) full.value = false; }
+
 function close() {
+    stopVoiceNote();
+    if (full.value) void toggleFull();
     endLive();
     stopMic();
     stopSpeaking();
@@ -1242,6 +1391,7 @@ onMounted(() => {
     returnFocus = active instanceof HTMLElement && active !== document.body ? active : null;
     document.documentElement.classList.add(LOCK_CLASS);
     window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFsChange);
     // After the opening animation (220ms), not in its frame. Reduced motion
     // has no animation to wait for, so it is barely a delay at all.
     stageTimer = setTimeout(() => { stageReady.value = true; }, 240);
@@ -1290,6 +1440,12 @@ watch(() => authStore.user?.id, () => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKey);
+    document.removeEventListener('fullscreenchange', onFsChange);
+    stopVoiceNote();
+    releaseNoteStream();
+    if (prefetchTimer) clearTimeout(prefetchTimer);
+    noteUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch { /* gone */ } });
+    if (document.fullscreenElement === document.documentElement) void document.exitFullscreen?.().catch(() => undefined);
     if (stageTimer) clearTimeout(stageTimer);
     document.documentElement.classList.remove(LOCK_CLASS);
     // Back to the control that opened her - or, if that has gone (a route

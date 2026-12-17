@@ -120,9 +120,15 @@ const assistant: Record<string, string> = {
     'Key points': '要点',
     'Try it': '试一试',
     'From your courses': '来自你的课程',
-    'Let me think about that.': '让我想一想。',
     '🤖 Self-Study Assistant (automatic answer)': '🤖 Self-Study 助手（自动回答）',
     'Self-Study Assistant': 'Self-Study 助手',
+    'Demonstration': "演示",
+    'Run query': "运行查询",
+    'Results appear here': "结果显示在这里",
+    'Stop and send the voice message': "停止并发送语音消息",
+    'Record a voice message': "录制语音消息",
+    'Voice message - transcribing…': "语音消息 - 正在转写…",
+    'Voice message - I could not hear any words in it.': "语音消息 - 我没有听到任何内容。",
 };
 
 export default assistant;

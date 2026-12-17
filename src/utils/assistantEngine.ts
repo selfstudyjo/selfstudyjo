@@ -1011,6 +1011,8 @@ export interface AssistantMessage {
     lesson?: Lesson | null;
     /** Set on a bubble that failed, so Retry knows which one to resend. */
     failed?: boolean;
+    /** A voice message: an object URL for the recording, played in the bubble. */
+    audio?: string;
     at: number;
 }
 

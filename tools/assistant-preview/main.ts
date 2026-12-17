@@ -120,11 +120,14 @@ if (state) {
     setTimeout(() => {
         const box = document.querySelector<HTMLTextAreaElement>('.sfs-bot__input');
         const send = document.querySelector<HTMLButtonElement>('.sfs-bot__act--send');
-        const mic = document.querySelector<HTMLButtonElement>('.sfs-bot__act:not(.sfs-bot__act--send)');
+        const mic = document.querySelector<HTMLButtonElement>('.sfs-bot__act:not(.sfs-bot__act--send):not(.sfs-bot__act--note)');
         if (state === 'live') { mic?.click(); return; }
         if (!box || !send) return;
+        if (state === 'full') document.querySelector<HTMLButtonElement>('.sfs-bot__full')?.click();
         box.value = state === 'long'
             ? 'How did I do in the Docker exam, and where is the certificate for it?'
+            : state === 'demo' || state === 'full' ? 'Show me how to make my first git commit'
+            : state === 'azure' ? 'Show me how to create a VM in the Azure portal'
             : 'Show me my quiz results';
         box.dispatchEvent(new Event('input', { bubbles: true }));
         void nextTick(() => send.click());

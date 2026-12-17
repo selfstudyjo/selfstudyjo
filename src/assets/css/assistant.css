@@ -128,12 +128,14 @@
 
 .sfs-bot {
     position: relative;
-    inline-size: min(40rem, 100%);
-    block-size: min(46rem, 100%);
+    /* Larger since 2026-12-17: a lesson, a demo screen and the transcript have
+       to fit side by side with the person, and 40rem made every slide small. */
+    inline-size: min(52rem, 100%);
+    block-size: min(54rem, 100%);
     /* Capped as well as sized: on a short laptop screen the window is the
        viewport minus the layer's padding, and the transcript - not the page -
        is what scrolls. */
-    max-block-size: min(46rem, calc(100dvh - 2rem));
+    max-block-size: min(54rem, calc(100dvh - 2rem));
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -665,7 +667,23 @@ html.sfs-bot-lock body { overflow: hidden; }
 }
 
 /* ---- 2026-12: live spoken conversation and visual lessons ---------------- */
-.sfs-bot.sfs-bot--wide { inline-size: min(58rem, 100%); }
+.sfs-bot.sfs-bot--wide { inline-size: min(68rem, 100%); }
+/* FULL SCREEN: the window is the screen, and a lesson is a presentation. */
+.sfs-bot.sfs-bot--full { inline-size: 100%; block-size: 100%; max-block-size: none; border-radius: 0; }
+.sfs-bot-layer:has(.sfs-bot--full) { padding: 0; }
+.sfs-bot--full .sfs-bot__lesson { inline-size: min(78rem, 92vw); }
+.sfs-bot--full .tb__stage { min-block-size: min(58vh, 44rem); align-content: center; }
+.sfs-bot--full .tb__say { font-size: 1.15rem; max-inline-size: 50rem; }
+.sfs-bot--full .tb__ic { inline-size: 4.4rem; block-size: 4.4rem; }
+.sfs-bot--full .tb__lbl { font-size: 0.95rem; max-inline-size: 10rem; }
+.sfs-bot--full .ds { font-size: 0.95rem; }
+.sfs-bot--full .ds__body, .sfs-bot--full .ds__term { min-block-size: 26rem; max-block-size: none; }
+.sfs-bot--full .sfs-bot__tile { max-block-size: 7.5rem; }
+.sfs-bot__close.sfs-bot__full { inset-inline-end: calc(0.4rem + max(2rem, 32px) + 0.4rem); }
+.sfs-bot__close svg { inline-size: 1em; block-size: 1em; }
+.sfs-bot__audio { display: block; margin-block-start: 0.35rem; inline-size: min(18rem, 100%); block-size: 2.2rem; }
+.sfs-bot__act--note.is-rec { background: var(--sfs-danger, #ef4444); color: var(--sfs-on-danger, #fff); inline-size: auto; padding-inline: 0.6rem; gap: 0.3rem; }
+.sfs-bot__rec { font-size: 0.8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sfs-bot__lesson { margin-block-start: 0.6rem; inline-size: min(52rem, 78vw); max-inline-size: 100%; }
 .sfs-bot__live { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0.9rem; padding: 0.55rem 0.7rem; border-radius: 0.9rem;
     background: rgb(var(--sfs-success-rgb, 16 185 129) / 0.14); border: 1px solid rgb(var(--sfs-success-rgb, 16 185 129) / 0.35); }

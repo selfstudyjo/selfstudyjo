@@ -32,7 +32,8 @@
 
 import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
-import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
+import { DOCS, MAX_SCENES, TEACH_ICON_IDS, DEMO_RECIPES, docLink, findRecipe, normaliseDemo, normaliseLesson, recipeLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
+import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
 import { resolve } from 'node:path';
 
 import {
@@ -901,7 +902,7 @@ section('Source rules');
     check('the window is CENTRED over a scrim, capped to the viewport, and the '
         + 'transcript scrolls inside it',
         /\.sfs-bot-layer \{[^}]*position: fixed;[^}]*inset: 0;[^}]*place-items: center;/.test(css)
-        && /max-block-size:\s*min\(46rem, calc\(100dvh - 2rem\)\)/.test(css)
+        && /max-block-size:\s*min\((46|54)rem, calc\(100dvh - 2rem\)\)/.test(css)
         && /\.sfs-bot__log \{[^}]*overflow-y: auto;/.test(css));
     check('the scrim is above the support chat launcher (ChatBox.vue, z-index 10000)',
           (() => { const m = css.match(/\.sfs-bot-layer \{[^}]*z-index: (\d+);/); return !!m && Number(m[1]) > 10000; })());
@@ -1096,6 +1097,31 @@ section('Teaching (teachLesson.ts)');
     check('ordinary talk has no lesson', parseReply('{"say": "Hi"}').lesson === null && parseReply('plain words').lesson === null);
     const prompt = teachingPrompt();
     check('the teaching prompt lists every icon id and doc id', TEACH_ICON_IDS.every(id => prompt.includes(id)) && Object.keys(DOCS).every(id => prompt.includes(id)));
+}
+
+
+section('Demos and the learning memory');
+{
+    check('a demo with an unknown tool is dropped', normaliseDemo({ tool: 'photoshop', steps: [{ do: 'note', text: 'x' }] }) === null);
+    const d = normaliseDemo({ tool: 'azure', steps: [{ do: 'click', target: 'nav:vms' }, { do: 'click', target: 'nav:nowhere' },
+        { do: 'click', target: 'invented' }, { do: 'run', text: 'ls' }, { do: 'type', target: 'name', text: 'vm1' }] });
+    check('a demo keeps only targets the tool draws (and no terminal run on a portal)',
+        !!d && d.steps.length === 2 && d.steps[0].target === 'nav:vms' && d.steps[1].target === 'name', d);
+    check('every ready-made recipe is a valid demo', DEMO_RECIPES.every(r => !!recipeLesson(r)),
+        DEMO_RECIPES.filter(r => !recipeLesson(r)).map(r => r.id));
+    check('a recipe is found by its words in any phrasing', findRecipe('Can you show me how to make my first git commit?')?.id === 'git-first-commit');
+    check('no recipe for an unrelated question', findRecipe('what is photosynthesis') === null);
+    check('a demo scene survives normaliseLesson', normaliseLesson({ scenes: [{ layout: 'demo', say: 'x', demo: { tool: 'terminal', steps: [{ do: 'run', text: 'pwd', output: '/' }] } }] })?.scenes[0].layout === 'demo');
+    check('a broken demo scene degrades to a non-demo layout', normaliseLesson({ scenes: [{ layout: 'demo', say: 'x', demo: { tool: 'nope' } }] })?.scenes[0].layout === 'hero');
+    check('the teaching prompt names the demo tools', /demo = YOU operate/.test(teachingPrompt()) && /azure/.test(teachingPrompt()));
+    const mem = new Map<string, string>();
+    const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); } } as unknown as Storage;
+    const key = memoryKey(['docker', 'volum', 'docker']);
+    remember(store, 'en', key, { say: 'Volumes persist data.', lesson: null, action: null }, 1000);
+    check('a learned answer is recalled by its words in any order', recall(store, 'en', memoryKey(['volum', 'docker']), 2000)?.say === 'Volumes persist data.');
+    check('a learned answer expires', recall(store, 'en', key, 1000 + 15 * 24 * 3600 * 1000) === null);
+    check('one-word questions are not memorised', memoryKey(['docker']) === '');
+    check('personal questions are never memorised', isPersonal('How many certificates do I have?') && !isPersonal('What is a Docker volume?'));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

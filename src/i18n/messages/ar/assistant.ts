@@ -128,9 +128,15 @@ const assistant: Record<string, string> = {
     'Key points': 'النقاط الرئيسية',
     'Try it': 'جرّبه',
     'From your courses': 'من دوراتك',
-    'Let me think about that.': 'دعني أفكر في ذلك.',
     '🤖 Self-Study Assistant (automatic answer)': '🤖 مساعد Self-Study (إجابة تلقائية)',
     'Self-Study Assistant': 'مساعد Self-Study',
+    'Demonstration': "عرض توضيحي",
+    'Run query': "تشغيل الاستعلام",
+    'Results appear here': "تظهر النتائج هنا",
+    'Stop and send the voice message': "إيقاف وإرسال الرسالة الصوتية",
+    'Record a voice message': "تسجيل رسالة صوتية",
+    'Voice message - transcribing…': "رسالة صوتية - جارٍ تحويلها إلى نص…",
+    'Voice message - I could not hear any words in it.': "رسالة صوتية - لم أتمكن من سماع أي كلمات فيها.",
 };
 
 export default assistant;
