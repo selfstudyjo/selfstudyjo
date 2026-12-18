@@ -22,86 +22,9 @@
  * here from an allow-listed template.
  */
 
-import DEMOS from './assistantDemos.json';
+export type TeachLayout = 'flow' | 'hub' | 'stack' | 'compare' | 'cycle' | 'list' | 'steps' | 'code' | 'float' | 'hero';
+export const TEACH_LAYOUTS: readonly TeachLayout[] = ['flow', 'hub', 'stack', 'compare', 'cycle', 'list', 'steps', 'code', 'float', 'hero'];
 
-export type TeachLayout = 'flow' | 'hub' | 'stack' | 'compare' | 'cycle' | 'list' | 'steps' | 'code' | 'float' | 'hero' | 'demo';
-export const TEACH_LAYOUTS: readonly TeachLayout[] = ['flow', 'hub', 'stack', 'compare', 'cycle', 'list', 'steps', 'code', 'float', 'hero', 'demo'];
-
-/* ------------------------------------------------------------------ *
- * DEMOS - the assistant's own read-only screen (assistantDemos.json).
- *
- * She opens a tool (a terminal, a Python editor, the Azure portal...) and
- * drives it with a visible cursor and keyboard; the student watches and cannot
- * touch it. A demo is DATA: steps that name a target from the tool's closed
- * list, so a model cannot point the cursor at something that is not drawn.
- * Unknown tools are dropped, unknown targets are dropped step by step.
- * ------------------------------------------------------------------ */
-export type DemoStepKind = 'click' | 'type' | 'run' | 'output' | 'grid' | 'note';
-export interface DemoStep { do: DemoStepKind; target: string; text: string; output: string; columns: string[]; rows: string[][] }
-export interface Demo { tool: string; steps: DemoStep[] }
-export interface DemoTool {
-    title: string; kind: 'terminal' | 'editor' | 'query' | 'browser' | 'portal'; keywords: string;
-    targets: Record<string, string>; nav?: Record<string, string>;
-    prompt?: string; file?: string; language?: string; url?: string; brand?: string;
-}
-export interface DemoRecipe { id: string; match: string[]; title: string; tool: string; say: string; steps: unknown[] }
-export const DEMO_TOOLS: Record<string, DemoTool> = (DEMOS as { tools: Record<string, DemoTool> }).tools;
-export const DEMO_RECIPES: DemoRecipe[] = (DEMOS as { recipes: DemoRecipe[] }).recipes;
-export const MAX_DEMO_STEPS = 14;
-
-/** Is this a target the tool actually draws? `nav:<id>` reaches a portal's menu. */
-export function demoTargetOk(tool: DemoTool, target: string): boolean {
-    if (target.startsWith('nav:')) return !!tool.nav && !!tool.nav[target.slice(4)];
-    return !!tool.targets[target];
-}
-
-export function normaliseDemo(raw: unknown): Demo | null {
-    if (!raw || typeof raw !== 'object') return null;
-    const r = raw as Record<string, any>;
-    const toolId = String(r.tool || '').toLowerCase().trim();
-    const tool = DEMO_TOOLS[toolId];
-    if (!tool) return null;
-    const kinds: DemoStepKind[] = ['click', 'type', 'run', 'output', 'grid', 'note'];
-    const steps: DemoStep[] = (Array.isArray(r.steps) ? r.steps : []).flatMap((st: any) => {
-        if (!st || typeof st !== 'object') return [];
-        const kind = String(st.do || '').toLowerCase() as DemoStepKind;
-        if (!kinds.includes(kind)) return [];
-        const target = String(st.target || '').trim();
-        if ((kind === 'click' || kind === 'type') && !demoTargetOk(tool, target)) return [];
-        if (kind === 'run' && tool.kind !== 'terminal') return [];
-        const text = String(st.text ?? '').slice(0, 900);
-        if ((kind === 'type' || kind === 'run' || kind === 'note' || kind === 'output') && !text.trim()) return [];
-        const columns = Array.isArray(st.columns) ? st.columns.slice(0, 6).map((c: unknown) => String(c).slice(0, 30)) : [];
-        const rows = Array.isArray(st.rows) ? st.rows.slice(0, 8).map((row: unknown) =>
-            (Array.isArray(row) ? row : []).slice(0, 6).map(c => String(c ?? '').slice(0, 40))) : [];
-        if (kind === 'grid' && !columns.length) return [];
-        return [{ do: kind, target, text, output: String(st.output ?? '').slice(0, 900), columns, rows }];
-    }).slice(0, MAX_DEMO_STEPS);
-    return steps.length ? { tool: toolId, steps } : null;
-}
-
-/** A ready-made demo for a request the JSON model recognises ("show me git commit"). */
-export function findRecipe(question: string): DemoRecipe | null {
-    const q = ` ${question.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ')} `;
-    let best: DemoRecipe | null = null, score = 0;
-    for (const r of DEMO_RECIPES) {
-        for (const m of r.match) {
-            const words = m.toLowerCase().split(' ');
-            const hit = words.filter(w => q.includes(` ${w} `)).length;
-            const s = hit === words.length ? hit + 1 : 0;
-            if (s > score) { score = s; best = r; }
-        }
-    }
-    return best;
-}
-
-/** A recipe as a one-scene lesson the board can play. */
-export function recipeLesson(r: DemoRecipe): Lesson | null {
-    const demo = normaliseDemo({ tool: r.tool, steps: r.steps });
-    if (!demo) return null;
-    return { title: r.title, tips: [], docs: [],
-        scenes: [{ layout: 'demo', title: r.title, say: r.say, items: [], code: '', demo }] };
-}
 
 /** id -> keywords. The ids are what the model writes; keywords help repair a near miss. */
 export const TEACH_ICONS: Record<string, string> = {
@@ -240,7 +163,7 @@ export const DOCS: Record<string, { title: string; url: string; search?: string 
 };
 
 export interface LessonItem { icon: string; label: string }
-export interface LessonScene { layout: TeachLayout; title: string; say: string; items: LessonItem[]; code: string; demo?: Demo | null }
+export interface LessonScene { layout: TeachLayout; title: string; say: string; items: LessonItem[]; code: string }
 export interface LessonDoc { id: string; title: string; url: string }
 export interface Lesson { title: string; scenes: LessonScene[]; tips: string[]; docs: LessonDoc[] }
 
@@ -271,12 +194,9 @@ export function normaliseLesson(raw: unknown): Lesson | null {
             .map((it: any) => ({ icon: resolveIcon(it.icon || it.label), label: str(it.label || it.icon, 40) }));
         const say = str(s.say, 400);
         const code = layout === 'code' ? String(s.code || '').slice(0, 900) : '';
-        const demo = layout === 'demo' ? normaliseDemo(s.demo || s) : null;
-        if (!say && !items.length && !code && !demo) return [];
-        let fixed: TeachLayout = layout;
-        if (layout === 'code' && !code) fixed = 'list';
-        if (layout === 'demo' && !demo) fixed = items.length ? 'flow' : 'hero';
-        return [{ layout: fixed, title: str(s.title, 80), say, items, code, demo }];
+        if (!say && !items.length && !code) return [];
+        const fixed: TeachLayout = layout === 'code' && !code ? 'list' : layout;
+        return [{ layout: fixed, title: str(s.title, 80), say, items, code }];
    
     }).slice(0, MAX_SCENES);
     if (!scenes.length) return null;
@@ -296,11 +216,10 @@ act as a patient instructor: simple words, one idea at a time, a real example, t
 understanding by inviting a follow-up question. Add a "lesson" to your JSON:
 
   "lesson": {"title": "...",
-    "scenes": [{"layout": "<flow|hub|stack|compare|cycle|list|steps|code|float|hero|demo>",
+    "scenes": [{"layout": "<flow|hub|stack|compare|cycle|list|steps|code|float|hero>",
                 "title": "<short>", "say": "<1-2 sentences you will speak for this scene>",
                 "items": [{"icon": "<icon id>", "label": "<1-4 words>"}],
-                "code": "<only for layout code: a few lines>",
-                "demo": {"tool": "<tool id>", "steps": [...]}  <- only for layout demo}],
+                "code": "<only for layout code: a few lines>"}],
     "tips": ["<practical tip>"],
     "docs": [{"id": "<doc id>", "query": "<optional search words>"}]}
 
@@ -308,13 +227,7 @@ understanding by inviting a follow-up question. Add a "lesson" to your JSON:
   around it (first item is the centre); stack = layers top to bottom; compare = two
   groups (split the items in half); cycle = a loop; list/steps = points; code = a snippet;
   float = key ideas as floating cards; hero = one big icon and a key sentence;
-  demo = YOU operate a real-looking tool on screen (the student only watches):
-    tools: ${Object.entries(DEMO_TOOLS).map(([id, tl]) => `${id} (${tl.kind}; targets: ${Object.keys(tl.targets).join('/')}${tl.nav ? `; menu nav:${Object.keys(tl.nav).join('|nav:')}` : ''})`).join('; ')}
-    steps: {"do":"click","target":"<target>"} | {"do":"type","target":"<target>","text":"..."}
-      | {"do":"run","text":"<terminal command>","output":"<realistic output>"}
-      | {"do":"output","text":"<program output>"} | {"do":"grid","columns":[...],"rows":[[...]]}
-      | {"do":"note","text":"<short callout>"}. 3-10 steps. Use a demo whenever the reader
-    asks HOW to do something in a tool, to solve a lab step, or "show me".
+  NEVER draw a tool's screen in a lesson: to show a tool, use "drive" (OPERATING REAL TOOLS).
   Use ONLY these icon ids: ${TEACH_ICON_IDS.join(', ')}
   Doc ids (official sites only): ${Object.keys(DOCS).join(', ')}
   Your "say" then introduces the lesson in 1-2 sentences. Recommend a matching course,

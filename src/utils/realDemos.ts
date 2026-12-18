@@ -25,7 +25,7 @@ import k8sMap from './labWalkthrough/maps/k8s.json';
 
 export type DriveStep =
     | { do: 'tab'; text: string; say?: string }
-    | { do: 'click'; text: string; say?: string }
+    | { do: 'click'; text: string; say?: string; optional?: boolean }
     | { do: 'type'; field: string; text: string; say?: string }
     | { do: 'select'; field: string; text: string; say?: string }
     | { do: 'run'; text: string; say?: string }
@@ -73,6 +73,8 @@ export const PLAYGROUNDS: PlaygroundInfo[] = [
     { id: 'play-hardware', title: 'Hardware Bench', words: /\bhardware|computer|\bpc\b|motherboard|\bcpu\b|\bram\b|\bgpu\b|assemble|build a (pc|computer)|حاسوب|كمبيوتر|عتاد|电脑/i, pane: 'hardware' },
 ];
 export const PLAYGROUND_IDS = PLAYGROUNDS.map(p => p.id);
+/** Any of app 11's playground records (and the two studio workspaces) may be opened on the stage. */
+export const PLAYGROUND_ID_RE = /^(play-[a-z0-9-]+|carla-studio|hardware-studio)$/;
 
 const NETWORK_WORDS = /\bnetwork|router|switch|subnet|\blan\b|vlan|topolog|ping\b|شبكة|راوتر|网络/i;
 /** "show me", "give me an example", "build", "set up"... in the languages that matter most here. */
@@ -244,7 +246,7 @@ export function normaliseScript(raw: unknown): DriveScript | null {
     const r = raw as Record<string, any>;
     const target = r.target === 'netsim' || r.target === 'page' ? r.target : 'playground';
     const playground = String(r.playground || '').trim();
-    if (target === 'playground' && !PLAYGROUND_IDS.includes(playground)) return null;
+    if (target === 'playground' && !PLAYGROUND_ID_RE.test(playground)) return null;
     const s = (v: unknown, n: number) => String(v ?? '').slice(0, n);
     const steps: DriveStep[] = (Array.isArray(r.steps) ? r.steps : []).flatMap((st: any): DriveStep[] => {
         if (!st || typeof st !== 'object') return [];
@@ -280,4 +282,159 @@ operate the student's REAL playground on screen with a visible cursor (they watc
   ${pgs}
   "page" = the application the reader has open right now (use its visible labels).
   Use only real commands for that tool. 3-15 steps.`;
+}
+
+
+/* ================================================================== *
+ * EVERY PLAYGROUND (2026-12-18). The table above is the hand-tuned part;
+ * this is the general one: any of app 11's playgrounds, from the list app 11
+ * itself serves (`GET /api/labs/playgrounds/`: tools and the `try` lines its
+ * own check script runs) and its tool catalogue (pane family + label).
+ * ================================================================== */
+export interface PgRow { id: string; title: string; summary?: string; track?: string; tools: Array<{ id: string; label?: string; kind?: string }>; try?: Array<{ tool: string; line: string }>; route?: string }
+export interface PgTool { id: string; label: string; kind: string; family: string }
+
+/** Words people use for a tool that are not in its title. Keyed by playground id. */
+const SYNONYMS: Record<string, string> = {
+    'play-aws': 'aws amazon ec2 s3 lambda iam vpc cloudwatch rds',
+    'play-azure': 'azure microsoft cloud vm entra arm bicep أزور ازور',
+    'play-cloudops': 'servicenow cloud operations incident change itsm',
+    'play-terraform': 'terraform hcl infrastructure as code iac',
+    'play-sql': 'sql sqlite query select join database قاعدة استعلام',
+    'play-postgres': 'postgres postgresql pgadmin psql',
+    'play-snowflake': 'snowflake warehouse snowsight',
+    'play-lakehouse': 'lakehouse delta iceberg lake parquet',
+    'play-airflow-dbt': 'airflow dag dbt orchestration',
+    'play-streaming': 'kafka flink streaming stream topic',
+    'play-dataquality': 'data quality great expectations datahub feast lineage',
+    'play-bigdata': 'hadoop hive spark hdfs mapreduce big data',
+    'play-fabric': 'fabric microsoft fabric lakehouse notebook dax power bi',
+    'play-linux': 'linux terminal shell bash command line لينكس',
+    'play-git': 'git github commit branch merge',
+    'play-docker': 'docker container image compose',
+    'play-kubernetes': 'kubernetes k8s kubectl pod helm deployment',
+    'play-jenkins': 'jenkins pipeline jenkinsfile ci cd',
+    'play-ansible': 'ansible playbook inventory',
+    'play-puppet': 'puppet manifest',
+    'play-chef': 'chef cookbook recipe knife',
+    'play-qa': 'qa testing selenium testrail postman bug test case',
+    'play-sre': 'sre prometheus grafana slo alert incident reliability',
+    'play-soc': 'soc siem xdr sentinel kql splunk security analyst',
+    'play-roblox': 'roblox luau studio',
+    'play-python': 'python compiler interpreter script بايثون',
+    'play-web': 'html css javascript web page',
+    'play-django': 'django',
+    'play-flask': 'flask',
+    'play-ionic': 'ionic mobile app',
+    'play-webdev': 'web developer workstation vscode',
+    'play-claude-api': 'claude api anthropic messages',
+    'play-claude-code': 'claude code',
+    'play-cowork': 'cowork',
+    'play-mcp': 'mcp model context protocol',
+    'play-mlops': 'mlops mlflow model training',
+    'play-agents': 'llm agents agent',
+    'play-manage': 'jira management team scrum sprint',
+    'play-wireshark': 'wireshark pcap packet capture',
+    'play-hardware': 'hardware computer pc motherboard cpu ram gpu assemble build a pc حاسوب كمبيوتر',
+    'netsim-studio': 'network router switch subnet vlan topology lan ping شبكة',
+    'self-driving-studio': 'self driving carla autonomous car vehicle',
+    'hardware-studio': 'hardware studio',
+};
+/** The workspace record a LINKED playground opens on the stage. */
+export const LINKED_RECORD: Record<string, string> = { 'self-driving-studio': 'carla-studio', 'hardware-studio': 'play-hardware' };
+
+function tokensOf(s: string): string[] {
+    return s.toLowerCase().replace(/[^\p{L}\p{N}\s+#]/gu, ' ').split(/\s+/).filter(w => w.length > 1);
+}
+const GENERIC = new Set(['the', 'and', 'for', 'with', 'how', 'what', 'show', 'see', 'me', 'my', 'is', 'are', 'to', 'in', 'on', 'of', 'a', 'an',
+    'can', 'you', 'it', 'this', 'that', 'do', 'use', 'help', 'explain', 'about', 'want', 'playground', 'tool', 'tools', 'studio', 'data', 'web',
+    'cloud', 'code', 'app', 'microsoft', 'management', 'operations', 'workstation', 'developer']);
+
+/** The playground a question is about, or null. A tool name or a strong synonym must appear. */
+export function matchPlayground(question: string, rows: PgRow[]): PgRow | null {
+    const q = ` ${tokensOf(question).join(' ')} `;
+    let best: PgRow | null = null, score = 0;
+    for (const r of rows) {
+        const phrases = new Set<string>([...tokensOf(`${SYNONYMS[r.id] || ''} ${r.title} ${r.track || ''}`).filter(w => !GENERIC.has(w))]);
+        let s = 0;
+        // the tool's own name (the first synonym) is a strong hit at any length: "git", "mcp", "sql"
+        const primary = tokensOf(SYNONYMS[r.id] || r.title)[0] || '';
+        for (const w of phrases) if (q.includes(` ${w} `)) s += w.length >= 4 || w === primary ? 2 : 1;
+        if (/claude code/i.test(question) && r.id === 'play-claude-code') s += 3;
+        if (/claude api|messages api/i.test(question) && r.id === 'play-claude-api') s += 3;
+        if (s > score) { score = s; best = r; }
+    }
+    return score >= 2 ? best : null;
+}
+
+export function paneOf(tool: PgTool): string { return tool.family; }
+
+/** What the model is told about the playground it is about to operate. */
+export function playgroundContext(row: PgRow, catalogue: Record<string, PgTool>, paneLabel: (family: string) => string): string {
+    const tools = row.tools.map(t => catalogue[t.id]).filter(Boolean)
+        .filter(t => t.kind !== 'ai')
+        .map(t => `  - "${t.label}" (${t.kind}) in the "${paneLabel(t.family)}" pane`);
+    const tries = (row.try || []).map(t => `  - [${catalogue[t.tool]?.label || t.tool}] ${t.line}`);
+    return `THE PLAYGROUND YOU ARE OPERATING: ${row.title} (${row.id}). ${row.summary || ''}
+Its tools (open one with {"do":"tab","text":"<pane>"} then {"do":"tab","text":"<tool label>"}):
+${tools.join('\n')}
+Commands known to work here:
+${tries.join('\n') || '  (none listed)'}`;
+}
+
+/** The playground's own verified commands, as a narrated demonstration (the fallback). */
+export function genericScript(row: PgRow, catalogue: Record<string, PgTool>, paneLabel: (family: string) => string, playground = row.id): DriveScript {
+    const steps: DriveStep[] = [];
+    let open = '';
+    for (const t of (row.try || []).slice(0, 5)) {
+        const tool = catalogue[t.tool];
+        if (!tool) continue;
+        if (open !== tool.id) {
+            steps.push({ do: 'tab', text: paneLabel(tool.family) }, { do: 'tab', text: tool.label, say: `This is the ${tool.label}.` });
+            open = tool.id;
+        }
+        if (tool.kind === 'console') steps.push({ do: 'run', text: t.line, say: `I run: ${t.line}` });
+        else if (tool.kind === 'code' || tool.kind === 'query') steps.push({ do: 'write', text: t.line, say: 'I write this here.' }, { do: 'click', text: 'Run' });
+    }
+    const portal = row.tools.map(t => catalogue[t.id]).find(t => t && (t.kind === 'portal' || t.kind === 'gui'));
+    if (portal) steps.push({ do: 'tab', text: paneLabel(portal.family) }, { do: 'tab', text: portal.label, say: `And here is the same work in the ${portal.label}.` }, { do: 'click', text: 'Refresh', optional: true });
+    if (!steps.length) {
+        const first = row.tools.map(t => catalogue[t.id]).find(t => t && t.kind !== 'ai');
+        if (first) steps.push({ do: 'tab', text: paneLabel(first.family) }, { do: 'tab', text: first.label, say: `This is the ${first.label}.` });
+    }
+    return { title: row.title, target: 'playground', playground, intro: `Here is your ${row.title} playground.`, steps };
+}
+
+/**
+ * Make a model's script reachable: a step that names a TOOL's tab gets that
+ * tool's PANE opened first (a tool tab is only drawn inside its pane), and a
+ * console line with no tool opened before it gets the playground's first console.
+ */
+export function withPanes(script: DriveScript, row: PgRow, catalogue: Record<string, PgTool>, paneLabel: (family: string) => string): DriveScript {
+    const tools = row.tools.map(t => catalogue[t.id]).filter((t): t is PgTool => !!t && t.kind !== 'ai');
+    const byLabel = new Map(tools.map(t => [t.label.toLowerCase(), t]));
+    const out: DriveStep[] = [];
+    let pane = '', toolOpen: PgTool | null = null;
+    for (const st of script.steps) {
+        if ((st.do === 'tab' || st.do === 'click') && byLabel.has(st.text.toLowerCase())) {
+            const tool = byLabel.get(st.text.toLowerCase())!;
+            const want = paneLabel(tool.family);
+            if (pane !== want) { out.push({ do: 'tab', text: want }); pane = want; }
+            out.push({ ...st, do: 'tab' });
+            toolOpen = tool;
+            continue;
+        }
+        if ((st.do === 'tab' || st.do === 'click') && tools.some(t => paneLabel(t.family).toLowerCase() === st.text.toLowerCase())) pane = st.text;
+        if ((st.do === 'run' && (!toolOpen || toolOpen.kind !== 'console')) || (st.do === 'write' && !toolOpen)) {
+            const want = tools.find(t => st.do === 'run' ? t.kind === 'console' && t.family !== 'shell' : t.kind === 'code' || t.kind === 'query')
+                || tools.find(t => st.do === 'run' ? t.kind === 'console' : t.kind === 'editor');
+            if (want) {
+                if (pane !== paneLabel(want.family)) { out.push({ do: 'tab', text: paneLabel(want.family) }); pane = paneLabel(want.family); }
+                out.push({ do: 'tab', text: want.label });
+                toolOpen = want;
+            }
+        }
+        out.push(st);
+    }
+    return { ...script, steps: out.slice(0, MAX_DRIVE_STEPS) };
 }

@@ -11,7 +11,6 @@
 
       <pre v-if="scene.layout === 'code'" class="tb__code"><code>{{ scene.code }}</code></pre>
 
-      <DemoScreen v-if="scene.layout === 'demo' && scene.demo" ref="demoEl" :demo="scene.demo" :dir="dir" />
 
       <div v-if="scene.layout === 'hero'" class="tb__hero tb__item" style="--d: 0">
         <span class="tb__ic tb__ic--hero" :style="{ '--h': hue(scene.items[0]?.icon || scene.title || 'info') }">
@@ -27,7 +26,7 @@
         </div>
       </div>
 
-      <template v-if="!['demo', 'hero', 'float'].includes(scene.layout)">
+      <template v-if="!['hero', 'float'].includes(scene.layout)">
       <div v-if="scene.layout === 'compare' && scene.items.length" class="tb__compare">
         <div class="tb__col">
           <div v-for="(it, i) in halves[0]" :key="'a' + i" class="tb__item" :style="{ '--d': i }">
@@ -119,7 +118,6 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, ExternalLink, GraduationCap, Lightbulb, Pause, Play } from 'lucide-vue-next';
 import { TEACH_ICON_COMPONENTS } from './teachIcons';
-import DemoScreen from './DemoScreen.vue';
 import type { Lesson } from '@/utils/teachLesson';
 
 const props = defineProps<{ lesson: Lesson; speak: (text: string) => Promise<void>; dir?: string; autoplay?: boolean }>();
@@ -127,7 +125,6 @@ const emit = defineEmits<{ (e: 'done'): void; (e: 'stop'): void }>();
 
 const index = ref(0);
 const playing = ref(false);
-const demoEl = ref<InstanceType<typeof DemoScreen> | null>(null);
 let run = 0;
 /** Where the lesson is: scenes done plus the share of this scene already narrated. */
 const sceneShare = ref(0);
@@ -152,7 +149,7 @@ async function play() {
         const text = [s.title, s.say].filter(Boolean).join('. ');
         const started = Date.now();
         // the reader's eye time for this scene; the bar fills over it
-        const minMs = s.layout === 'demo' ? 1500 : 2500 + (s.items.length * 400) + (s.code ? 2500 : 0);
+        const minMs = 2500 + (s.items.length * 400) + (s.code ? 2500 : 0);
         sceneShare.value = 0;
         if (shareTimer) clearInterval(shareTimer);
         const est = Math.max(minMs, text.length * 70);
@@ -160,8 +157,7 @@ async function play() {
         // SPEECH AND THE DEMO TOGETHER: she talks while her cursor works, and the
         // slide only moves on when both have finished - no "Next" to press.
         await nextTick();
-        const demoRun = s.layout === 'demo' && demoEl.value ? demoEl.value.play() : Promise.resolve();
-        await Promise.all([text ? props.speak(text) : Promise.resolve(), demoRun]);
+        if (text) await props.speak(text);
         const left = minMs - (Date.now() - started);
         if (left > 0) await new Promise(r => setTimeout(r, left));
         if (shareTimer) { clearInterval(shareTimer); shareTimer = null; }
@@ -175,7 +171,7 @@ async function play() {
     }
     if (mine === run) { playing.value = false; emit('done'); }
 }
-function stop() { run++; playing.value = false; demoEl.value?.stop(); if (shareTimer) { clearInterval(shareTimer); shareTimer = null; } emit('stop'); }
+function stop() { run++; playing.value = false; if (shareTimer) { clearInterval(shareTimer); shareTimer = null; } emit('stop'); }
 function togglePlay() { if (playing.value) stop(); else { if (index.value >= props.lesson.scenes.length - 1) index.value = 0; void play(); } }
 function goTo(i: number) { stop(); index.value = Math.max(0, Math.min(props.lesson.scenes.length - 1, i)); }
 

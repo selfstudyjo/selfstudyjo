@@ -122,9 +122,6 @@ const assistant: Record<string, string> = {
     'From your courses': '来自你的课程',
     '🤖 Self-Study Assistant (automatic answer)': '🤖 Self-Study 助手（自动回答）',
     'Self-Study Assistant': 'Self-Study 助手',
-    'Demonstration': "演示",
-    'Run query': "运行查询",
-    'Results appear here': "结果显示在这里",
     'Stop and send the voice message': "停止并发送语音消息",
     'Record a voice message': "录制语音消息",
     'Voice message - transcribing…': "语音消息 - 正在转写…",
@@ -148,6 +145,8 @@ const assistant: Record<string, string> = {
     "Now the cables between them.": "现在连接它们之间的线缆。",
     "Finally, a ping from {v0} to {v1} to prove the network works.": "最后，从 {v0} ping 到 {v1}，证明网络可以正常工作。",
     "Gladly! What should I teach you? For example Python, SQL, networking, AWS, Docker or building a computer. Say \"show me\" and I will do it in the real playground.": "乐意之至！你想让我教你什么？例如 Python、SQL、网络、AWS、Docker 或组装电脑。说“演示给我看”，我会在真实的练习环境中操作。",
+    "Opening your {v0} playground…": "正在打开你的 {v0} 练习环境…",
+    "Opening the playground and preparing the demonstration…": "正在打开练习环境并准备演示…",
 };
 
 export default assistant;

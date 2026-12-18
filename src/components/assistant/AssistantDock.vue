@@ -254,9 +254,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowRight, AudioLines, MousePointerClick, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
 import AssistantStage, { type StageShow } from './AssistantStage.vue';
-import { localDemo, type DriveScript } from '@/utils/realDemos';
+import { CLICK_VERIFIED, LINKED_RECORD, PLAYGROUNDS, genericScript, hardwareScript, localDemo, matchPlayground, playgroundContext, withPanes, portalScript, drivingPrompt,
+    type DriveScript, type PgRow, type PgTool } from '@/utils/realDemos';
+import { labsService } from '@/services/labs.service';
+import { LINKED as LINKED_PLAYGROUNDS } from '@/utils/playgrounds';
+import { familyLabel } from '@/utils/labCatalogue';
 import { getLocale } from '@/i18n/locales';
-import { findRecipe, recipeLesson, type Lesson } from '@/utils/teachLesson';
+import type { Lesson } from '@/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
 import { ssmModel } from '@/services/ssmModel.service';
 import { decide, stem, summarise, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
@@ -780,6 +784,113 @@ async function deliver(text: string, action: ResolvedAction | null, lesson: Less
     if (lesson) autoplayId.value = id;
 }
 
+/* --------------------------- the real playgrounds --------------------------- */
+let pgRowsP: Promise<PgRow[]> | null = null;
+let pgToolsP: Promise<Record<string, PgTool>> | null = null;
+function playgroundRows(): Promise<PgRow[]> {
+    return pgRowsP || (pgRowsP = labsService.getPlaygrounds()
+        .then(rows => [...(rows as unknown as PgRow[]), ...(LINKED_PLAYGROUNDS as unknown as PgRow[])])
+        .catch(() => { pgRowsP = null; return LINKED_PLAYGROUNDS as unknown as PgRow[]; }));
+}
+function toolCatalogue(): Promise<Record<string, PgTool>> {
+    return pgToolsP || (pgToolsP = labsService.getTools()
+        .then(list => Object.fromEntries(list.map(tl => [tl.id, { id: tl.id, label: tl.label, kind: tl.kind, family: tl.family } as PgTool])))
+        .catch(() => { pgToolsP = null; return {}; }));
+}
+const paneLabel = (family: string) => t(familyLabel(family));
+/** The lab or playground the reader has open right now, if any. */
+function pageLabId(): string {
+    return String(route.params.playgroundId || route.params.labId || '');
+}
+
+/**
+ * Open the playground this question is about (or the one on screen) and work
+ * in it. The stage opens AT ONCE (a cold replica takes seconds to open a
+ * workspace); the steps arrive a moment later and the stage starts them.
+ */
+async function openPlayground(question: string): Promise<boolean> {
+    const [rows, catalogue] = await Promise.all([playgroundRows(), toolCatalogue()]);
+    let row = matchPlayground(question, rows);
+    let onPage = false;
+    if (!row && pageLabId()) {
+        // Nothing named: help with the application the reader is working in.
+        const id = pageLabId();
+        row = rows.find(r => r.id === id) || null;
+        if (!row) {
+            const lab = await labsService.getLab(id).catch(() => null);
+            const tools = ((lab as unknown as { tools?: Array<string | { id: string }> })?.tools || []);
+            if (lab) row = { id, title: lab.title, summary: String(lab.brief || '').slice(0, 200), tools: tools.map(tl => ({ id: typeof tl === 'string' ? tl : tl.id })) };
+        }
+        onPage = !!row;
+    } else if (row && pageLabId() === row.id) onPage = true;
+    if (!row) return false;
+
+    // The Network Simulator: built on its real canvas.
+    if (row.id === 'netsim-studio') {
+        const net = localDemo(`build ${question}`) || localDemo('build a small network');
+        if (net) { await deliver(net.intro, null, null, net); return true; }
+        return false;
+    }
+    const record = LINKED_RECORD[row.id] || row.id;
+    // A linked studio carries no tool list in the playground index: take the
+    // workspace record's own (the playground row when there is one, else the lab).
+    if (!row.tools.length) {
+        const twin = rows.find(r => r.id === record && r.tools.length);
+        if (twin) row = { ...twin, title: row.title };
+        else {
+            const lab = await labsService.getLab(record).catch(() => null);
+            const tools = ((lab as unknown as { tools?: Array<string | { id: string }> })?.tools || []);
+            row = { ...row, tools: tools.map(tl => ({ id: typeof tl === 'string' ? tl : tl.id })) };
+        }
+    }
+    const placeholder: DriveScript = { title: row.title, target: onPage ? 'page' : 'playground',
+        playground: onPage ? undefined : record, intro: '', steps: [] };
+    const id = push('assistant', t('Opening your {v0} playground…', { v0: row.title }));
+    const msg = messages.value.find(m => m.id === id);
+    if (!msg) return true;
+    msg.drive = placeholder;
+    stopLessons();
+    stageMsgId.value = id;
+
+    // A verified, narrated script where one exists; otherwise the model writes the
+    // steps for THIS question from the playground's real tools and commands.
+    let script: DriveScript | null = null;
+    if (record === 'play-hardware' && /assembl|build|computer|\bpc\b|حاسوب|كمبيوتر/i.test(question)) script = hardwareScript();
+    const known = PLAYGROUNDS.find(p => p.id === record);
+    if (!script && known?.portal && CLICK_VERIFIED.has(record) && /portal|console|interface|gui|click|screen/i.test(question)) script = portalScript(known, question);
+    let say = '';
+    if (!script) {
+        thinking.value = true;
+        const ctx = playgroundContext(row, catalogue, paneLabel);
+        const turns: ChatTurn[] = [
+            { role: 'system', content: `You are ${t(cast.value.name)}, a patient teacher on Self Study Jo, answering in the reader's language.
+${drivingPrompt()}
+
+${ctx}${onPage ? '\nThe reader has this playground OPEN; use target "page".' : ''}
+
+Reply ONLY with JSON: {"say": "<2-4 sentences: the explanation you speak>", "drive": {"target": "${onPage ? 'page' : 'playground'}", ${onPage ? '' : `"playground": "${record}", `}"title": "...", "intro": "<one sentence>", "steps": [...]}}
+Each step's "say" explains what it does and why, simply. Use only this playground's tools and real commands. 4-12 steps.` },
+            ...historyFor(messages.value.filter(m => m.id !== id)).slice(-4).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+            { role: 'user', content: question },
+        ];
+        try {
+            const raw = await Promise.race([assistantService.ask(turns, 1600),
+                new Promise<string>((_r, no) => setTimeout(() => no(new Error('slow')), 14000))]);
+            const parsed = parseReply(raw);
+            const d = parsed.drive || null;
+            if (d && d.steps.length && (onPage || d.playground === record)) { script = withPanes(d, row, catalogue, paneLabel); say = parsed.say; }
+        } catch { /* the playground's own commands below */ }
+        thinking.value = false;
+    }
+    if (!script) script = genericScript(row, catalogue, paneLabel, record);
+    if (onPage) { script.target = 'page'; script.playground = undefined; }
+    // She SPEAKS the explanation as the stage opens the first tool.
+    if (say) { msg.content = say; script.intro = say; }
+    else msg.content = script.intro || msg.content;
+    msg.drive = script;
+    return true;
+}
+
 async function ask(text: string, opts: { voiceId?: string } = {}) {
     const question = (text || '').trim();
     if (!question || thinking.value) return;
@@ -805,17 +916,10 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
         return;
     }
 
-    // 1a. A REAL DEMONSTRATION: her cursor in the student's own playground, the
-    // real Network Simulator or the hardware bench - instant, no model needed.
-    const realDemo = localDemo(question);
-    if (realDemo) { await deliver(realDemo.intro, null, null, realDemo); return; }
-
-    // 1b. A ready-made demo from the JSON model ("show me a git commit"): instant.
-    if (aiLanguage() === 'en') {
-        const recipe = findRecipe(question);
-        const lesson = recipe ? recipeLesson(recipe) : null;
-        if (recipe && lesson) { await deliver(recipe.say, null, lesson); return; }
-    }
+    // 1. THE REAL PLAYGROUND: a question about any tool opens that tool's own
+    // playground on the stage and she works in it while she explains. Never a
+    // drawing of a tool - the student's real environment.
+    if (await openPlayground(question)) return;
 
     // 2. THE SELF-STUDY ML JSON MODEL: milliseconds, no network.
     const local = localDecision(question);
@@ -1504,6 +1608,7 @@ onMounted(() => {
     // and the record is usually in hand by the time a question is typed.
     contextP = ensureContext().catch(() => undefined);
     void ssmModel.warm(aiLanguage());
+    void playgroundRows(); void toolCatalogue();
     // Warm the knowledge index: its first build on a replica is the slow part.
     void assistantService.knowledge('welcome', 1);
     void probeVoices();

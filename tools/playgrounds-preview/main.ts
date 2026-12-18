@@ -5,6 +5,8 @@ import TopBar from '@/components/TopBar.vue';
 import Playgrounds from '@/views/Playgrounds.vue';
 import Playground from '@/views/Playground.vue';
 import AnimatedBackground from '@/components/AnimatedBackground.vue';
+import AssistantDock from '@/components/assistant/AssistantDock.vue';
+import { useAssistant } from '@/composables/useAssistant';
 import '@/assets/css/theme.css';
 import '@/assets/css/responsive.css';
 import '@/style.css';
@@ -37,6 +39,8 @@ const app = createApp({
         h('div', { class: 'app-container' }, [
             h('div', { class: 'main-content', style: 'padding:0' }, [h(TopBar), h(RouterView)]),
         ]),
+        // the assistant, as DefaultLayout mounts it
+        useAssistant().open.value ? h(AssistantDock) : null,
     ],
 });
 app.use(createPinia());
@@ -78,4 +82,34 @@ if (driveQ) {
         console.log('[drive] done', ok, 'ok', miss, 'missed');
         document.title = `drive done ${ok}/${ok + miss}`;
     }, 4000);
+}
+
+/* `?ask=<question>` - open the assistant and ask it, as a person would. */
+const askQ = params.get('ask');
+if (askQ) {
+    setTimeout(async () => {
+        document.querySelector<HTMLButtonElement>('.sfs-bot-btn')?.click();
+        for (let i = 0; i < 40 && !document.querySelector('.sfs-bot__input'); i++) await new Promise(r => setTimeout(r, 250));
+        const box = document.querySelector<HTMLTextAreaElement>('.sfs-bot__input');
+        if (!box) { console.log('[ask] no assistant'); return; }
+        box.value = askQ; box.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(r => setTimeout(r, 200));
+        document.querySelector<HTMLButtonElement>('.sfs-bot__act--send')?.click();
+        console.log('[ask] sent', askQ);
+        setInterval(() => {
+            const st = document.querySelector('.sfs-bot-stage__title')?.textContent;
+            const status = document.querySelector('.sfs-bot-stage__status')?.textContent;
+            const lines = document.querySelectorAll('.sfs-bot-stage .sl-console__line').length;
+            console.log('[ask] stage', st, '| status', status, '| console lines', lines);
+            const probe = params.get('probe');
+            if (probe) void import('@/utils/uiDriver').then(({ findByText }) => {
+                const body = document.querySelector<HTMLElement>('.sfs-bot-stage__body');
+                const el = body ? findByText(body, probe) : null;
+                console.log('[find]', el ? `${el.tagName} ${JSON.stringify((el.textContent || '').slice(0, 40))}` : 'NONE');
+            });
+            if (probe) for (const b of Array.from(document.querySelectorAll<HTMLElement>('.sfs-bot-stage__body button'))) {
+                if ((b.textContent || '').includes(probe)) { const r = b.getBoundingClientRect(); console.log('[probe]', JSON.stringify(b.textContent), r.width, r.height, getComputedStyle(b).visibility, getComputedStyle(b).opacity, b.closest('[style*="display: none"]') ? 'HIDDEN-ANCESTOR' : ''); }
+            }
+        }, 5000);
+    }, 3000);
 }

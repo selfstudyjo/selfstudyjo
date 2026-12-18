@@ -49,12 +49,15 @@ export function findByText(root: ParentNode, text: string): HTMLElement | null {
         if (!own || own.length > want.length * 4 + 40) continue;
         // exact with the same capitals first: "Azure portal" and "Azure Portal" are two tools
         const rank = raw === text.trim() ? -0.25 : own === want ? 0 : own.startsWith(want) ? 1 : own.includes(want) ? 2 : -1;
-        if (rank < 0 || !visible(el)) continue;
+        if (rank === -1 || !visible(el)) continue;
         const r = el.getBoundingClientRect();
         const area = r.width * r.height;
         // prefer real controls over the text inside them
         const controlBonus = el.matches('button, a, [role="tab"], [role="button"], [role="menuitem"]') ? -0.5 : 0;
-        const score = rank + controlBonus;
+        // "Git" is both a pane and the tool inside it: prefer the one not already selected
+        const selected = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true'
+            || el.classList.contains('is-active') ? 0.6 : 0;
+        const score = rank + controlBonus + selected;
         if (!best || score < best.rank || (score === best.rank && area < best.area)) best = { el, rank: score, area };
     }
     return best?.el || null;
@@ -150,7 +153,14 @@ export class UiDriver {
     private async writeCode(text: string): Promise<boolean> {
         const r = this.root();
         const host = r ? Array.from(r.querySelectorAll<HTMLElement>('.cm-editor')).find(visible) : null;
-        if (!host) return false;
+        if (!host) {
+            // a plain textarea editor (some query tools)
+            const area = r ? Array.from(r.querySelectorAll<HTMLTextAreaElement>('textarea')).find(a => visible(a) && !a.closest('.sfs-bot')) : null;
+            if (!area) return false;
+            await this.clickEl(area);
+            await this.typeInto(area, text);
+            return true;
+        }
         await this.moveTo(host.querySelector('.cm-content') || host);
         this.hooks.press();
         const { EditorView } = await import('@codemirror/view');
@@ -178,7 +188,7 @@ export class UiDriver {
             case 'tab':
             case 'click': {
                 const el = await this.waitFor(() => findByText(r, st.text), st.do === 'tab' ? 7000 : 4000);
-                if (el) await this.clickEl(el); else ok = false;
+                if (el) await this.clickEl(el); else ok = st.do === 'click' && !!st.optional;
                 if (st.do === 'tab') await sleep(500);
                 break;
             }

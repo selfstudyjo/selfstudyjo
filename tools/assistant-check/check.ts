@@ -32,9 +32,9 @@
 
 import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
-import { DOCS, MAX_SCENES, TEACH_ICON_IDS, DEMO_RECIPES, docLink, findRecipe, normaliseDemo, normaliseLesson, recipeLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
+import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
-import { PLAYGROUNDS, hardwareScript, localDemo, normaliseScript, portalScript, drivingPrompt } from '../../src/utils/realDemos';
+import { PLAYGROUNDS, withPanes, genericScript, hardwareScript, localDemo, matchPlayground, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
 import { resolve } from 'node:path';
 
 import {
@@ -1104,20 +1104,10 @@ section('Teaching (teachLesson.ts)');
 }
 
 
-section('Demos and the learning memory');
+section('No drawn tools, and the learning memory');
 {
-    check('a demo with an unknown tool is dropped', normaliseDemo({ tool: 'photoshop', steps: [{ do: 'note', text: 'x' }] }) === null);
-    const d = normaliseDemo({ tool: 'azure', steps: [{ do: 'click', target: 'nav:vms' }, { do: 'click', target: 'nav:nowhere' },
-        { do: 'click', target: 'invented' }, { do: 'run', text: 'ls' }, { do: 'type', target: 'name', text: 'vm1' }] });
-    check('a demo keeps only targets the tool draws (and no terminal run on a portal)',
-        !!d && d.steps.length === 2 && d.steps[0].target === 'nav:vms' && d.steps[1].target === 'name', d);
-    check('every ready-made recipe is a valid demo', DEMO_RECIPES.every(r => !!recipeLesson(r)),
-        DEMO_RECIPES.filter(r => !recipeLesson(r)).map(r => r.id));
-    check('a recipe is found by its words in any phrasing', findRecipe('Can you show me how to make my first git commit?')?.id === 'git-first-commit');
-    check('no recipe for an unrelated question', findRecipe('what is photosynthesis') === null);
-    check('a demo scene survives normaliseLesson', normaliseLesson({ scenes: [{ layout: 'demo', say: 'x', demo: { tool: 'terminal', steps: [{ do: 'run', text: 'pwd', output: '/' }] } }] })?.scenes[0].layout === 'demo');
-    check('a broken demo scene degrades to a non-demo layout', normaliseLesson({ scenes: [{ layout: 'demo', say: 'x', demo: { tool: 'nope' } }] })?.scenes[0].layout === 'hero');
-    check('the teaching prompt names the demo tools', /demo = YOU operate/.test(teachingPrompt()) && /azure/.test(teachingPrompt()));
+    check('a lesson can no longer carry a drawn tool screen', normaliseLesson({ scenes: [{ layout: 'demo', say: 'x', demo: { tool: 'terminal' } }] })?.scenes[0].layout === 'flow');
+    check('the teaching prompt forbids drawing a tool and points at the real one', /NEVER draw a tool's screen/.test(teachingPrompt()));
     const mem = new Map<string, string>();
     const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); } } as unknown as Storage;
     const key = memoryKey(['docker', 'volum', 'docker']);
@@ -1142,11 +1132,45 @@ section('Real demonstrations (realDemos.ts)');
         return d?.playground === 'play-aws' && d.steps.some(st => st.do === 'tab' && st.text === 'AWS Management Console'); })());
     check('every hardware command is one that ran on app 11 (no placeholders left)', hardwareScript(1234).steps.every(st => st.do !== 'run' || /^hw /.test(st.text)));
     check('every portal playground has traced recipes', PLAYGROUNDS.filter(p => p.portal).every(p => !!portalScript(p, 'create')));
-    check('a model script naming an unknown playground is refused', normaliseScript({ playground: 'play-photoshop', steps: [{ do: 'click', text: 'x' }] }) === null);
+    check('a model script naming an unknown playground is refused', normaliseScript({ playground: 'photoshop', steps: [{ do: 'click', text: 'x' }] }) === null);
     check('a model script keeps only known step kinds, and a console line is one line', (() => {
         const d = normaliseScript({ playground: 'play-linux', steps: [{ do: 'run', text: 'ls\nrm -rf /' }, { do: 'eval', text: 'x' }, { do: 'click', text: 'Run' }] });
         return !!d && d.steps.length === 2 && d.steps[0].do === 'run' && !(d.steps[0] as { text: string }).text.includes('\n'); })());
     check('the prompt lists the playgrounds she can operate', /play-aws/.test(drivingPrompt()) && /netsim/.test(drivingPrompt()));
+}
+
+
+section('Every playground (matchPlayground / genericScript)');
+{
+    const ids = ['play-aws','play-azure','play-cloudops','play-terraform','play-sql','play-postgres','play-snowflake','play-lakehouse','play-airflow-dbt',
+        'play-streaming','play-dataquality','play-bigdata','play-fabric','play-linux','play-git','play-docker','play-kubernetes','play-jenkins',
+        'play-ansible','play-puppet','play-chef','play-qa','play-sre','play-soc','play-roblox','play-python','play-web','play-django','play-flask',
+        'play-ionic','play-webdev','play-claude-api','play-claude-code','play-cowork','play-mcp','play-mlops','play-agents','play-manage',
+        'play-wireshark','play-hardware','netsim-studio','self-driving-studio'];
+    const rows: PgRow[] = ids.map(id => ({ id, title: id.replace('play-', ''), tools: [] }));
+    const asks: Array<[string, string]> = [['explain an S3 bucket in AWS', 'play-aws'], ['help me with azure virtual machines', 'play-azure'],
+        ['how do I write a terraform module', 'play-terraform'], ['teach me a SQL join', 'play-sql'], ['show me pgAdmin', 'play-postgres'],
+        ['what is a snowflake warehouse', 'play-snowflake'], ['how does an airflow DAG work', 'play-airflow-dbt'], ['explain kafka topics', 'play-streaming'],
+        ['run a hive query on hadoop', 'play-bigdata'], ['microsoft fabric notebook', 'play-fabric'], ['linux file permissions', 'play-linux'],
+        ['git branches', 'play-git'], ['docker volumes', 'play-docker'], ['kubectl get pods', 'play-kubernetes'], ['a jenkins pipeline', 'play-jenkins'],
+        ['ansible playbook', 'play-ansible'], ['puppet manifest', 'play-puppet'], ['chef cookbook', 'play-chef'], ['selenium tests', 'play-qa'],
+        ['prometheus alerts', 'play-sre'], ['a KQL query in sentinel', 'play-soc'], ['roblox scripting', 'play-roblox'], ['python loops', 'play-python'],
+        ['css flexbox in html', 'play-web'], ['django models', 'play-django'], ['flask routes', 'play-flask'], ['an ionic mobile app', 'play-ionic'],
+        ['claude code skills', 'play-claude-code'], ['the claude api', 'play-claude-api'], ['MCP servers', 'play-mcp'], ['mlflow experiments', 'play-mlops'],
+        ['jira sprint', 'play-manage'], ['wireshark capture', 'play-wireshark'], ['assemble a computer', 'play-hardware'],
+        ['set up a network with a router', 'netsim-studio'], ['carla self driving', 'self-driving-studio']];
+    const wrong = asks.filter(([q, id]) => matchPlayground(q, rows)?.id !== id).map(([q, id]) => `${q} -> ${matchPlayground(q, rows)?.id} (want ${id})`);
+    check('a question naming any tool finds that tool\'s playground', wrong.length === 0, wrong);
+    check('a question about no tool opens nothing', matchPlayground('how many certificates do I have', rows) === null && matchPlayground('hello', rows) === null);
+    const cat = { awscli: { id: 'awscli', label: 'AWS CLI', kind: 'console', family: 'aws' }, aws_console: { id: 'aws_console', label: 'AWS Management Console', kind: 'portal', family: 'aws' } };
+    const g = genericScript({ id: 'play-aws', title: 'AWS', tools: [{ id: 'awscli' }, { id: 'aws_console' }], try: [{ tool: 'awscli', line: 'aws s3 ls' }] }, cat, f => f.toUpperCase());
+    check('the fallback runs the playground\'s own commands in the right tool, then shows its portal',
+        g.steps.some(st => st.do === 'run' && st.text === 'aws s3 ls') && g.steps.some(st => st.do === 'tab' && st.text === 'AWS Management Console'));
+    const w = withPanes({ title: 't', target: 'playground', playground: 'play-aws', intro: '', steps: [{ do: 'click', text: 'AWS CLI' }, { do: 'run', text: 'aws s3 ls' }] },
+        { id: 'play-aws', title: 'AWS', tools: [{ id: 'awscli' }, { id: 'aws_console' }] }, { ...cat, awscli: { ...cat.awscli, label: 'AWS CLI' } }, f => f.toUpperCase());
+    check('a tool tab from the model gets its pane opened first', w.steps[0].do === 'tab' && (w.steps[0] as { text: string }).text === 'AWS' && w.steps[1].do === 'tab');
+    check('a model script may name any playground record, but nothing else', !!normaliseScript({ playground: 'play-wireshark', steps: [{ do: 'tab', text: 'x' }] })
+        && !normaliseScript({ playground: '../etc', steps: [{ do: 'tab', text: 'x' }] }));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

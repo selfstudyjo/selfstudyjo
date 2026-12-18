@@ -122,6 +122,7 @@ async function runScript() {
     status.value = '';
     try {
         if (props.show.kind === 'netsim') { await runNetwork(script, mine); return; }
+        if (!script.steps.length) { status.value = t('Opening the playground and preparing the demonstration…'); return; }
         if (props.show.kind === 'playground' && !canUseLabs.value) { await props.speak(script.intro); return; }
         const driver = new UiDriver(driverRoot, hooks(mine));
         // a cold replica answers the playground's first request in ~20 s: wait for the workbench
@@ -134,7 +135,7 @@ async function runScript() {
         for (const st of script.steps) {
             if (mine !== run) return;
             const ok = await driver.step(st);
-            if (!ok) missed++;
+            if (!ok) { missed++; console.info('[stage] could not show', JSON.stringify(st).slice(0, 120)); }
         }
         if (mine === run && missed) status.value = t('{v0} step(s) could not be shown on this screen.', { v0: missed });
     } finally {
@@ -248,7 +249,9 @@ function openMyself() {
     if (id) void router.push(`/playground/${id}`);
 }
 
-watch(() => props.show, () => { void nextTick(() => void runScript()); }, { immediate: true });
+// Keyed on the SCRIPT (or lesson) itself, not on the show object: that is rebuilt
+// whenever the transcript changes, and a new message must not restart a demonstration.
+watch(() => props.show.script || props.show.lesson, () => { void nextTick(() => void runScript()); }, { immediate: true });
 onBeforeUnmount(() => {
     run++;
     if (calloutTimer) clearTimeout(calloutTimer);

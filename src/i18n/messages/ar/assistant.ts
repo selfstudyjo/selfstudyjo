@@ -130,9 +130,6 @@ const assistant: Record<string, string> = {
     'From your courses': 'من دوراتك',
     '🤖 Self-Study Assistant (automatic answer)': '🤖 مساعد Self-Study (إجابة تلقائية)',
     'Self-Study Assistant': 'مساعد Self-Study',
-    'Demonstration': "عرض توضيحي",
-    'Run query': "تشغيل الاستعلام",
-    'Results appear here': "تظهر النتائج هنا",
     'Stop and send the voice message': "إيقاف وإرسال الرسالة الصوتية",
     'Record a voice message': "تسجيل رسالة صوتية",
     'Voice message - transcribing…': "رسالة صوتية - جارٍ تحويلها إلى نص…",
@@ -156,6 +153,8 @@ const assistant: Record<string, string> = {
     "Now the cables between them.": "والآن الكابلات بينها.",
     "Finally, a ping from {v0} to {v1} to prove the network works.": "وأخيراً، أمر ping من {v0} إلى {v1} لإثبات أن الشبكة تعمل.",
     "Gladly! What should I teach you? For example Python, SQL, networking, AWS, Docker or building a computer. Say \"show me\" and I will do it in the real playground.": "بكل سرور! ماذا تريد أن أعلّمك؟ مثلاً بايثون أو SQL أو الشبكات أو AWS أو Docker أو تجميع حاسوب. قل \"أرني\" وسأقوم بذلك في بيئة التدريب الحقيقية.",
+    "Opening your {v0} playground…": "جارٍ فتح بيئة التدريب {v0} الخاصة بك…",
+    "Opening the playground and preparing the demonstration…": "جارٍ فتح بيئة التدريب وتحضير العرض…",
 };
 
 export default assistant;
