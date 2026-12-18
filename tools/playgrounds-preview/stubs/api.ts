@@ -6,7 +6,9 @@ async function call<T>(method: string, base: string, endpoint: string, data?: un
     const local = base.replace(/^https:\/\/(127\.0\.0\.1|localhost)/, 'http://$1');
     const response = await fetch(local.replace(/\/$/, '') + endpoint, {
         method,
-        headers: { Authorization: 'Token preview', 'Content-Type': 'application/json' },
+        // the live AI (`?ai=`) takes the token from `?aitoken=` - never written into this file
+        headers: { Authorization: `Token ${/pythonanywhere/.test(base) ? new URLSearchParams(location.search).get('aitoken') || '' : 'preview'}`,
+                   'Content-Type': 'application/json' },
         body: data === undefined ? undefined : JSON.stringify(data),
     });
     const body = await response.json().catch(() => ({}));

@@ -31,6 +31,7 @@ export type DriveStep =
     | { do: 'run'; text: string; say?: string }
     | { do: 'write'; text: string; say?: string }
     | { do: 'note'; text: string }
+    | { do: 'scroll'; text?: string; say?: string }
     | { do: 'wait'; ms: number };
 
 export interface DriveScript {
@@ -42,6 +43,10 @@ export interface DriveScript {
     net?: string;
     intro: string;
     steps: DriveStep[];
+    /** Screen-grounded mode: she reads the screen and picks ONE action at a time toward this goal. */
+    goal?: string;
+    /** Screen-grounded mode only: what runs if the planner cannot answer (the playground's own verified steps). */
+    fallback?: DriveStep[];
 }
 
 export const MAX_DRIVE_STEPS = 30;
@@ -258,6 +263,7 @@ export function normaliseScript(raw: unknown): DriveScript | null {
             case 'write': return st.text ? [{ do: 'write', text: s(st.text, 2000), say }] : [];
             case 'note': return st.text ? [{ do: 'note', text: s(st.text, 200) }] : [];
             case 'wait': return [{ do: 'wait', ms: Math.max(200, Math.min(4000, Number(st.ms) || 800)) }];
+            case 'scroll': return [{ do: 'scroll', text: st.text ? s(st.text, 80) : undefined, say }];
             default: return [];
         }
     }).slice(0, MAX_DRIVE_STEPS);
@@ -268,7 +274,8 @@ export function normaliseScript(raw: unknown): DriveScript | null {
 
 /** The prompt section that teaches her to operate the real tools. */
 export function drivingPrompt(): string {
-    const pgs = PLAYGROUNDS.map(p => `${p.id} (panes: ${[p.pane, p.console?.tool, p.portal?.tool].filter(Boolean).join(' / ')}${p.portal ? `; portal menu: ${p.portal.map.nav.slice(0, 10).join(', ')}` : ''})`).join('\n  ');
+    const pgs = Object.entries(SYNONYMS).filter(([id]) => PLAYGROUND_ID_RE.test(id))
+        .map(([id, words]) => `${id}: ${words.split(' ').slice(0, 6).join(' ')}`).join('\n  ');
     return `OPERATING REAL TOOLS - when the reader asks you to SHOW something, give an example in a
 tool, solve a step, build a network or assemble hardware, add "drive" to your JSON. You then
 operate the student's REAL playground on screen with a visible cursor (they watch):
@@ -281,7 +288,8 @@ operate the student's REAL playground on screen with a visible cursor (they watc
   Playgrounds:
   ${pgs}
   "page" = the application the reader has open right now (use its visible labels).
-  Use only real commands for that tool. 3-15 steps.`;
+  Use only real commands for that tool. 3-15 steps. ONLY drive the playground the question is about; if no
+  playground fits the question, do NOT add "drive" at all.`;
 }
 
 
@@ -300,7 +308,7 @@ const SYNONYMS: Record<string, string> = {
     'play-azure': 'azure microsoft cloud vm entra arm bicep أزور ازور',
     'play-cloudops': 'servicenow cloud operations incident change itsm',
     'play-terraform': 'terraform hcl infrastructure as code iac',
-    'play-sql': 'sql sqlite query select join database قاعدة استعلام',
+    'play-sql': 'sql sqlite select join database قاعدة استعلام',
     'play-postgres': 'postgres postgresql pgadmin psql',
     'play-snowflake': 'snowflake warehouse snowsight',
     'play-lakehouse': 'lakehouse delta iceberg lake parquet',
@@ -319,7 +327,7 @@ const SYNONYMS: Record<string, string> = {
     'play-chef': 'chef cookbook recipe knife',
     'play-qa': 'qa testing selenium testrail postman bug test case',
     'play-sre': 'sre prometheus grafana slo alert incident reliability',
-    'play-soc': 'soc siem xdr sentinel kql splunk security analyst',
+    'play-soc': 'soc kql defender xdr sentinel siem splunk advanced hunting security analyst incident alert microsoft defender',
     'play-roblox': 'roblox luau studio',
     'play-python': 'python compiler interpreter script بايثون',
     'play-web': 'html css javascript web page',
@@ -350,6 +358,12 @@ const GENERIC = new Set(['the', 'and', 'for', 'with', 'how', 'what', 'show', 'se
     'can', 'you', 'it', 'this', 'that', 'do', 'use', 'help', 'explain', 'about', 'want', 'playground', 'tool', 'tools', 'studio', 'data', 'web',
     'cloud', 'code', 'app', 'microsoft', 'management', 'operations', 'workstation', 'developer']);
 
+const WEAK = new Set(['query', 'queries', 'server', 'model', 'test', 'testing', 'app', 'mobile', 'page', 'script', 'pipeline', 'cloud',
+    'container', 'incident', 'alert', 'notebook', 'lake', 'stream', 'packet', 'agent', 'messages', 'code', 'deployment', 'security', 'build', 'pc']);
+
+/** Every playground the assistant knows, with no network: matching must never depend on a list that failed to load. */
+export const STATIC_ROWS: PgRow[] = Object.keys(SYNONYMS).map(id => ({ id, title: id.replace(/^play-/, '').replace(/-/g, ' '), tools: [] }));
+
 /** The playground a question is about, or null. A tool name or a strong synonym must appear. */
 export function matchPlayground(question: string, rows: PgRow[]): PgRow | null {
     const q = ` ${tokensOf(question).join(' ')} `;
@@ -357,9 +371,9 @@ export function matchPlayground(question: string, rows: PgRow[]): PgRow | null {
     for (const r of rows) {
         const phrases = new Set<string>([...tokensOf(`${SYNONYMS[r.id] || ''} ${r.title} ${r.track || ''}`).filter(w => !GENERIC.has(w))]);
         let s = 0;
-        // the tool's own name (the first synonym) is a strong hit at any length: "git", "mcp", "sql"
-        const primary = tokensOf(SYNONYMS[r.id] || r.title)[0] || '';
-        for (const w of phrases) if (q.includes(` ${w} `)) s += w.length >= 4 || w === primary ? 2 : 1;
+        // A distinctive name ("kql", "git", "defender") is a strong hit at any length; words
+        // many tools share ("query", "server", "model"...) are weak.
+        for (const w of phrases) if (q.includes(` ${w} `)) s += WEAK.has(w) ? 1 : 2;
         if (/claude code/i.test(question) && r.id === 'play-claude-code') s += 3;
         if (/claude api|messages api/i.test(question) && r.id === 'play-claude-api') s += 3;
         if (s > score) { score = s; best = r; }
@@ -437,4 +451,34 @@ export function withPanes(script: DriveScript, row: PgRow, catalogue: Record<str
         out.push(st);
     }
     return { ...script, steps: out.slice(0, MAX_DRIVE_STEPS) };
+}
+
+/** Does the model's chosen playground fit the question? It must be the one the question names, if it names any. */
+export function driveFits(question: string, playground: string | undefined, rows: PgRow[]): boolean {
+    if (!playground) return true;
+    const named = matchPlayground(question, rows.length ? rows : STATIC_ROWS);
+    if (named) return (LINKED_RECORD[named.id] || named.id) === playground;
+    return false; // a question naming no tool gets no demonstration in some random tool
+}
+
+const GUI_WORDS = /\b(gui|graphical|interface|portal|console|dashboard|screen|ui|click|browser|desktop|واجهة|بوابة|图形)\b/i;
+/**
+ * The tool inside the playground that the question names ("Defender XDR",
+ * "Kibana", "ServiceNow", "pgAdmin"...), or - when the question asks for the
+ * graphical interface - the playground's portal. Opened BEFORE she starts, so a
+ * question about a GUI never begins in a console.
+ */
+export function toolFor(question: string, row: PgRow, catalogue: Record<string, PgTool>): PgTool | null {
+    const q = ` ${tokensOf(question).join(' ')} `;
+    const tools = row.tools.map(t => catalogue[t.id]).filter((t): t is PgTool => !!t && t.kind !== 'ai');
+    let best: PgTool | null = null, score = 0;
+    const wantsGui = GUI_WORDS.test(question);
+    for (const t of tools) {
+        const words = tokensOf(t.label).filter(w => w.length > 2 && !GENERIC.has(w));
+        let sc = words.filter(w => q.includes(` ${w} `)).length * 3;
+        if (wantsGui && (t.kind === 'portal' || t.kind === 'gui')) sc += 2;
+        if (!wantsGui && t.kind === 'console' && t.family !== 'shell') sc += 1;
+        if (sc > score) { score = sc; best = t; }
+    }
+    return score >= 2 ? best : null;
 }

@@ -155,6 +155,8 @@ const assistant: Record<string, string> = {
     "Gladly! What should I teach you? For example Python, SQL, networking, AWS, Docker or building a computer. Say \"show me\" and I will do it in the real playground.": "بكل سرور! ماذا تريد أن أعلّمك؟ مثلاً بايثون أو SQL أو الشبكات أو AWS أو Docker أو تجميع حاسوب. قل \"أرني\" وسأقوم بذلك في بيئة التدريب الحقيقية.",
     "Opening your {v0} playground…": "جارٍ فتح بيئة التدريب {v0} الخاصة بك…",
     "Opening the playground and preparing the demonstration…": "جارٍ فتح بيئة التدريب وتحضير العرض…",
+    "I will show you in your {v0} playground, step by step.": "سأريك ذلك في بيئة التدريب {v0} الخاصة بك، خطوة بخطوة.",
+    "I could not plan the next step just now. Press Replay to try again.": "لم أتمكن من تحديد الخطوة التالية الآن. اضغط إعادة التشغيل للمحاولة مجدداً.",
 };
 
 export default assistant;

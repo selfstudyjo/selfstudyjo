@@ -147,6 +147,8 @@ const assistant: Record<string, string> = {
     "Gladly! What should I teach you? For example Python, SQL, networking, AWS, Docker or building a computer. Say \"show me\" and I will do it in the real playground.": "乐意之至！你想让我教你什么？例如 Python、SQL、网络、AWS、Docker 或组装电脑。说“演示给我看”，我会在真实的练习环境中操作。",
     "Opening your {v0} playground…": "正在打开你的 {v0} 练习环境…",
     "Opening the playground and preparing the demonstration…": "正在打开练习环境并准备演示…",
+    "I will show you in your {v0} playground, step by step.": "我会在你的 {v0} 练习环境中一步一步演示给你看。",
+    "I could not plan the next step just now. Press Replay to try again.": "我暂时无法规划下一步。请点击重播再试一次。",
 };
 
 export default assistant;

@@ -223,7 +223,7 @@
       </div>
     </section>
     <AssistantStage v-if="stageShow" :show="stageShow" :speak="speakLesson" :dir="dir"
-                    :autoplay="autoplayId === stageMsgId" @close="closeStage" @done="onLessonDone" />
+                    :autoplay="autoplayId === stageMsgId" :planner="planStep" @close="closeStage" @done="onLessonDone" />
     </div>
   </Teleport>
 </template>
@@ -253,8 +253,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowRight, AudioLines, MousePointerClick, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
-import AssistantStage, { type StageShow } from './AssistantStage.vue';
-import { CLICK_VERIFIED, LINKED_RECORD, PLAYGROUNDS, genericScript, hardwareScript, localDemo, matchPlayground, playgroundContext, withPanes, portalScript, drivingPrompt,
+import AssistantStage, { type Plan, type StageShow } from './AssistantStage.vue';
+import { LINKED_RECORD, genericScript, hardwareScript, localDemo, matchPlayground, playgroundContext, withPanes, toolFor, normaliseScript, driveFits, STATIC_ROWS, drivingPrompt,
     type DriveScript, type PgRow, type PgTool } from '@/utils/realDemos';
 import { labsService } from '@/services/labs.service';
 import { LINKED as LINKED_PLAYGROUNDS } from '@/utils/playgrounds';
@@ -740,8 +740,9 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
             reply = parseReply(await assistantService.ask(turns, 1800));
         }
         if (!reply.say || REFUSAL_RE.test(reply.say)) return null;
+        const drive = reply.drive && driveFits(question, reply.drive.playground, lastRows) ? reply.drive : null;
         return { say: reply.say, action: resolveAction(reply.action, actionContext.value), lesson: reply.lesson,
-                 hadHits: passages.length > 0, drive: reply.drive || null };
+                 hadHits: passages.length > 0, drive };
     })();
     pendingAi.set(key, job);
     job.catch(() => null).finally(() => setTimeout(() => pendingAi.delete(key), 30000));
@@ -787,10 +788,67 @@ async function deliver(text: string, action: ResolvedAction | null, lesson: Less
 /* --------------------------- the real playgrounds --------------------------- */
 let pgRowsP: Promise<PgRow[]> | null = null;
 let pgToolsP: Promise<Record<string, PgTool>> | null = null;
+/** Matching never depends on the list loading: every known playground is always a candidate. */
+let lastRows: PgRow[] = STATIC_ROWS;
+function withStatic(rows: PgRow[]): PgRow[] {
+    const have = new Set(rows.map(r => r.id));
+    return [...rows, ...STATIC_ROWS.filter(r => !have.has(r.id))];
+}
+/** The playground and context the stage's planner is working in. */
+let planCtx: { record: string; context: string; onPage: boolean } | null = null;
+
+/**
+ * ONE step at a time, from what is ON the screen: she may only click/type labels
+ * that the snapshot lists, and her "say" must describe exactly that action.
+ */
+async function planStep(goal: string, screen: string, history: string[]): Promise<Plan> {
+    const ctx = planCtx;
+    if (!ctx) return null;
+    const sys = `You are ${t(cast.value.name)}, a patient teacher, operating the student's REAL ${ctx.record} playground on screen while they watch.
+Answer in the reader's language. GOAL (the student's request): ${goal}
+
+${ctx.context}
+
+RULES:
+- Choose exactly ONE next action, using ONLY labels that appear in THE SCREEN below (exact text).
+- To open a tool: {"do":"tab","text":"<tab label>"}. Buttons/links: {"do":"click","text":"<label>"}.
+  Fields: {"do":"type","field":"<the quoted field name only>","text":"<value>"}. Dropdowns: {"do":"select","field":"<name>","text":"<option>"}.
+  Typing REPLACES what a field holds. For a query or code box, "write" is best: {"do":"write","text":"<query>"}, then click its Run button.
+  A console: {"do":"run","text":"<one real command>"}. A code/query editor: {"do":"write","text":"<code>"} then click Run.
+  Not visible? {"do":"scroll"} or {"do":"scroll","text":"<label further down>"}.
+- "say" = 1-2 short sentences describing exactly THIS action and why, as you do it (never describe a different step).
+- If the student names a product or screen (e.g. "Defender XDR", "Kibana", "pgAdmin", "the portal", "GUI"), STAY in
+  THAT tool and find the feature through its own menus (e.g. Defender XDR -> Advanced hunting). Do not switch to
+  another tool or a console unless they asked for it.
+- Never press Clear, Delete, Reset, Remove or Close unless the student asked for it.
+- When a form or wizard opens, fill its important fields one by one (name, type, size...) and explain each,
+  THEN press the button that submits it (Save, Create, Apply, Launch, OK). Never submit an empty form, and never
+  finish while a form you filled is still unsaved.
+- After running something, read the result on the screen and explain it before moving on.
+- If the previous action was NOT FOUND, pick a label that IS on the screen.
+- When the goal has been fully shown, reply with "step": null, "done": true and a short summary in "say".
+Reply ONLY JSON: {"say": "...", "step": {...} | null, "done": false}`;
+    const user = `DONE SO FAR:
+${history.slice(-10).join('\n') || '(nothing yet)'}
+
+THE SCREEN NOW:
+${screen}`;
+    try {
+        const raw = await assistantService.ask([{ role: 'system', content: sys }, { role: 'user', content: user }], 700);
+        const blob = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+        const j = JSON.parse(blob) as { say?: unknown; step?: unknown; done?: unknown };
+        const say = typeof j.say === 'string' ? j.say.trim() : '';
+        const one = j.step ? normaliseScript({ target: 'page', steps: [j.step] }) : null;
+        const step = one?.steps[0] || null;
+        console.info('[plan]', JSON.stringify(step || 'done').slice(0, 140), '|', say.slice(0, 90));
+        return { say, step, done: !!j.done || !step };
+    } catch (error) { console.info('[planner] no plan:', String((error as Error)?.message || error).slice(0, 160)); return null; }
+}
 function playgroundRows(): Promise<PgRow[]> {
     return pgRowsP || (pgRowsP = labsService.getPlaygrounds()
-        .then(rows => [...(rows as unknown as PgRow[]), ...(LINKED_PLAYGROUNDS as unknown as PgRow[])])
-        .catch(() => { pgRowsP = null; return LINKED_PLAYGROUNDS as unknown as PgRow[]; }));
+        .then(rows => withStatic([...(rows as unknown as PgRow[]), ...(LINKED_PLAYGROUNDS as unknown as PgRow[])]))
+        .catch(() => { pgRowsP = null; return withStatic(LINKED_PLAYGROUNDS as unknown as PgRow[]); }))
+        .then(rows => { lastRows = rows; return rows; });
 }
 function toolCatalogue(): Promise<Record<string, PgTool>> {
     return pgToolsP || (pgToolsP = labsService.getTools()
@@ -856,31 +914,21 @@ async function openPlayground(question: string): Promise<boolean> {
     // steps for THIS question from the playground's real tools and commands.
     let script: DriveScript | null = null;
     if (record === 'play-hardware' && /assembl|build|computer|\bpc\b|حاسوب|كمبيوتر/i.test(question)) script = hardwareScript();
-    const known = PLAYGROUNDS.find(p => p.id === record);
-    if (!script && known?.portal && CLICK_VERIFIED.has(record) && /portal|console|interface|gui|click|screen/i.test(question)) script = portalScript(known, question);
+    // (portal click-recipes are no longer used here: a pre-written path that misses one label leaves the screen
+    // frozen while she keeps talking; the screen-grounded planner below reads the real labels instead)
     let say = '';
+    // SCREEN-GROUNDED by default: she reads the real screen before every action.
     if (!script) {
-        thinking.value = true;
-        const ctx = playgroundContext(row, catalogue, paneLabel);
-        const turns: ChatTurn[] = [
-            { role: 'system', content: `You are ${t(cast.value.name)}, a patient teacher on Self Study Jo, answering in the reader's language.
-${drivingPrompt()}
-
-${ctx}${onPage ? '\nThe reader has this playground OPEN; use target "page".' : ''}
-
-Reply ONLY with JSON: {"say": "<2-4 sentences: the explanation you speak>", "drive": {"target": "${onPage ? 'page' : 'playground'}", ${onPage ? '' : `"playground": "${record}", `}"title": "...", "intro": "<one sentence>", "steps": [...]}}
-Each step's "say" explains what it does and why, simply. Use only this playground's tools and real commands. 4-12 steps.` },
-            ...historyFor(messages.value.filter(m => m.id !== id)).slice(-4).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
-            { role: 'user', content: question },
-        ];
-        try {
-            const raw = await Promise.race([assistantService.ask(turns, 1600),
-                new Promise<string>((_r, no) => setTimeout(() => no(new Error('slow')), 14000))]);
-            const parsed = parseReply(raw);
-            const d = parsed.drive || null;
-            if (d && d.steps.length && (onPage || d.playground === record)) { script = withPanes(d, row, catalogue, paneLabel); say = parsed.say; }
-        } catch { /* the playground's own commands below */ }
-        thinking.value = false;
+        planCtx = { record, context: playgroundContext(row, catalogue, paneLabel), onPage };
+        // open the tool the question names first (e.g. the Defender XDR portal), then she plans
+        const tool = toolFor(question, row, catalogue);
+        script = { title: tool ? `${row.title}: ${tool.label}` : row.title, target: onPage ? 'page' : 'playground',
+                   playground: onPage ? undefined : record, intro: '',
+                   steps: tool ? [{ do: 'tab', text: paneLabel(tool.family) }, { do: 'tab', text: tool.label }] : [],
+                   fallback: genericScript(row, catalogue, paneLabel, record).steps, goal: question };
+        msg.content = t('I will show you in your {v0} playground, step by step.', { v0: row.title });
+        msg.drive = script;
+        return true;
     }
     if (!script) script = genericScript(row, catalogue, paneLabel, record);
     if (onPage) { script.target = 'page'; script.playground = undefined; }

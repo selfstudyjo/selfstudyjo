@@ -5,6 +5,7 @@ const api = (new URLSearchParams(location.search).get('api') || 'http://127.0.0.
 export const serviceRegistry = {
     getRandomLabReplica: async () => api,
     getLabReplicas: async () => [api],
-    getRandomAiReplica: async () => api,
+    // `?ai=<app 27 replica>` reaches the live AI (with `?aitoken=`, local runs only)
+    getRandomAiReplica: async () => new URLSearchParams(location.search).get('ai') || api,
     getRandomReplica: async () => api,
 };

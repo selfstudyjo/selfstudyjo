@@ -34,7 +34,7 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
-import { PLAYGROUNDS, withPanes, genericScript, hardwareScript, localDemo, matchPlayground, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
+import { PLAYGROUNDS, withPanes, toolFor, STATIC_ROWS, driveFits, genericScript, hardwareScript, localDemo, matchPlayground, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
 import { resolve } from 'node:path';
 
 import {
@@ -1161,6 +1161,14 @@ section('Every playground (matchPlayground / genericScript)');
         ['set up a network with a router', 'netsim-studio'], ['carla self driving', 'self-driving-studio']];
     const wrong = asks.filter(([q, id]) => matchPlayground(q, rows)?.id !== id).map(([q, id]) => `${q} -> ${matchPlayground(q, rows)?.id} (want ${id})`);
     check('a question naming any tool finds that tool\'s playground', wrong.length === 0, wrong);
+    const kqlQ = 'help me to learn how to run kql query on Microsoft Defender xdr graphical user interface';
+    check('"run a KQL query in Microsoft Defender XDR" opens the SOC playground, not SQL (the reported case)', matchPlayground(kqlQ, rows)?.id === 'play-soc', matchPlayground(kqlQ, rows)?.id);
+    check('...with no playground list loaded at all (offline matching)', matchPlayground(kqlQ, STATIC_ROWS)?.id === 'play-soc');
+    check('...and the Defender XDR portal is opened before she plans', toolFor(kqlQ, { id: 'play-soc', title: 'SOC', tools: [{ id: 'soc' }, { id: 'soc_kql' }, { id: 'sentinel' }] }, {
+        soc: { id: 'soc', label: 'SOC Analyst Console', kind: 'console', family: 'soc' }, soc_kql: { id: 'soc_kql', label: 'Logs (KQL)', kind: 'query', family: 'soc' },
+        sentinel: { id: 'sentinel', label: 'Microsoft Defender XDR / Sentinel', kind: 'portal', family: 'soc' } })?.id === 'sentinel');
+    check('an AI choice of an unrelated playground is refused (KQL question, hardware demo)', !driveFits(kqlQ, 'play-hardware', rows) && driveFits(kqlQ, 'play-soc', rows));
+    check('"set up SQL with text" is SQL, never hardware', matchPlayground('set up SQL with text', rows)?.id === 'play-sql');
     check('a question about no tool opens nothing', matchPlayground('how many certificates do I have', rows) === null && matchPlayground('hello', rows) === null);
     const cat = { awscli: { id: 'awscli', label: 'AWS CLI', kind: 'console', family: 'aws' }, aws_console: { id: 'aws_console', label: 'AWS Management Console', kind: 'portal', family: 'aws' } };
     const g = genericScript({ id: 'play-aws', title: 'AWS', tools: [{ id: 'awscli' }, { id: 'aws_console' }], try: [{ tool: 'awscli', line: 'aws s3 ls' }] }, cat, f => f.toUpperCase());

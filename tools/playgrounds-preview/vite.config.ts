@@ -24,7 +24,7 @@ export default defineConfig({
     name: 'sfs-playgrounds-stubs',
     enforce: 'pre',
     resolveId(source: string, importer?: string) {
-      if (!importer || !/labs\.service\.ts$/.test(importer.split('?')[0])) return null;
+      if (!importer || !/(labs|assistant)\.service\.ts$/.test(importer.split("?")[0])) return null;
       if (source === './api') return path.resolve(__dirname, 'stubs/api.ts');
       if (source === './config') return path.resolve(__dirname, 'stubs/config.ts');
       return null;

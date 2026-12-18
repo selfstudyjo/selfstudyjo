@@ -61,8 +61,8 @@ import { useRouter } from 'vue-router';
 import { ExternalLink, Lock, RotateCcw, Square, X } from 'lucide-vue-next';
 import TeachBoard from './TeachBoard.vue';
 import type { Lesson } from '@/utils/teachLesson';
-import type { DriveScript } from '@/utils/realDemos';
-import { UiDriver, findByText } from '@/utils/uiDriver';
+import type { DriveScript, DriveStep } from '@/utils/realDemos';
+import { UiDriver, findByText, screenSnapshot } from '@/utils/uiDriver';
 import { useAuthStore } from '@/store/auth';
 import { t } from '@/i18n/runtime';
 import '@/assets/css/netsim.css';
@@ -75,7 +75,9 @@ export type StageShow =
     | { kind: 'lesson'; title: string; lesson: Lesson; script?: undefined }
     | { kind: 'playground' | 'netsim' | 'page'; title: string; script: DriveScript; lesson?: undefined };
 
-const props = defineProps<{ show: StageShow; speak: (text: string) => Promise<void>; dir?: string; autoplay?: boolean }>();
+export type Plan = { say: string; step: DriveStep | null; done: boolean } | null;
+export type Planner = (goal: string, screen: string, history: string[]) => Promise<Plan>;
+const props = defineProps<{ show: StageShow; speak: (text: string) => Promise<void>; dir?: string; autoplay?: boolean; planner?: Planner }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'done'): void }>();
 
 const authStore = useAuthStore();
@@ -122,13 +124,20 @@ async function runScript() {
     status.value = '';
     try {
         if (props.show.kind === 'netsim') { await runNetwork(script, mine); return; }
-        if (!script.steps.length) { status.value = t('Opening the playground and preparing the demonstration…'); return; }
+        if (!script.steps.length && !script.goal) { status.value = t('Opening the playground and preparing the demonstration…'); return; }
         if (props.show.kind === 'playground' && !canUseLabs.value) { await props.speak(script.intro); return; }
         const driver = new UiDriver(driverRoot, hooks(mine));
         // a cold replica answers the playground's first request in ~20 s: wait for the workbench
         if (props.show.kind === 'playground') {
             const ready = await waitFor(() => bodyEl.value?.querySelector('.sl-bench__tab'), 30000, mine);
             if (!ready) { status.value = t('The playground did not open in time. Try Replay in a moment.'); return; }
+        }
+        if (script.goal && props.planner) {
+            for (const st of script.steps) { if (mine !== run) return; await driver.step(st); }   // open the named tool
+            if (await runAgent(script.goal, driver, mine)) return;
+            // the planner unreachable: the playground's own verified steps
+            for (const st of script.fallback || []) { if (mine !== run) return; await driver.step(st); }
+            return;
         }
         if (script.intro) await props.speak(script.intro);
         let missed = 0;
@@ -141,6 +150,67 @@ async function runScript() {
     } finally {
         if (mine === run) { running.value = false; setTimeout(() => { if (mine === run) cursorOn.value = false; }, 1500); emit('done'); }
     }
+}
+
+/**
+ * SCREEN-GROUNDED: she reads what is actually on the screen, chooses ONE action
+ * using its real labels, says it WHILE doing it, and plans the next step while
+ * she is still talking. Her words and her clicks are the same thing, step by step.
+ */
+async function runAgent(goal: string, driver: UiDriver, mine: number): Promise<boolean> {
+    const history: string[] = [];
+    let failures = 0, planned = 0, lastWrite = false, ranAfterWrite = true;
+    let planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+    for (let turn = 0; turn < 18 && mine === run; turn++) {
+        const plan = await planP.catch(() => null);
+        if (mine !== run) return true;
+        if (!plan) {
+            if (++failures > 1) { if (planned) status.value = t('I could not plan the next step just now. Press Replay to try again.'); return planned > 0; }
+            planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+            continue;
+        }
+        planned++;
+        const tries = plan.step ? history.filter(h => h.startsWith(JSON.stringify(plan.step).slice(0, 160))).length : 0;
+        if (plan.step && tries >= 2) {
+            // the same action twice already, and the screen did not move: she must choose something else
+            history.push(`REFUSED ${JSON.stringify(plan.step).slice(0, 120)} - already tried ${tries} times without effect. Do something different, or finish with a summary.`);
+            planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+            continue;
+        }
+        const speech = plan.say ? props.speak(plan.say) : Promise.resolve();
+        if (plan.step) {
+            const step = { ...plan.step, say: undefined } as DriveStep;
+            const before = screenSnapshot(driverRoot());
+            const ok = await driver.step(step);
+            if (step.do === 'write' && ok) { lastWrite = true; ranAfterWrite = false; }
+            if ((step.do === 'click' || step.do === 'tab') && /^run\b|execute/i.test(step.text) && ok) ranAfterWrite = true;
+            await new Promise(r => setTimeout(r, 500));
+            const changed = screenSnapshot(driverRoot()) !== before;
+            const key = JSON.stringify(plan.step);
+            const repeated = history.some(h => h.startsWith(key.slice(0, 160)));
+            history.push(`${key.slice(0, 160)} -> ${!ok ? 'NOT FOUND on the screen (use a label from the screen, or scroll)'
+                : changed ? 'done' : repeated ? 'done, but the screen did NOT change again - do not repeat it; explain what is on the screen or finish'
+                : 'done (the screen did not visibly change)'}`);
+            if (!ok) console.info('[stage] could not show', JSON.stringify(plan.step).slice(0, 120));
+        }
+        if (plan.done || !plan.step) {
+            // Written but never run? Run it, and explain the FRESH result before finishing.
+            if (lastWrite && !ranAfterWrite) {
+                await speech;
+                ranAfterWrite = true;
+                await driver.step({ do: 'click', text: 'Run' });
+                history.push('{"do":"click","text":"Run"} -> done (the query/code you wrote has now been run; explain the result on the screen)');
+                await new Promise(r => setTimeout(r, 900));
+                planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+                continue;
+            }
+            await speech; return true;
+        }
+        await new Promise(r => setTimeout(r, 450));
+        planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+        await speech;
+    }
+    return true;
 }
 
 function waitFor<T>(find: () => T | null | undefined, ms: number, mine: number): Promise<T | null> {
