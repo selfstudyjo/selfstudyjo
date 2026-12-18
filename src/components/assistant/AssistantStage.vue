@@ -250,7 +250,12 @@ async function runNetwork(script: DriveScript, mine: number) {
         const keep = { topology: topo.cloneTopology(store.topology), project: store.project, dirty: store.dirty };
         netsimSaved = { restore: () => { store.openTopology(keep.topology, keep.project); store.dirty = keep.dirty; store.rebuildSimulator(); } };
     }
-    const params = quick.parseNetworkRequest(script.net || '') || quick.parseNetworkRequest('2 PCs and a switch connected to a router')!;
+    // "two devices" / "3 computers" -> PCs on a switch, which is what a beginner means
+    const words: Record<string, string> = { two: '2', three: '3', four: '4', five: '5', six: '6' };
+    const ask = (script.net || '').replace(/\b(two|three|four|five|six|\d+)\s+(devices|computers|machines|hosts|pcs)\b/i,
+        (_m, n) => `${words[n.toLowerCase()] || n} PCs and a switch`);
+    const params = quick.parseNetworkRequest(ask) || quick.parseNetworkRequest('2 PCs and a switch')
+        || quick.parseNetworkRequest('2 PCs and a switch connected to a router')!;
     const built = topo.topologyFromAiSpec(quick.buildQuickSpec(params));
     if (!built.ok || !built.topology) { status.value = t('That network could not be built.'); return; }
     const full = built.topology;

@@ -313,7 +313,7 @@ const SYNONYMS: Record<string, string> = {
     'play-snowflake': 'snowflake warehouse snowsight',
     'play-lakehouse': 'lakehouse delta iceberg lake parquet',
     'play-airflow-dbt': 'airflow dag dbt orchestration',
-    'play-streaming': 'kafka flink streaming stream topic',
+    'play-streaming': 'kafka flink streaming stream',
     'play-dataquality': 'data quality great expectations datahub feast lineage',
     'play-bigdata': 'hadoop hive spark hdfs mapreduce big data',
     'play-fabric': 'fabric microsoft fabric lakehouse notebook dax power bi',
@@ -344,7 +344,7 @@ const SYNONYMS: Record<string, string> = {
     'play-manage': 'jira management team scrum sprint',
     'play-wireshark': 'wireshark pcap packet capture',
     'play-hardware': 'hardware computer pc motherboard cpu ram gpu assemble build a pc حاسوب كمبيوتر',
-    'netsim-studio': 'network router switch subnet vlan topology lan ping شبكة',
+    'netsim-studio': 'network networking router switch subnet vlan topology lan wan ping dhcp dns cisco ipv4 ipv6 شبكة شبكات',
     'self-driving-studio': 'self driving carla autonomous car vehicle',
     'hardware-studio': 'hardware studio',
 };
@@ -364,21 +364,55 @@ const WEAK = new Set(['query', 'queries', 'server', 'model', 'test', 'testing', 
 /** Every playground the assistant knows, with no network: matching must never depend on a list that failed to load. */
 export const STATIC_ROWS: PgRow[] = Object.keys(SYNONYMS).map(id => ({ id, title: id.replace(/^play-/, '').replace(/-/g, ' '), tools: [] }));
 
-/** The playground a question is about, or null. A tool name or a strong synonym must appear. */
+/**
+ * Product names and topics that are several words long. A phrase is the strongest
+ * evidence there is ("network simulator", "cisco packet tracer", "advanced hunting"),
+ * matched on stemmed words, so "networking simulator" counts too.
+ */
+const PHRASES: Record<string, string[]> = {
+    'netsim-studio': ['network simulator', 'networking simulator', 'packet tracer', 'cisco packet tracer', 'gns3', 'small network',
+        'build a network', 'set up a network', 'networking', 'computer network', 'ip address', 'subnet mask', 'default gateway', 'osi model', 'tcp ip'],
+    'self-driving-studio': ['self driving', 'driving simulator', 'carla simulator', 'autonomous driving'],
+    'play-soc': ['advanced hunting', 'microsoft defender', 'defender xdr', 'microsoft sentinel', 'kql query'],
+    'play-claude-code': ['claude code'], 'play-claude-api': ['claude api', 'messages api', 'anthropic api'],
+    'play-dataquality': ['great expectations', 'data quality'], 'play-cloudops': ['cloud operations'],
+    'play-webdev': ['web developer', 'developer workstation'], 'play-sre': ['site reliability', 'error budget'],
+    'play-mcp': ['model context protocol'], 'play-hardware': ['build a pc', 'assemble a computer', 'computer hardware', 'pc parts'],
+    'play-streaming': ['kafka topic', 'kafka topics', 'apache kafka', 'apache flink'], 'play-bigdata': ['apache spark', 'apache hive'],
+    'play-web': ['html page', 'web page', 'css flexbox'], 'play-manage': ['team management', 'scrum board'],
+};
+/** Words that say WHAT THE READER WANTS, never which tool: they must not pick a playground. */
+const IGNORE = new Set(['topic', 'topics', 'basic', 'basics', 'learn', 'explain', 'example', 'examples', 'show', 'teach', 'lesson', 'simulator',
+    'simulation', 'want', 'please', 'okay', 'then', 'after', 'first', 'help', 'tool', 'tools', 'playground', 'environment', 'lab', 'open',
+    'practice', 'real', 'small', 'simple', 'how', 'what', 'step', 'steps', 'consist', 'consisting', 'device', 'devices']);
+const stemWord = (w: string) => (w.length >= 5 && /^[a-z]+$/.test(w)
+    ? (['ations', 'ation', 'ings', 'ing', 'ies', 'ed', 'es', 's'].reduce((x, suf) => (x !== w ? x : w.endsWith(suf) && w.length - suf.length >= 3
+        ? (suf === 'ies' ? w.slice(0, -3) + 'y' : w.slice(0, -suf.length)) : x), w)) : w);
+const stemmed = (s: string) => tokensOf(s).map(stemWord);
+
+/**
+ * The playground a question is about, or null. Evidence, strongest first: a known
+ * multi-word name (5), a distinctive tool word (2), a shared word (1). Words that
+ * only say what the reader wants (topic, learn, simulator...) count for nothing,
+ * and a question with only weak evidence opens nothing.
+ */
 export function matchPlayground(question: string, rows: PgRow[]): PgRow | null {
-    const q = ` ${tokensOf(question).join(' ')} `;
-    let best: PgRow | null = null, score = 0;
-    for (const r of rows) {
-        const phrases = new Set<string>([...tokensOf(`${SYNONYMS[r.id] || ''} ${r.title} ${r.track || ''}`).filter(w => !GENERIC.has(w))]);
-        let s = 0;
-        // A distinctive name ("kql", "git", "defender") is a strong hit at any length; words
-        // many tools share ("query", "server", "model"...) are weak.
-        for (const w of phrases) if (q.includes(` ${w} `)) s += WEAK.has(w) ? 1 : 2;
-        if (/claude code/i.test(question) && r.id === 'play-claude-code') s += 3;
-        if (/claude api|messages api/i.test(question) && r.id === 'play-claude-api') s += 3;
-        if (s > score) { score = s; best = r; }
-    }
-    return score >= 2 ? best : null;
+    const qs = stemmed(question);
+    const q = ` ${qs.join(' ')} `;
+    const scored = rows.map(r => {
+        let s = 0, strong = false;
+        for (const ph of PHRASES[r.id] || []) {
+            if (q.includes(` ${stemmed(ph).join(' ')} `)) { s += 5; strong = true; }
+        }
+        const words = new Set(stemmed(`${SYNONYMS[r.id] || ''} ${r.title} ${r.track || ''}`)
+            .filter(w => !GENERIC.has(w) && !IGNORE.has(w)));
+        for (const w of words) {
+            if (!q.includes(` ${w} `)) continue;
+            if (WEAK.has(w)) s += 1; else { s += 2; strong = true; }
+        }
+        return { r, s, strong };
+    }).filter(x => x.strong && x.s >= 2).sort((a, b) => b.s - a.s);
+    return scored[0]?.r || null;
 }
 
 export function paneOf(tool: PgTool): string { return tool.family; }

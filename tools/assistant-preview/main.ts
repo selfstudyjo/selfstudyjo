@@ -131,6 +131,8 @@ if (state) {
             : state === 'demo' || state === 'full' ? 'Show me how to make my first git commit'
             : state === 'azure' ? 'Show me how to create a VM in the Azure portal'
             : state === 'net' ? 'Build me a small network with a router, a switch and 3 PCs'
+            : state === 'net2' ? 'Okay, I want to learn basic networking topic. Please explain and then after explaining, show me example on the simulator.'
+            : state === 'two' ? 'open the network simulator and create a small network consisting of two devices'
             : state === 'vague' ? 'actually I want to teach me'
             : state === 'py' ? 'I want to see real example on python compiler here'
             : 'Show me my quiz results';

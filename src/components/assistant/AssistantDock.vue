@@ -786,6 +786,8 @@ async function deliver(text: string, action: ResolvedAction | null, lesson: Less
 }
 
 /* --------------------------- the real playgrounds --------------------------- */
+const EXPLAIN_FIRST = /\b(explain|teach|learn|what is|what are|tell me about|understand)\b|اشرح|علمني|تعلم|讲解|解释/i;
+const SHOW_AFTER = /\b(show|example|demo|simulator|playground|practice|try it|in action)\b|أرني|مثال|محاكي|演示|示例/i;
 let pgRowsP: Promise<PgRow[]> | null = null;
 let pgToolsP: Promise<Record<string, PgTool>> | null = null;
 /** Matching never depends on the list loading: every known playground is always a candidate. */
@@ -967,6 +969,17 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     // 1. THE REAL PLAYGROUND: a question about any tool opens that tool's own
     // playground on the stage and she works in it while she explains. Never a
     // drawing of a tool - the student's real environment.
+    // "Explain X, then show me on the simulator": the explanation FIRST, then the playground.
+    if (EXPLAIN_FIRST.test(question) && SHOW_AFTER.test(question) && matchPlayground(question, await playgroundRows())) {
+        thinking.value = true;
+        try {
+            const out = await fetchAi(question, prior, localDecision(question));
+            if (out?.say) await deliver(out.say, out.action, null);
+        } catch { /* the demonstration still follows */ }
+        thinking.value = false;
+        await openPlayground(question);
+        return;
+    }
     if (await openPlayground(question)) return;
 
     // 2. THE SELF-STUDY ML JSON MODEL: milliseconds, no network.
