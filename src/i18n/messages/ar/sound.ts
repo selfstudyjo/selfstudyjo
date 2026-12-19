@@ -22,6 +22,8 @@ const sound: Catalogue = {
     '4 GB of memory. 8 GB of memory recommended to run the AI on your own computer.': 'ذاكرة 4 غيغابايت. يُنصح بـ 8 غيغابايت لتشغيل الذكاء الاصطناعي على حاسوبك.',
     'The download comes with a paid AI plan. The app needs no account: signing in only adds the Self-Study online AI and the recorded sound packs.': 'التنزيل متاح مع خطة ذكاء اصطناعي مدفوعة. لا يحتاج التطبيق إلى حساب: تسجيل الدخول يضيف فقط ذكاء Self-Study عبر الإنترنت وحزم الأصوات المسجلة.',
     'Your music, sounds, voice samples and readers stay on your computer. Sounds go to GitHub or GitLab only when you upload them, with your own token.': 'تبقى موسيقاك وأصواتك وعينات صوتك وقرّاؤك على حاسوبك. لا تذهب الأصوات إلى GitHub أو GitLab إلا عندما ترفعها بنفسك، برمزك الخاص.',
+    'A full studio workspace': 'مساحة عمل استوديو متكاملة',
+    'A multi-track timeline, a mixer console with faders and meters, a batch export manager, MIDI import and export, undo and redo, auto-save, DAISY audiobooks and repository history and branches.': 'خط زمني متعدد المسارات، ولوحة مزج بمنزلقات ومقاييس، ومدير تصدير دفعي، واستيراد وتصدير MIDI، وتراجع وإعادة، وحفظ تلقائي، وكتب DAISY الصوتية، وسجل المستودع وفروعه.',
 };
 
 export default sound;

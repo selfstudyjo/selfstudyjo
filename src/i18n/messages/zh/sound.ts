@@ -21,6 +21,8 @@ const sound: Catalogue = {
     '4 GB of memory. 8 GB of memory recommended to run the AI on your own computer.': '4 GB 内存。在自己电脑上运行 AI 建议 8 GB 内存。',
     'The download comes with a paid AI plan. The app needs no account: signing in only adds the Self-Study online AI and the recorded sound packs.': '下载随付费 AI 套餐提供。应用无需账户：登录只会增加 Self-Study 在线 AI 和录音音效包。',
     'Your music, sounds, voice samples and readers stay on your computer. Sounds go to GitHub or GitLab only when you upload them, with your own token.': '你的音乐、声音、声音样本和朗读者都保存在你的电脑上。只有当你用自己的令牌上传时，声音才会发送到 GitHub 或 GitLab。',
+    'A full studio workspace': '完整的工作室环境',
+    'A multi-track timeline, a mixer console with faders and meters, a batch export manager, MIDI import and export, undo and redo, auto-save, DAISY audiobooks and repository history and branches.': '多轨时间线、带推子和电平表的调音台、批量导出管理器、MIDI 导入导出、撤销与重做、自动保存、DAISY 有声书，以及仓库历史与分支。',
 };
 
 export default sound;

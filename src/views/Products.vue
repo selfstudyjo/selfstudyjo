@@ -776,7 +776,7 @@ const catalogue = computed<Array<{
   },
   {
     id: 'sound' as ProductId,
-    name: 'Self-Study Sound',
+    name: 'Self-Study Sound Studio',
     eyebrow: t('Desktop app · Windows, macOS and Linux'),
     lead: t('A complete sound studio: compose music in any style with world instruments, generate natural sounds and sound effects, create reader voices for audiobooks, and edit any audio with effects - by hand or with AI.'),
     features: [
@@ -786,6 +786,7 @@ const catalogue = computed<Array<{
       { title: t('Voices and readers for e-readers'), text: t('Read any text aloud with your computer voices or free neural voices, choose a reader style (narrator, child, giant, radio...), or create a new reader from a voice sample. Export audiobooks with chapters (M4B) or MP3.') },
       { title: t('Effects and editing'), text: t('Echo, reverb, hall, cave, chorus, distortion, 8-bit, filters, pitch, speed, reverse, robot and telephone voices. Trim, fit to an exact length, and mix sounds on top.') },
       { title: t('Import, export and your own repository'), text: t('Open and save WAV, MP3, M4A, OGG, Opus and FLAC, keep a library on your computer, and store sounds in your GitHub or GitLab repository.') },
+      { title: t('A full studio workspace'), text: t('A multi-track timeline, a mixer console with faders and meters, a batch export manager, MIDI import and export, undo and redo, auto-save, DAISY audiobooks and repository history and branches.') },
     ],
     requirements: [
       t('Windows 10 or 11 (64-bit), macOS 12 or newer (Intel or Apple Silicon), or a 64-bit Linux such as Ubuntu 20.04 or newer.'),
