@@ -775,6 +775,26 @@ const catalogue = computed<Array<{
     privacy: t('Matches and tournaments are saved on your computer. Online play sends only the connection details through SelfStudyJo; the game itself goes straight between the players.'),
   },
   {
+    id: 'sound' as ProductId,
+    name: 'Self-Study Sound',
+    eyebrow: t('Desktop app · Windows, macOS and Linux'),
+    lead: t('A complete sound studio: compose music in any style with world instruments, generate natural sounds and sound effects, create reader voices for audiobooks, and edit any audio with effects - by hand or with AI.'),
+    features: [
+      { title: t('Music from every tradition'), text: t('Oud, qanun, ney, mizmar, darbuka, riq and the dabke drum, with real maqamat and quarter tones, beside piano, strings, guitars, brass, drums, 808s, koto, erhu, sitar, tabla, taiko and more. Dabke, tarab, rap, romantic, rock, jazz, K-pop, Bollywood and 30 other styles.') },
+      { title: t('Ask the AI for a piece of any length'), text: t('Describe the music and choose 30 seconds, 1, 3 or 4 minutes or an exact time. A built-in JSON model composes in milliseconds; an AI on your computer (SelfStudy LM) or online can plan it for you. Every track and note stays editable.') },
+      { title: t('Sound effects and nature'), text: t('Wind, rain, thunder, sea, birds, animals, trees, doors, footsteps, vehicles, gunfire, explosions, game sounds and children laughing - generated at any length, layered into scenes, plus 769 free recorded sounds.') },
+      { title: t('Voices and readers for e-readers'), text: t('Read any text aloud with your computer voices or free neural voices, choose a reader style (narrator, child, giant, radio...), or create a new reader from a voice sample. Export audiobooks with chapters (M4B) or MP3.') },
+      { title: t('Effects and editing'), text: t('Echo, reverb, hall, cave, chorus, distortion, 8-bit, filters, pitch, speed, reverse, robot and telephone voices. Trim, fit to an exact length, and mix sounds on top.') },
+      { title: t('Import, export and your own repository'), text: t('Open and save WAV, MP3, M4A, OGG, Opus and FLAC, keep a library on your computer, and store sounds in your GitHub or GitLab repository.') },
+    ],
+    requirements: [
+      t('Windows 10 or 11 (64-bit), macOS 12 or newer (Intel or Apple Silicon), or a 64-bit Linux such as Ubuntu 20.04 or newer.'),
+      t('4 GB of memory. 8 GB of memory recommended to run the AI on your own computer.'),
+      t('The download comes with a paid AI plan. The app needs no account: signing in only adds the Self-Study online AI and the recorded sound packs.'),
+    ],
+    privacy: t('Your music, sounds, voice samples and readers stay on your computer. Sounds go to GitHub or GitLab only when you upload them, with your own token.'),
+  },
+  {
     id: 'selfstudy-os' as ProductId,
     name: 'SelfStudy OS',
     eyebrow: t('Operating system · KDE Plasma · installs on a 64-bit PC'),
@@ -917,7 +937,7 @@ const wifiSteps = computed(() => [
 
 // The four apps built on the shared desktop kit install the same way; only the file
 // name (artifactName in each package.json) differs.
-const KIT_APPS: Record<string, string> = { office: 'SelfStudy-Office', editor: 'SelfStudy-Text-Editor', 'studio-db': 'SelfStudy-Studio-DB', 'jobs-helper': 'SelfStudy-Jobs-Helper', 'usb-tool': 'SelfStudy-USB-Tool', 'mobile-os-helper': 'SelfStudy-Mobile-OS-Helper', 'app-store': 'SelfStudy-App-Store', elearning: 'SelfStudy-E-Learning', football: 'SelfStudy-Football' };
+const KIT_APPS: Record<string, string> = { office: 'SelfStudy-Office', editor: 'SelfStudy-Text-Editor', 'studio-db': 'SelfStudy-Studio-DB', 'jobs-helper': 'SelfStudy-Jobs-Helper', 'usb-tool': 'SelfStudy-USB-Tool', 'mobile-os-helper': 'SelfStudy-Mobile-OS-Helper', 'app-store': 'SelfStudy-App-Store', elearning: 'SelfStudy-E-Learning', football: 'SelfStudy-Football', sound: 'SelfStudy-Sound' };
 const kitSteps = (id: string) => [
   { os: 'windows', format: '.exe / .msi', commands: [] as string[], steps: [
     t('Download the .exe installer (or the .msi) and run it.'),
