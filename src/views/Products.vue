@@ -401,7 +401,7 @@ import { productsService } from '@/services/products.service';
 import HelperGuide from '@/components/interviewhelper/HelperGuide.vue';
 import {
   CLI_ROUTE_INFO, PRODUCT_IDS, SELFSTUDY_LM, SELFSTUDY_LM_EXTRA, assetDetail, cliInstallCommands, cliRoutesFor, detectOs,
-  formatSize, groupByOs, isProductId, pickAssets, releaseDate, tabFromQuery,
+  ADMIN_PRODUCT_IDS, formatSize, groupByOs, isProductId, pickAssets, releaseDate, tabFromQuery,
   type CliRoute, type Detected, type DownloadAsset, type ProductId, type ProductInfo,
 } from '@/utils/products';
 
@@ -794,6 +794,24 @@ const catalogue = computed<Array<{
     ],
     privacy: t('SelfStudy OS sends nothing about the student anywhere. The AI runs on the computer itself.'),
   },
+  ...(auth.user?.is_admin ? [{
+    id: 'admin-desktop' as ProductId,
+    name: 'Self-Study Admin',
+    eyebrow: t('Admin Applications · Windows, macOS and Linux · administrators only'),
+    lead: t('The operator console as a desktop app: every admin page built natively, the platform jobs scheduled and run on your own computer, and an AI admin assistant that works with local models.'),
+    features: [
+      { title: t('Every console page, native'), text: t('Users, courses, exams, payments, support chat, media, wikis and more, with pictures, previews and confirmation before any change.') },
+      { title: t('Local operations, like Airflow'), text: t('Ping, news, translations, the GitLab backup, extend and reload run on this computer through a queue, with a task graph, clear and mark success or failed.') },
+      { title: t('AI admin assistant'), text: t('Asks a model on your computer or online, shows animated demonstrations, and performs actions only after you confirm.') },
+      { title: t('Runs in the background'), text: t('Closing the window keeps scheduled jobs running in the tray.') },
+    ],
+    requirements: [
+      t('A SelfStudyJo administrator account.'),
+      t('Windows 10 or 11 (64-bit), macOS 12 or newer, or a 64-bit Linux.'),
+      t('Python 3.9 or newer for the local operations; Firefox for the browser jobs.'),
+    ],
+    privacy: t('Credentials for local operations are stored encrypted on your computer.'),
+  }] : []),
 ]);
 
 // How to install Self-Study for Protection, per OS. The commands use the release's
@@ -1034,8 +1052,9 @@ async function load() {
   loadErrorPlans.value = false;
   try {
     const list = await productsService.list(auth.user?.id || '');
+    const admins = auth.user?.is_admin ? await productsService.adminList(auth.user?.id || '') : [];
     const map: Record<string, ProductInfo> = {};
-    for (const p of list) if (isProductId(p.id)) map[p.id] = p;
+    for (const p of [...list, ...admins]) if (isProductId(p.id)) map[p.id] = p;
     infos.value = map;
   } catch (e) {
     const status = e instanceof ApiError ? (e.status || 0) : 0;
@@ -1056,7 +1075,9 @@ async function download(productId: ProductId, asset: DownloadAsset) {
   busy.value = asset.id;
   downloadError.value = '';
   try {
-    const url = await productsService.downloadUrl(auth.user?.id || '', productId, asset.id);
+    const url = ADMIN_PRODUCT_IDS.includes(productId)
+      ? await productsService.adminDownloadUrl(auth.user?.id || '', productId, asset.id)
+      : await productsService.downloadUrl(auth.user?.id || '', productId, asset.id);
     window.location.assign(url);
   } catch {
     downloadError.value = t('Could not start the download. Please try again.');

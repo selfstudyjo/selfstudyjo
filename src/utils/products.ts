@@ -58,7 +58,10 @@ export function hasPaidAiPlan(subs: unknown[]): boolean {
         && ((s?.subscription_type?.features || []) as any[]).some((f) => (f?.name ?? f) === 'ai_feature'));
 }
 
-export const PRODUCT_IDS = ['selfstudycode', 'interview-helper', 'video-editor', 'protection', 'browser', 'vpn', 'wifi', 'office', 'editor', 'studio-db', 'jobs-helper', 'usb-tool', 'mobile-os-helper', 'app-store', 'elearning', 'football', 'selfstudy-os'] as const;
+export const PRODUCT_IDS = ['selfstudycode', 'interview-helper', 'video-editor', 'protection', 'browser', 'vpn', 'wifi', 'office', 'editor', 'studio-db', 'jobs-helper', 'usb-tool', 'mobile-os-helper', 'app-store', 'elearning', 'football', 'selfstudy-os', 'admin-desktop'] as const;
+/** Admin Applications: shown and downloadable only for a signed-in platform administrator
+ *  (app 27 decides on every request; the App Store management page sets the list). */
+export const ADMIN_PRODUCT_IDS: readonly ProductId[] = ['admin-desktop'];
 export type ProductId = typeof PRODUCT_IDS[number];
 
 export type OsId = 'windows' | 'macos' | 'linux' | 'other';

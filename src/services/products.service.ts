@@ -27,6 +27,24 @@ class ProductsService {
         return (r?.products || []).map((p) => ({ ...p, assets: p.assets || [] }));
     }
 
+    /** Admin Applications: app 27 answers 404 unless the user is a platform administrator. */
+    async adminList(userId: string): Promise<ProductInfo[]> {
+        const base = await this.base();
+        try {
+            const r = await apiService.get<{ products?: ProductInfo[] }>(base, '/api/products/admin/', { 'X-User-ID': userId });
+            return (r?.products || []).map((p) => ({ ...p, assets: p.assets || [] }));
+        } catch { return []; }
+    }
+
+    async adminDownloadUrl(userId: string, productId: string, assetId: number): Promise<string> {
+        const base = await this.base();
+        const r = await apiService.post<{ url: string }>(
+            base, `/api/products/${encodeURIComponent(productId)}/admin-download`, { asset: assetId },
+            { 'X-User-ID': userId });
+        if (!r?.url || !/^https:\/\//.test(r.url)) throw new Error('No download link was returned');
+        return r.url;
+    }
+
     /** A signed URL valid for a few minutes. Ask again on every click. */
     async downloadUrl(userId: string, productId: string, assetId: number): Promise<string> {
         const base = await this.base();
