@@ -4,12 +4,26 @@
       <p class="cs-kicker">THE CONFLICT · ROBLOX</p>
       <h1 class="cs-title">{{ $t('Upload a celebration sound') }}</h1>
       <p class="cs-lead">
-        {{ $t('Upload an MP3 (your voice saying a phrase, a cheer, a short tune). It is sent to Roblox, checked by Roblox, and you get a sound ID. In the game open Celebrations (T) > Create your own > ADD A SOUND, paste the ID, test it and use it as the voice or the music.') }}
+        {{ $t('Record your own voice here (with an effect if you like) or upload an audio file (MP3, WAV, OGG). It is sent to Roblox, checked by Roblox, and you get a sound ID. In the game open Celebrations (T) > Create your own > ADD A SOUND, paste the ID, test it and use it as the voice or the music.') }}
       </p>
     </header>
 
     <div class="cs-card">
-      <p v-if="config && !config.configured" class="cs-msg cs-msg--warn">{{ $t('Sound uploads are not set up on the server yet. Please try again later.') }}</p>
+      <p v-if="config && !config.configured" class="cs-msg cs-msg--warn">{{ $t('Uploads to Roblox are not connected yet: the game owner has to add the Roblox Open Cloud key on the server. You can already record and listen; uploading works once it is connected.') }}</p>
+
+      <!-- record your own voice -->
+      <div class="cs-rec">
+        <button type="button" class="cs-btn" :class="{ 'cs-btn--rec': recording }" @click="recording ? stopRec() : startRec()">
+          {{ recording ? $t('■ Stop') + ' (' + recLeft + 's)' : $t('● Record my voice') }}
+        </button>
+        <label class="cs-field cs-field--inline">
+          <span>{{ $t('Effect') }}</span>
+          <select v-model="effect" :disabled="!raw" @change="render">
+            <option v-for="e in VOICE_EFFECTS" :key="e" :value="e">{{ effectNames[e] }}</option>
+          </select>
+        </label>
+      </div>
+      <p class="cs-note">{{ $t('Say your phrase (15 seconds at most). Listen below, try the effects, then upload.') }}</p>
 
       <label class="cs-field">
         <span>{{ $t('Name') }}</span>
@@ -17,9 +31,9 @@
       </label>
 
       <label class="cs-drop" :class="{ 'cs-drop--on': file }">
-        <input ref="picker" type="file" accept=".mp3,audio/mpeg" @change="pick" />
+        <input ref="picker" type="file" accept=".mp3,.wav,.ogg,.flac,audio/*" @change="pick" />
         <span class="cs-drop__icon" aria-hidden="true">🎵</span>
-        <span>{{ file ? file.name : $t('Choose an MP3 file (7 MB at most)') }}</span>
+        <span>{{ file ? file.name : $t('…or choose an audio file: MP3, WAV, OGG (7 MB at most)') }}</span>
       </label>
 
       <audio v-if="previewUrl" class="cs-audio" :src="previewUrl" controls />
@@ -49,6 +63,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { robloxKit as robloxKitService } from '@/services/robloxKit.service';
 import { useI18n } from '@/i18n/runtime';
+import { VOICE_EFFECTS, applyEffect, decodeClip, encodeWav, type VoiceEffect } from '@/utils/audioClip';
 
 const { t } = useI18n();
 const name = ref('');
@@ -61,11 +76,59 @@ const assetId = ref('');
 const copied = ref(false);
 const config = ref<{ configured: boolean; max_bytes: number; per_day: number } | null>(null);
 let timer: number | undefined;
+// recording (MediaRecorder -> samples -> effect -> WAV)
+const recording = ref(false);
+const recLeft = ref(15);
+const raw = ref<AudioBuffer | null>(null);
+const effect = ref<VoiceEffect>('none');
+const effectNames: Record<VoiceEffect, string> = { none: t('No effect'), echo: t('Echo'), stadium: t('Stadium'), deep: t('Deep voice'), chipmunk: t('Chipmunk'), robot: t('Robot') };
+let rec: MediaRecorder | null = null;
+let recTimer: number | undefined;
+
+async function startRec() {
+  error.value = '';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks: Blob[] = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
+      stream.getTracks().forEach((tr) => tr.stop());
+      try {
+        raw.value = await decodeClip(new Blob(chunks, { type: rec?.mimeType || 'audio/webm' }));
+        if (!name.value) name.value = t('My voice');
+        await render();
+      } catch { error.value = t('The recording could not be read. Try again.'); }
+    };
+    rec.start();
+    recording.value = true;
+    recLeft.value = 15;
+    recTimer = window.setInterval(() => { recLeft.value -= 1; if (recLeft.value <= 0) stopRec(); }, 1000);
+  } catch {
+    error.value = t('The microphone is blocked. Allow it in the browser (the icon in the address bar) and try again.');
+  }
+}
+function stopRec() {
+  if (recTimer) window.clearInterval(recTimer);
+  recording.value = false;
+  if (rec && rec.state !== 'inactive') rec.stop();
+}
+// the recording with the chosen effect becomes the file to upload (and to listen to)
+async function render() {
+  if (!raw.value) return;
+  const out = await applyEffect(raw.value, effect.value);
+  const wav = encodeWav(out);
+  file.value = new File([wav], 'voice.wav', { type: 'audio/wav' });
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+  previewUrl.value = URL.createObjectURL(wav);
+  assetId.value = '';
+}
 
 onMounted(async () => {
   try { config.value = await robloxKitService.conflictSoundConfig(); } catch { config.value = null; }
 });
 onBeforeUnmount(() => {
+  stopRec();
   if (timer) window.clearTimeout(timer);
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
 });
@@ -76,12 +139,13 @@ function pick(e: Event) {
   assetId.value = '';
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
   previewUrl.value = '';
-  if (f && !/\.mp3$/i.test(f.name) && f.type !== 'audio/mpeg') { error.value = t('Choose an MP3 file.'); file.value = null; return; }
+  if (f && !/\.(mp3|wav|ogg|flac)$/i.test(f.name)) { error.value = t('Choose an MP3, WAV or OGG file.'); file.value = null; return; }
+  raw.value = null;
   if (f && f.size > (config.value?.max_bytes || 7 * 1024 * 1024)) { error.value = t('The file is too big (7 MB at most).'); file.value = null; return; }
   file.value = f;
   if (f) {
     previewUrl.value = URL.createObjectURL(f);
-    if (!name.value) name.value = f.name.replace(/\.mp3$/i, '').slice(0, 40);
+    if (!name.value) name.value = f.name.replace(/\.(mp3|wav|ogg|flac)$/i, '').slice(0, 40);
   }
 }
 
@@ -138,6 +202,10 @@ async function copy() {
 .cs-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .cs-drop__icon { font-size: 1.6rem; }
 .cs-audio { width: 100%; }
+.cs-rec { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+.cs-field--inline select { padding: 0.6rem; border-radius: 0.6rem; font-size: 1rem; background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.3);
+  color: var(--sfs-text, #f1f5f9); border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.2); }
+.cs-btn--rec { background: var(--sfs-danger, #ef4444); color: var(--sfs-on-danger, #ffffff); }
 .cs-btn { justify-self: start; padding: 0.7rem 1.3rem; border: 0; border-radius: 0.7rem; font-weight: 700; cursor: pointer; min-height: max(2.75rem, 44px);
   background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #ffffff); }
 .cs-btn:disabled { opacity: 0.5; cursor: not-allowed; }
