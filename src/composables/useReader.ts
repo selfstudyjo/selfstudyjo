@@ -58,6 +58,8 @@ import {
 } from '@/utils/roomSpeech';
 import { createSpeechAudio } from '@/utils/speechAudio';
 import { shapeRatio } from '@/components/newscast/voiceShaper';
+import { platformCaster } from '@/services/platformVoices.service';
+import { serverRatio, utteranceTune, type VoiceCaster } from '@/utils/platformVoices';
 import { estimateDurationMs, type VoiceLike } from '@/components/newscast/newscastEngine';
 import { getLocale } from '@/i18n/locales';
 import { newsService, type SpeechCapabilities } from '@/services/news.service';
@@ -142,6 +144,10 @@ let probed = false;
  * then it is the choice that costs a reader nothing.
  */
 const NARRATOR = 'female' as const;
+/** Published platform voices (app 27): the reader may read with one of the female voices. */
+let platformVoices: VoiceCaster | null = null;
+void platformCaster(0).then((c) => { platformVoices = c; });
+const narratorVoice = () => (platformVoices ? platformVoices.voiceFor('reader', NARRATOR) : null);
 
 function loadVoices(): void {
     try {
@@ -290,6 +296,7 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
         utterance.lang = plan.lang;
         utterance.pitch = plan.pitch;
         utterance.rate = rate.value;
+        { const tune = utteranceTune(utterance.pitch, utterance.rate, narratorVoice()); utterance.pitch = tune.pitch; utterance.rate = tune.rate; }
         // Left UNSET on the platform route deliberately: an explicitly assigned
         // `utterance.voice` OVERRIDES `utterance.lang`, so leaving it null is
         // what lets the platform match on the language itself and often reach
@@ -350,7 +357,7 @@ async function sayOnServer(passage: Passage, mine: number): Promise<boolean> {
         // skips the whole resynthesis pass on 1, so a correctly-voiced clip is
         // never bent -- bending one that did not need it only makes it sound
         // synthetic.
-        const ratio = spoken.shapeTo ? shapeRatio(clip.gender, spoken.shapeTo) : 1;
+        const ratio = serverRatio(spoken.shapeTo ? shapeRatio(clip.gender, spoken.shapeTo) : 1, narratorVoice());
         await audio.play(clip.url, ratio);
         return true;
     } catch {

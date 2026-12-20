@@ -291,6 +291,9 @@ import {
     type StudentSnapshot,
 } from '@/utils/assistantEngine';
 import { shapeRatio } from '@/components/newscast/voiceShaper';
+import { platformCaster, warmPlatformVoices } from '@/services/platformVoices.service';
+import { serverRatio, utteranceTune } from '@/utils/platformVoices';
+warmPlatformVoices();
 
 /* ------------------------------ state ------------------------------ */
 
@@ -479,6 +482,8 @@ async function say(text: string): Promise<void> {
                             serverVoices.value, speech.capable);
     voiceNote.value = describeSpeech(plan, locale);
     speaking.value = true;
+    // A published platform voice for this assistant (or null: its own voice), kept per seat.
+    const pv = (await platformCaster()).voiceFor('assistant:' + seatOf(who), who.gender as 'male' | 'female');
 
     // ---- the server route: a real waveform, so the mouth is exact ----
     if (plan.route === 'server' && text.length > 160) {
@@ -487,7 +492,7 @@ async function say(text: string): Promise<void> {
         // is fetched while this one plays.
         const parts = splitSentences(text);
         const fetchPart = (part: string) => newsService.speech(
-            part, locale as 'ar' | 'en' | 'zh', who.gender, 1, '', plan.allowAnyVoice).catch(() => null);
+            part, locale as 'ar' | 'en' | 'zh', who.gender, pv ? pv.rate : 1, '', plan.allowAnyVoice).catch(() => null);
         let next = fetchPart(parts[0]);
         try {
             for (let i = 0; i < parts.length; i++) {
@@ -497,7 +502,7 @@ async function say(text: string): Promise<void> {
                 if (!clip) continue;
                 voiceNote.value = describeSpeech(plan, locale, clip.voice);
                 energyTimer = setInterval(() => { energy.value = speech.energy(); }, 40);
-                const ratio = plan.shapeTo ? shapeRatio(clip.gender, plan.shapeTo) : 1;
+                const ratio = serverRatio(plan.shapeTo ? shapeRatio(clip.gender, plan.shapeTo) : 1, pv);
                 try { await speech.play(clip.url, ratio); } finally {
                     if (energyTimer) { clearInterval(energyTimer); energyTimer = null; }
                 }
@@ -509,7 +514,7 @@ async function say(text: string): Promise<void> {
     if (plan.route === 'server') {
         try {
             const clip = await newsService.speech(
-                text, locale as 'ar' | 'en' | 'zh', who.gender, 1, '',
+                text, locale as 'ar' | 'en' | 'zh', who.gender, pv ? pv.rate : 1, '',
                 plan.allowAnyVoice);
             if (turn !== speechTurn) return;
             voiceNote.value = describeSpeech(plan, locale, clip.voice);
@@ -531,7 +536,7 @@ async function say(text: string): Promise<void> {
               on 1, so a correctly-voiced clip is never bent. Bending one that
               did not need it only makes it sound synthetic.
             */
-            const ratio = plan.shapeTo ? shapeRatio(clip.gender, plan.shapeTo) : 1;
+            const ratio = serverRatio(plan.shapeTo ? shapeRatio(clip.gender, plan.shapeTo) : 1, pv);
             await speech.play(clip.url, ratio);
         } catch {
             /* fall through to the device engine rather than going silent */
@@ -577,6 +582,7 @@ async function say(text: string): Promise<void> {
         utterance.pitch = plan.pitch;
         // A measured teacher's pace: neither rushed nor slow.
         utterance.rate = 0.95;
+        { const tune = utteranceTune(utterance.pitch, utterance.rate, pv); utterance.pitch = tune.pitch; utterance.rate = tune.rate; }
         // Left UNSET on the platform route deliberately: an explicitly assigned
         // `utterance.voice` OVERRIDES `utterance.lang`, so leaving it null is
         // what lets the platform match on the language itself and often reach

@@ -430,6 +430,9 @@ import {
 import { createSpeechAudio } from '@/utils/speechAudio';
 import { spokenEnergy } from '@/stage3d/figures';
 import { shapeRatio } from '@/components/newscast/voiceShaper';
+import { platformCaster, warmPlatformVoices } from '@/services/platformVoices.service';
+import { serverRatio, utteranceTune } from '@/utils/platformVoices';
+warmPlatformVoices();
 import { newsService, type SpeechClip } from '@/services/news.service';
 import { ref, computed, nextTick, reactive, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -1309,6 +1312,8 @@ function speakLine(text: string): Promise<void> {
      * "no sound for this one question" is recoverable where "the interview
      * stopped" is not.
      */
+    // A published platform voice for the interviewer (or null: the room's own voice).
+    const pv = (await platformCaster()).voiceFor('interviewer', interviewer.gender as 'male' | 'female');
     if (plan.route === 'server') {
         /*
           THE `try` COVERS THE NETWORK CALL AND NOTHING ELSE.
@@ -1322,7 +1327,7 @@ function speakLine(text: string): Promise<void> {
         let clip: SpeechClip | null = null;
         try {
             clip = await newsService.speech(
-                text, localeId.value, interviewer.gender, 1, '', plan.allowAnyVoice);
+                text, localeId.value, interviewer.gender, pv ? pv.rate : 1, '', plan.allowAnyVoice);
         } catch {
             // Nothing to report to the candidate: they are mid-answer, and the
             // caption already carries the text they would have heard. The
@@ -1339,8 +1344,8 @@ function speakLine(text: string): Promise<void> {
               arriving through the door built to stop it.
             */
             const mismatched = !!clip.gender && clip.gender !== interviewer.gender;
-            const ratio = mismatched && plan.shapeTo
-                ? shapeRatio(clip.gender, plan.shapeTo) : 1;
+            const ratio = serverRatio(mismatched && plan.shapeTo
+                ? shapeRatio(clip.gender, plan.shapeTo) : 1, pv);
             await playClip(clip.url, ratio);
             finish();
             return;
@@ -1363,6 +1368,7 @@ function speakLine(text: string): Promise<void> {
     u.lang = plan.lang;
     u.pitch = plan.pitch;
     u.rate = 1.0;
+    { const tune = utteranceTune(u.pitch, u.rate, pv); u.pitch = tune.pitch; u.rate = tune.rate; }
     voiceLabel.value = describeSpeech(plan, activeLocale.value.nativeName);
     u.onend = finish;
     u.onerror = finish;

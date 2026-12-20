@@ -298,6 +298,9 @@ import {
     serverVoicesFor, type ServerVoices,
 } from '@/utils/roomSpeech';
 import { shapeRatio } from '@/components/newscast/voiceShaper';
+import { platformCaster, warmPlatformVoices } from '@/services/platformVoices.service';
+import { serverRatio, utteranceTune } from '@/utils/platformVoices';
+warmPlatformVoices();
 import { createSpeechAudio } from '@/utils/speechAudio';
 import { spokenEnergy } from '@/stage3d/figures';
 import { newsService } from '@/services/news.service';
@@ -889,6 +892,8 @@ function sayLine(text: string, botKey: string, force: boolean): Promise<void> {
     // arrived. See `serverProbe`.
     await serverProbe;
     const plan = voiceFor(botKey);
+    // A published platform voice for this role (or null: the room's own voice). Kept per role.
+    const pv = (await platformCaster()).voiceFor('toastmasters:' + botKey, plan.gender as 'male' | 'female');
 
     /*
       THE SERVER ROUTE. Reached only when the device has no voice for this
@@ -909,10 +914,10 @@ function sayLine(text: string, botKey: string, force: boolean): Promise<void> {
       const started = Date.now();
       try {
         const clip = await newsService.speech(
-          text, localeId.value, plan.gender, force ? 0.95 : 1, '', plan.allowAnyVoice);
+          text, localeId.value, plan.gender, (force ? 0.95 : 1) * (pv ? pv.rate : 1), '', plan.allowAnyVoice);
         voiceLabel.value = describeSpeech(plan, activeLocale.value.nativeName, clip.voice);
         const mismatched = !!clip.gender && clip.gender !== plan.gender;
-        const ratio = mismatched && plan.shapeTo ? shapeRatio(clip.gender, plan.shapeTo) : 1;
+        const ratio = serverRatio(mismatched && plan.shapeTo ? shapeRatio(clip.gender, plan.shapeTo) : 1, pv);
         // Measured: this one really is going through the analyser.
         trackEnergy(true, true);
         await speechAudio.play(clip.url, ratio);
@@ -942,6 +947,7 @@ function sayLine(text: string, botKey: string, force: boolean): Promise<void> {
     // A shade slower for a set-piece speech being performed, rather than a line
     // of meeting business.
     if (force) u.rate = 0.95;
+    { const tune = utteranceTune(u.pitch, u.rate, pv); u.pitch = tune.pitch; u.rate = tune.rate; }
 
     const t0 = Date.now();
     let watchdog: any = null;
