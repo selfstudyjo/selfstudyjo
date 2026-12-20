@@ -34,7 +34,7 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
-import { PLAYGROUNDS, withPanes, toolFor, STATIC_ROWS, driveFits, genericScript, hardwareScript, localDemo, matchPlayground, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
+import { PLAYGROUNDS, withPanes, toolFor, STATIC_ROWS, driveFits, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
 import { resolve } from 'node:path';
 
 import {
@@ -1139,6 +1139,21 @@ section('Real demonstrations (realDemos.ts)');
     check('the prompt lists the playgrounds she can operate', /play-aws/.test(drivingPrompt()) && /netsim/.test(drivingPrompt()));
 }
 
+
+
+section('Only an explicit request opens a lab (wantsDemonstration / wantsVisual)');
+{
+    const plain = ['what is SelfStudyJo?', 'tell me about the SelfStudyJo platform', 'what is Docker?', 'explain DNS',
+        'how much does the plan cost', 'ما هي منصة سلف ستدي جو؟', '什么是 SelfStudyJo？', 'give me an example of a for loop'];
+    const asked = ['show me how to run a container', 'demonstrate a KQL query', 'walk me through creating an EC2 instance',
+        'open the lab', 'do it in the playground', 'step by step on the simulator', 'أرني كيف أنشئ شبكة', '演示一下 Docker'];
+    const wrongPlain = plain.filter(wantsDemonstration);
+    const wrongAsked = asked.filter(q => !wantsDemonstration(q));
+    check('a general question never opens a lab (the reported SelfStudyJo case)', wrongPlain.length === 0, wrongPlain.join(' | '));
+    check('an explicit "show me / demonstrate / walk me through" does', wrongAsked.length === 0, wrongAsked.join(' | '));
+    check('a general question does not auto-start a lesson either', !wantsVisual('what is SelfStudyJo?') && !wantsVisual('explain DNS'));
+    check('"teach me" / "a lesson" / "animation" may start one', wantsVisual('teach me subnetting') && wantsVisual('make an animation of TCP'));
+}
 
 section('Every playground (matchPlayground / genericScript)');
 {

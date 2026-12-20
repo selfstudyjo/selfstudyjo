@@ -1,5 +1,5 @@
 // npm run check:platformvoices - the selection rules for published platform voices.
-import { VoiceCaster, cleanSettings, cleanVoices, pickVoice, serverRatio, utteranceTune, DEFAULT_SETTINGS } from '../../src/utils/platformVoices';
+import { VoiceCaster, cleanSettings, cleanVoices, pickVoice, serverRatio, utteranceTune, DEFAULT_SETTINGS, settingsForBot } from '../../src/utils/platformVoices';
 
 let pass = 0, fail = 0;
 const check = (name: string, ok: boolean) => { if (ok) pass++; else { fail++; console.log('FAIL ' + name); } };
@@ -45,5 +45,15 @@ check('utterance tuned', t.pitch === 1.2 && t.rate === 0.95);
 check('utterance clamps', utteranceTune(1.9, 1, { ...voices[1], pitch: 1.6 }).pitch === 2);
 check('no voice leaves the utterance alone', JSON.stringify(utteranceTune(0.8, 0.95, null)) === JSON.stringify({ pitch: 0.8, rate: 0.95 }));
 
+
+// per-bot assignment (Voice Management in the admin console)
+{
+  const s = cleanSettings({ mode: 'random', fixed: {}, bots: { newscast: { mode: 'fixed', male: 'pv_a' }, reader: { mode: 'default' }, junk: { mode: 'fixed' } } });
+  check('unknown bots are dropped, known bots default to inherit', !('junk' in (s.bots || {})) && s.bots?.toastmasters?.mode === 'inherit');
+  check('inherit uses the global settings', settingsForBot(s, 'toastmasters') === s);
+  check('default = the room\'s own built-in voice', settingsForBot(s, 'reader') === null && new VoiceCaster(voices, s, () => 0).voiceFor('x', 'male', 'reader') === null);
+  check('fixed per bot picks that voice', new VoiceCaster(voices, s, () => 0.99).voiceFor('anchor', 'male', 'newscast')?.id === 'pv_a');
+  check('a bot-less caller is unaffected', settingsForBot(s) === s);
+}
 console.log(`platform voices: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

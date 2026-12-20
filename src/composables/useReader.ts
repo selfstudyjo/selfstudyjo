@@ -147,7 +147,7 @@ const NARRATOR = 'female' as const;
 /** Published platform voices (app 27): the reader may read with one of the female voices. */
 let platformVoices: VoiceCaster | null = null;
 void platformCaster(0).then((c) => { platformVoices = c; });
-const narratorVoice = () => (platformVoices ? platformVoices.voiceFor('reader', NARRATOR) : null);
+const narratorVoice = () => (platformVoices ? platformVoices.voiceFor('reader', NARRATOR, 'reader') : null);
 
 function loadVoices(): void {
     try {

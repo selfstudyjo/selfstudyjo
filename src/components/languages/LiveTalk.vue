@@ -94,6 +94,13 @@ import { t } from '@/i18n/runtime';
 import TalkReport from './TalkReport.vue';
 import { languagesService, errorText } from '@/services/languages.service';
 import { newsService } from '@/services/news.service';
+import { platformCaster, warmPlatformVoices } from '@/services/platformVoices.service';
+import { serverRatio, utteranceTune, type PlatformVoice } from '@/utils/platformVoices';
+import { createSpeechAudio } from '@/utils/speechAudio';
+const pvAudio = createSpeechAudio();
+warmPlatformVoices();
+let partnerVoice: PlatformVoice | null = null;
+void platformCaster().then(c => { partnerVoice = c.voiceFor('languages:partner', 'female', 'languages'); }).catch(() => undefined);
 import { measuredReport, normaliseReport, type SessionRecord, type TalkMessage } from '@/utils/languagePath';
 import type { LevelId } from '@/utils/languageLearning';
 
@@ -284,15 +291,18 @@ function speakWait(text: string): Promise<void> {
             synth.cancel();
             const u = new SpeechSynthesisUtterance(text);
             if (withVoice && voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = props.speechTag || props.target;
-            u.rate = 0.95; u.onend = finishSpeak; u.onerror = finishSpeak;
+            const tune = utteranceTune(1, 0.95, partnerVoice);
+            u.rate = tune.rate; u.pitch = tune.pitch; u.onend = finishSpeak; u.onerror = finishSpeak;
             (window as any).__sfsLtUtter = u;     // keep a reference so it is not collected mid-sentence
             synth.speak(u);
             keepAlive = window.setInterval(() => { try { synth.pause(); synth.resume(); } catch { /* none */ } }, 9000);
         };
         if (synth && voice) { viaSynth(true); return; }
         if (['ar', 'en', 'zh'].includes(lang)) {
-            newsService.speech(text, lang as any, 'female', 1, '', true).then(clip => {
+            newsService.speech(text, lang as any, 'female', partnerVoice ? partnerVoice.rate : 1, '', true).then(clip => {
                 if (settled) return;
+                const ratio = serverRatio(1, partnerVoice);
+                if (ratio !== 1 && pvAudio.capable) { pvAudio.play(clip.url, ratio).then(finishSpeak, finishSpeak); return; }
                 audioEl?.pause(); audioEl = new Audio(clip.url);
                 audioEl.onended = finishSpeak; audioEl.onerror = finishSpeak;
                 audioEl.play().catch(finishSpeak);

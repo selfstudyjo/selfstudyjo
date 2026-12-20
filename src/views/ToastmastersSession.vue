@@ -893,7 +893,7 @@ function sayLine(text: string, botKey: string, force: boolean): Promise<void> {
     await serverProbe;
     const plan = voiceFor(botKey);
     // A published platform voice for this role (or null: the room's own voice). Kept per role.
-    const pv = (await platformCaster()).voiceFor('toastmasters:' + botKey, plan.gender as 'male' | 'female');
+    const pv = (await platformCaster()).voiceFor('toastmasters:' + botKey, plan.gender as 'male' | 'female', 'toastmasters');
 
     /*
       THE SERVER ROUTE. Reached only when the device has no voice for this

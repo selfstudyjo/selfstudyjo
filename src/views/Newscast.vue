@@ -63,6 +63,14 @@ import {
     canShape, shapeRatio, timeScale,
 } from '@/components/newscast/voiceShaper';
 import { createVoiceChain, prepareVoice, type VoiceChain } from '@/utils/speechAudio';
+import { platformCaster, warmPlatformVoices } from '@/services/platformVoices.service';
+import { serverRatio, utteranceTune, type PlatformVoice } from '@/utils/platformVoices';
+
+/** The published platform voice for an anchor (Voice Management in the admin console), or null. */
+async function anchorVoice(anchor: 'male' | 'female'): Promise<PlatformVoice | null> {
+    try { return (await platformCaster()).voiceFor('newscast:' + anchor, anchor, 'newscast'); } catch { return null; }
+}
+warmPlatformVoices();
 import { spokenEnergy } from '@/stage3d/figures';
 import {
     ApiError,
@@ -313,6 +321,10 @@ const serverSpeechError = ref('');
 const buffering = ref(false);
 
 let utterance: SpeechSynthesisUtterance | null = null;
+/** Platform voices for the device route, resolved once (speakSegment is synchronous). */
+const devicePv: Record<'male' | 'female', PlatformVoice | null> = { male: null, female: null };
+void anchorVoice('male').then(v => { devicePv.male = v; });
+void anchorVoice('female').then(v => { devicePv.female = v; });
 let keepAlive: number | null = null;
 let bedAudio: HTMLAudioElement | null = null;
 /** The `<audio>` that plays server-synthesised speech. Separate from the bed. */
@@ -1129,8 +1141,9 @@ async function speakViaServer(segment: Segment, mine: number) {
     const audio = ensureVoiceAudio();
     buffering.value = true;
     try {
+        const pv = await anchorVoice(segment.anchor);
         const clip = await newsService.speech(
-            segment.text, language.value, segment.anchor, rate.value, '',
+            segment.text, language.value, segment.anchor, rate.value * (pv ? pv.rate : 1), '',
             shapedAnchor.value === segment.anchor);
         // The reader skipped, paused or stopped while this was synthesising.
         if (mine !== generation) return;
@@ -1158,9 +1171,11 @@ async function speakViaServer(segment: Segment, mine: number) {
         // would read that 1 as "nothing to do" and play the wrong voice, which
         // is the original bug arriving through the door built to stop it.
         const mismatched = !!rendered && rendered !== segment.anchor;
-        const ratio = mismatched ? shapeRatio(rendered, segment.anchor) : IDENTITY_RATIO;
+        const baseRatio = mismatched ? shapeRatio(rendered, segment.anchor) : IDENTITY_RATIO;
+        // A platform voice's pitch rides on the same shaping ratio (only through Web Audio).
+        const ratio = webAudioReady.value ? serverRatio(baseRatio, pv) : baseRatio;
 
-        if (mismatched && !(webAudioReady.value && ratio !== IDENTITY_RATIO)) {
+        if (mismatched && !(webAudioReady.value && baseRatio !== IDENTITY_RATIO)) {
             // Wrong voice and no way to put it right. Never play it.
             buffering.value = false;
             if (fallBackToSoloPresenter(rendered as 'female' | 'male')) return;
@@ -1298,8 +1313,9 @@ function speakSegment(index: number) {
     // the platform can still match against an OS voice it never listed.
     if (voice) utterance.voice = voice;
     utterance.lang = utteranceLang(language.value, voice);
-    utterance.rate = rate.value;
-    utterance.pitch = segment.anchor === 'female' ? 1.08 : 0.92;
+    const tune = utteranceTune(segment.anchor === 'female' ? 1.08 : 0.92, rate.value, devicePv[segment.anchor]);
+    utterance.rate = tune.rate;
+    utterance.pitch = tune.pitch;
 
     /*
       One pulse per word, which is as close to lip sync as a route with no audio

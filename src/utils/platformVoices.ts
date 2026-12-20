@@ -31,13 +31,20 @@ export interface PlatformVoice {
     active?: boolean;
 }
 
+/** The speaking bots an administrator can assign voices to (app 27 platformvoices.BOTS). */
+export const BOTS = ['assistant', 'toastmasters', 'interview', 'languages', 'newscast', 'reader'] as const;
+export type BotId = typeof BOTS[number];
+export type BotMode = 'inherit' | 'default' | 'random' | 'fixed';
+export interface BotVoices { mode: BotMode; male: string; female: string }
+
 export interface PlatformVoiceSettings {
     mode: 'random' | 'fixed';
     fixed: { male: string; female: string };
     include_builtin: boolean;
+    bots?: Partial<Record<BotId, BotVoices>>;
 }
 
-export const DEFAULT_SETTINGS: PlatformVoiceSettings = { mode: 'random', fixed: { male: '', female: '' }, include_builtin: true };
+export const DEFAULT_SETTINGS: PlatformVoiceSettings = { mode: 'random', fixed: { male: '', female: '' }, include_builtin: true, bots: {} };
 
 /** The limits the backend clamps to; a value outside them is a corrupt record, not a voice. */
 export const PITCH_RANGE: [number, number] = [0.6, 1.6];
@@ -66,11 +73,31 @@ export function cleanVoices(list: unknown): PlatformVoice[] {
 export function cleanSettings(s: unknown): PlatformVoiceSettings {
     const r = (s && typeof s === 'object' ? s : {}) as Record<string, any>;
     const fixed = r.fixed && typeof r.fixed === 'object' ? r.fixed : {};
+    const bots: Partial<Record<BotId, BotVoices>> = {};
+    const rawBots = r.bots && typeof r.bots === 'object' ? r.bots : {};
+    for (const b of BOTS) {
+        const row = rawBots[b] && typeof rawBots[b] === 'object' ? rawBots[b] : {};
+        const mode = (['inherit', 'default', 'random', 'fixed'] as const).includes(row.mode) ? row.mode as BotMode : 'inherit';
+        bots[b] = { mode, male: String(row.male || ''), female: String(row.female || '') };
+    }
     return {
         mode: r.mode === 'fixed' ? 'fixed' : 'random',
         fixed: { male: String(fixed.male || ''), female: String(fixed.female || '') },
         include_builtin: r.include_builtin !== false,
+        bots,
     };
+}
+
+/**
+ * The settings one bot actually uses. `inherit` (the default) is the global choice;
+ * `default` means the room's own built-in voice only; `random`/`fixed` are per bot.
+ * `null` = speak with the built-in voice, no platform voice at all.
+ */
+export function settingsForBot(settings: PlatformVoiceSettings, bot?: BotId): PlatformVoiceSettings | null {
+    const row = bot ? settings.bots?.[bot] : undefined;
+    if (!row || row.mode === 'inherit') return settings;
+    if (row.mode === 'default') return null;
+    return { mode: row.mode, fixed: { male: row.male, female: row.female }, include_builtin: settings.include_builtin };
 }
 
 /**
@@ -103,9 +130,10 @@ export class VoiceCaster {
         this.voices = voices; this.settings = settings; this.cast.clear();
     }
 
-    voiceFor(speaker: string, gender: Gender): PlatformVoice | null {
-        const key = `${gender}|${speaker}`;
-        if (!this.cast.has(key)) this.cast.set(key, pickVoice(this.voices, this.settings, gender, this.rand));
+    voiceFor(speaker: string, gender: Gender, bot?: BotId): PlatformVoice | null {
+        const key = `${bot || ''}|${gender}|${speaker}`;
+        const s = settingsForBot(this.settings, bot);
+        if (!this.cast.has(key)) this.cast.set(key, s ? pickVoice(this.voices, s, gender, this.rand) : null);
         return this.cast.get(key) ?? null;
     }
 }

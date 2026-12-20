@@ -1313,7 +1313,7 @@ function speakLine(text: string): Promise<void> {
      * stopped" is not.
      */
     // A published platform voice for the interviewer (or null: the room's own voice).
-    const pv = (await platformCaster()).voiceFor('interviewer', interviewer.gender as 'male' | 'female');
+    const pv = (await platformCaster()).voiceFor('interviewer', interviewer.gender as 'male' | 'female', 'interview');
     if (plan.route === 'server') {
         /*
           THE `try` COVERS THE NETWORK CALL AND NOTHING ELSE.

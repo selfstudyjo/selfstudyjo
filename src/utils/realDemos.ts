@@ -396,6 +396,31 @@ const stemmed = (s: string) => tokensOf(s).map(stemWord);
  * only say what the reader wants (topic, learn, simulator...) count for nothing,
  * and a question with only weak evidence opens nothing.
  */
+/**
+ * Did the reader EXPLICITLY ask to be shown something - a demonstration, a lab
+ * or playground walkthrough? Only then may the assistant open a playground or
+ * drive the page. A question about the platform, a product or a concept
+ * ("what is SelfStudyJo?", "what is Docker?", "explain DNS") is answered in
+ * words, and never opens a lab on its own initiative.
+ */
+const DEMO_RE = new RegExp([
+    String.raw`\b(show|walk)\s+(me|us)\b`, String.raw`\bdemonstrat\w*`, String.raw`\bdemo\b`,
+    String.raw`\bwalk-?\s?through\b`, String.raw`\bstep[\s-]by[\s-]step\b`, String.raw`\bhands[\s-]?on\b`,
+    String.raw`\b(open|start|launch|use)\s+(the|a|my)?\s*(lab|playground|simulator|portal|console|terminal)\b`,
+    String.raw`\b(in|on|using)\s+(the|a|my)\s+(lab|playground|simulator|portal|console|terminal)\b`,
+    String.raw`\b(do|try)\s+it\b`, String.raw`\bin action\b`,
+    'أرني', 'أريني', 'اعرض لي', 'وضح لي عمليا', 'خطوة بخطوة', 'طبق', 'في المختبر', 'في المحاكي', 'افتح المختبر',
+    '演示', '示范', '展示给我', '一步一步', '在实验', '打开实验',
+].join('|'), 'i');
+export function wantsDemonstration(question: string): boolean {
+    return DEMO_RE.test(question || '');
+}
+/** A visual lesson / animation is opened automatically only when asked for (or a demonstration). */
+const VISUAL_RE = /\b(lesson|animat\w*|slides?|slideshow|visuali[sz]e|illustrat\w*|diagram|draw|teach me)\b|درس|رسوم|متحرك|ارسم|علمني|动画|课程|图解|教我/i;
+export function wantsVisual(question: string): boolean {
+    return wantsDemonstration(question) || VISUAL_RE.test(question || '');
+}
+
 export function matchPlayground(question: string, rows: PgRow[]): PgRow | null {
     const qs = stemmed(question);
     const q = ` ${qs.join(' ')} `;

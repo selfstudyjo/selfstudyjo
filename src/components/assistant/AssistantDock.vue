@@ -254,7 +254,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowRight, AudioLines, MousePointerClick, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
 import AssistantStage, { type Plan, type StageShow } from './AssistantStage.vue';
-import { LINKED_RECORD, genericScript, hardwareScript, localDemo, matchPlayground, playgroundContext, withPanes, toolFor, normaliseScript, driveFits, STATIC_ROWS, drivingPrompt,
+import { LINKED_RECORD, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, playgroundContext, withPanes, toolFor, normaliseScript, driveFits, STATIC_ROWS, drivingPrompt,
     type DriveScript, type PgRow, type PgTool } from '@/utils/realDemos';
 import { labsService } from '@/services/labs.service';
 import { LINKED as LINKED_PLAYGROUNDS } from '@/utils/playgrounds';
@@ -483,7 +483,7 @@ async function say(text: string): Promise<void> {
     voiceNote.value = describeSpeech(plan, locale);
     speaking.value = true;
     // A published platform voice for this assistant (or null: its own voice), kept per seat.
-    const pv = (await platformCaster()).voiceFor('assistant:' + seatOf(who), who.gender as 'male' | 'female');
+    const pv = (await platformCaster()).voiceFor('assistant:' + seatOf(who), who.gender as 'male' | 'female', 'assistant');
 
     // ---- the server route: a real waveform, so the mouth is exact ----
     if (plan.route === 'server' && text.length > 160) {
@@ -736,7 +736,10 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
             { role: 'system', content: buildSystemPrompt({
                 assistant: cast.value, snapshot: snapshot.value, access: actionContext.value.access,
                 currentPath: route.path, courses: actionContext.value.courses, labs: actionContext.value.labs,
-                runbooks: actionContext.value.runbooks, knowledge: passages }) + pageContext() },
+                runbooks: actionContext.value.runbooks, knowledge: passages }) + pageContext()
+                + (wantsDemonstration(question) ? '' : '\n\nTHE READER DID NOT ASK FOR A DEMONSTRATION: answer their question in words only. '
+                   + 'Do not open, start or walk through a lab, playground or lesson, do not return "drive", and do not say you are opening one. '
+                   + 'Questions about SelfStudyJo itself are about the platform: what it offers, its courses, labs, exams and plans.') },
             ...history,
         ];
         let reply = parseReply(await assistantService.ask(turns, 1800).catch(() => ''));
@@ -746,7 +749,7 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
             reply = parseReply(await assistantService.ask(turns, 1800));
         }
         if (!reply.say || REFUSAL_RE.test(reply.say)) return null;
-        const drive = reply.drive && driveFits(question, reply.drive.playground, lastRows) ? reply.drive : null;
+        const drive = reply.drive && wantsDemonstration(question) && driveFits(question, reply.drive.playground, lastRows) ? reply.drive : null;
         return { say: reply.say, action: resolveAction(reply.action, actionContext.value), lesson: reply.lesson,
                  hadHits: passages.length > 0, drive };
     })();
@@ -777,6 +780,9 @@ async function deliver(text: string, action: ResolvedAction | null, lesson: Less
     const msg = messages.value.find(m => m.id === id);
     if (msg && drive) msg.drive = drive;
     thinking.value = false;
+    // Not asked for a demonstration or a lesson: answer in words. The lesson or
+    // demonstration stays one click away on its "Show" chip, never opened for them.
+    if (!visualAsked) { await say(text); return; }
     if (drive) {
         // The stage speaks the demonstration's own introduction; say the reply first only when it differs.
         if (text.trim() && text.trim() !== drive.intro.trim()) await say(text);
@@ -793,6 +799,8 @@ async function deliver(text: string, action: ResolvedAction | null, lesson: Less
 
 /* --------------------------- the real playgrounds --------------------------- */
 const EXPLAIN_FIRST = /\b(explain|teach|learn|what is|what are|tell me about|understand)\b|اشرح|علمني|تعلم|讲解|解释/i;
+/** Set per question: did the reader ask to be SHOWN something (demo, lab, lesson, animation)? */
+let visualAsked = false;
 const SHOW_AFTER = /\b(show|example|demo|simulator|playground|practice|try it|in action)\b|أرني|مثال|محاكي|演示|示例/i;
 let pgRowsP: Promise<PgRow[]> | null = null;
 let pgToolsP: Promise<Record<string, PgTool>> | null = null;
@@ -956,6 +964,8 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     stopLessons();
     draft.value = '';
     const prior = messages.value.filter(m => m.id !== opts.voiceId);
+    visualAsked = wantsVisual(question);
+    const demoAsked = wantsDemonstration(question);
     if (!opts.voiceId) push('user', question);
 
     // Refused before a provider is spent. The commonest phrasings never reach
@@ -976,7 +986,7 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     // playground on the stage and she works in it while she explains. Never a
     // drawing of a tool - the student's real environment.
     // "Explain X, then show me on the simulator": the explanation FIRST, then the playground.
-    if (EXPLAIN_FIRST.test(question) && SHOW_AFTER.test(question) && matchPlayground(question, await playgroundRows())) {
+    if (demoAsked && EXPLAIN_FIRST.test(question) && SHOW_AFTER.test(question) && matchPlayground(question, await playgroundRows())) {
         thinking.value = true;
         try {
             const out = await fetchAi(question, prior, localDecision(question));
@@ -986,7 +996,9 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
         await openPlayground(question);
         return;
     }
-    if (await openPlayground(question)) return;
+    // Only on an EXPLICIT request ("show me", "demonstrate", "walk me through", "in the lab"):
+    // a general question - about SelfStudyJo, a product, a concept - never opens a lab by itself.
+    if (demoAsked && await openPlayground(question)) return;
 
     // 2. THE SELF-STUDY ML JSON MODEL: milliseconds, no network.
     const local = localDecision(question);
@@ -1109,7 +1121,7 @@ async function answerLocally(d: Decision, question: string) {
         action = sourceAction(d.source);
     }
     const id = push('assistant', say, action, false, lesson);
-    await say_(say, lesson ? id : '');
+    await say_(say, lesson && visualAsked ? id : '');
 }
 
 /** Speak, then play the lesson (if any) scene by scene. */
