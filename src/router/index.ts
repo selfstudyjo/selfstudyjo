@@ -81,6 +81,8 @@ import JobInterviewResults from '../views/JobInterviewResults.vue';
 */
 const RobloxTool = () => import('../views/RobloxTool.vue');
 const RobloxConflict = () => import('../components/roblox/RobloxConflict.vue');
+// The Conflict's celebration sounds: any signed-in account may upload an MP3 (lazy: a small page few open)
+const ConflictSounds = () => import('../views/ConflictSounds.vue');
 
 // CV Builder (gated by ai_feature)
 import CvBuilder from '../views/CvBuilder.vue';
@@ -316,6 +318,12 @@ const routes = [
                 name: 'Profile',
                 component: Profile,
                 meta: { title: 'Profile', requiresAuth: true }
+            },
+            {
+                path: 'conflict-sounds',
+                name: 'ConflictSounds',
+                component: ConflictSounds,
+                meta: { title: 'Celebration sounds', requiresAuth: true }
             },
             {
                 path: 'notifications',
