@@ -9,7 +9,7 @@ const out = JSON.stringify({ ...skills, formulas }, null, 1) + '\n';
 const target = 'public/models/selfstudy-skills.json';
 if (process.argv.includes('--check')) {
   const have = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
-  if (have !== out) { console.error(`${target} is stale: run node tools/skills-package.mjs`); process.exit(1); }
+  if (have.replace(/\r\n/g, '\n') !== out) { console.error(`${target} is stale: run node tools/skills-package.mjs`); process.exit(1); }
   console.log(`${target} is current (${skills.skills.length} skills, ${formulas.length} formulas)`);
 } else {
   fs.mkdirSync('public/models', { recursive: true });
