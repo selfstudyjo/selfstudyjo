@@ -258,22 +258,6 @@ class RobloxKitService {
     return apiService.post(await this.base(), '/api/roblox/kit/conflict/products/create', body, conflictHeaders());
   }
 
-  /** CELEBRATION SOUNDS (any signed-in account): an MP3 is uploaded to Roblox as audio for The Conflict. */
-  async conflictSoundConfig(): Promise<{ configured: boolean; max_bytes: number; per_day: number }> {
-    return apiService.get(await this.base(), '/api/roblox/kit/conflict/sounds', conflictHeaders());
-  }
-
-  async conflictSoundUpload(file: File, name: string): Promise<{ state: string; asset_id?: string; operation?: string; error?: string }> {
-    const form = new FormData();
-    form.append('file', file);
-    form.append('name', name);
-    return apiService.post(await this.base(), '/api/roblox/kit/conflict/sounds/upload', form, conflictHeaders());
-  }
-
-  async conflictSoundStatus(operation: string): Promise<{ state: string; asset_id?: string; operation?: string; error?: string }> {
-    return apiService.get(await this.base(), '/api/roblox/kit/conflict/sounds/status?operation=' + encodeURIComponent(operation), conflictHeaders());
-  }
-
   /** Download an export result as a file. */
   save(ex: KitExport): void {
     let blob: Blob;
