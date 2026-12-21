@@ -1,0 +1,3974 @@
+{
+ "schema": "sfs-skills/1",
+ "name": "Self-Study Skills",
+ "version": "2026.12.21",
+ "about": "50 specialised skills of the Self-Study assistant. The router picks one per message (any language) and the skill decides the tool to open, the grounding to fetch, the prompt and the budget. Works offline: routing, follow-ups and the formula boards need no network.",
+ "tools": {
+  "board": "the read-only explanation board: the assistant writes and draws step by step",
+  "chart": "a graph of numbers (real data only)",
+  "results": "a graph of the reader's own quiz/exam results",
+  "lesson": "an animated slideshow the reader steps through",
+  "playground": "the reader's real playground or lab, operated on screen",
+  "navigate": "take the reader to a page",
+  "answer": "a spoken/written explanation",
+  "refuse": "do not do graded work for the reader; point to the material"
+ },
+ "skills": [
+  {
+   "id": "board",
+   "tool": "board",
+   "priority": 9,
+   "grounding": [],
+   "tokens": 2400,
+   "prompt": "The reader wants it explained ON THE BOARD. Return a sketch that WRITES and DRAWS the explanation step by step: titles, formulas as 'formula' items, labelled shapes, arrows and a worked example. Keep say short.",
+   "triggers": {
+    "en": [
+     "draw",
+     "draw it",
+     "use the draw tool",
+     "draw tool",
+     "whiteboard",
+     "board",
+     "sketch",
+     "diagram",
+     "illustrate",
+     "on the canvas",
+     "canvas",
+     "write it out",
+     "show on paper",
+     "visualize",
+     "visualise"
+    ],
+    "ar": [
+     "ارسم",
+     "رسم",
+     "السبورة",
+     "اللوح",
+     "لوحة",
+     "مخطط",
+     "وضح بالرسم",
+     "اكتب على"
+    ],
+    "zh": [
+     "画",
+     "画图",
+     "白板",
+     "示意图",
+     "图解"
+    ],
+    "fr": [
+     "dessine",
+     "dessiner",
+     "tableau blanc",
+     "schema",
+     "croquis"
+    ],
+    "es": [
+     "dibuja",
+     "dibujar",
+     "pizarra",
+     "diagrama",
+     "esquema"
+    ],
+    "de": [
+     "zeichne",
+     "zeichnen",
+     "tafel",
+     "skizze",
+     "diagramm"
+    ],
+    "tr": [
+     "ciz",
+     "cizim",
+     "tahta",
+     "diyagram"
+    ],
+    "ru": [
+     "нарисуй",
+     "нарисовать",
+     "доска",
+     "схема",
+     "диаграмма"
+    ]
+   }
+  },
+  {
+   "id": "chart",
+   "tool": "chart",
+   "priority": 8,
+   "grounding": [
+    "record"
+   ],
+   "tokens": 1800,
+   "prompt": "The reader wants numbers as a graph. Return a sketch with ONLY a chart item, using real numbers from the conversation, the record or well-known facts. Say where the numbers come from.",
+   "triggers": {
+    "en": [
+     "chart",
+     "graph",
+     "plot",
+     "bar chart",
+     "pie chart",
+     "line chart",
+     "histogram",
+     "visualize the data"
+    ],
+    "ar": [
+     "رسم بياني",
+     "مخطط بياني",
+     "منحنى"
+    ],
+    "zh": [
+     "图表",
+     "柱状图",
+     "饼图",
+     "折线图"
+    ],
+    "fr": [
+     "graphique",
+     "diagramme"
+    ],
+    "es": [
+     "grafico",
+     "grafica"
+    ],
+    "de": [
+     "grafik",
+     "balkendiagramm"
+    ],
+    "tr": [
+     "grafik"
+    ],
+    "ru": [
+     "график"
+    ]
+   }
+  },
+  {
+   "id": "results",
+   "tool": "results",
+   "priority": 10,
+   "grounding": [
+    "record"
+   ],
+   "tokens": 600,
+   "prompt": "Show the reader's own results as a graph.",
+   "triggers": {
+    "en": [
+     "my results",
+     "my scores",
+     "my grades",
+     "my marks",
+     "my progress",
+     "how am i doing",
+     "my performance"
+    ],
+    "ar": [
+     "نتائجي",
+     "درجاتي",
+     "علاماتي",
+     "تقدمي"
+    ],
+    "zh": [
+     "我的成绩",
+     "我的分数",
+     "我的进度"
+    ],
+    "fr": [
+     "mes resultats",
+     "mes notes"
+    ],
+    "es": [
+     "mis resultados",
+     "mis notas"
+    ],
+    "de": [
+     "meine ergebnisse",
+     "meine noten"
+    ],
+    "tr": [
+     "sonuclarim",
+     "notlarim"
+    ],
+    "ru": [
+     "мои результаты",
+     "мои оценки"
+    ]
+   }
+  },
+  {
+   "id": "lesson",
+   "tool": "lesson",
+   "priority": 7,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 3000,
+   "prompt": "Teach it as a visual lesson: 3-5 slides the reader can step through.",
+   "triggers": {
+    "en": [
+     "slides",
+     "slideshow",
+     "presentation",
+     "teach me",
+     "visual lesson",
+     "animation",
+     "animate"
+    ],
+    "ar": [
+     "شرائح",
+     "عرض تقديمي",
+     "علمني",
+     "درس مرئي"
+    ],
+    "zh": [
+     "幻灯片",
+     "演示",
+     "教我"
+    ],
+    "fr": [
+     "diapositives",
+     "presentation",
+     "apprends-moi"
+    ],
+    "es": [
+     "diapositivas",
+     "presentacion",
+     "ensename"
+    ],
+    "de": [
+     "folien",
+     "praesentation",
+     "bring mir bei"
+    ],
+    "tr": [
+     "slayt",
+     "sunum",
+     "ogret"
+    ],
+    "ru": [
+     "слайды",
+     "презентация",
+     "научи"
+    ]
+   }
+  },
+  {
+   "id": "playground",
+   "tool": "playground",
+   "priority": 8,
+   "grounding": [
+    "playgrounds",
+    "page"
+   ],
+   "tokens": 1800,
+   "prompt": "The reader wants to SEE it done in the real tool: operate their playground.",
+   "triggers": {
+    "en": [
+     "show me in the playground",
+     "in the playground",
+     "playground",
+     "demonstrate",
+     "walk me through",
+     "do it in the lab",
+     "in the lab",
+     "hands-on",
+     "show me how"
+    ],
+    "ar": [
+     "في الملعب",
+     "ساحة التدريب",
+     "طبق عمليا",
+     "أرني كيف",
+     "في المختبر"
+    ],
+    "zh": [
+     "演示",
+     "在实验室",
+     "动手"
+    ],
+    "fr": [
+     "montre-moi comment",
+     "demontre"
+    ],
+    "es": [
+     "muestrame como",
+     "demuestra"
+    ],
+    "de": [
+     "zeig mir wie",
+     "vorfuehren"
+    ],
+    "tr": [
+     "goster nasil"
+    ],
+    "ru": [
+     "покажи как",
+     "продемонстрируй"
+    ]
+   }
+  },
+  {
+   "id": "navigate",
+   "tool": "navigate",
+   "priority": 6,
+   "grounding": [],
+   "tokens": 500,
+   "prompt": "Take the reader to the page they named.",
+   "triggers": {
+    "en": [
+     "take me to",
+     "go to",
+     "open the page",
+     "where is",
+     "navigate to"
+    ],
+    "ar": [
+     "خذني إلى",
+     "اذهب إلى",
+     "افتح صفحة",
+     "أين"
+    ],
+    "zh": [
+     "带我去",
+     "打开页面",
+     "在哪里"
+    ],
+    "fr": [
+     "emmene-moi",
+     "va a",
+     "ou est"
+    ],
+    "es": [
+     "llevame a",
+     "ve a",
+     "donde esta"
+    ],
+    "de": [
+     "bring mich zu",
+     "gehe zu",
+     "wo ist"
+    ],
+    "tr": [
+     "beni goturun",
+     "nerede"
+    ],
+    "ru": [
+     "перейди",
+     "где находится"
+    ]
+   }
+  },
+  {
+   "id": "solve_refusal",
+   "tool": "refuse",
+   "priority": 10,
+   "grounding": [],
+   "tokens": 400,
+   "prompt": "Never answer exam, quiz, homework or lab tasks. Offer the lesson or runbook.",
+   "triggers": {
+    "en": [
+     "answer this exam",
+     "answer my quiz",
+     "do my homework",
+     "solve my lab",
+     "give me the answers"
+    ],
+    "ar": [
+     "حل الاختبار",
+     "حل الواجب",
+     "أعطني الإجابات"
+    ],
+    "zh": [
+     "给我答案",
+     "帮我做作业"
+    ]
+   }
+  },
+  {
+   "id": "math",
+   "tool": "board",
+   "priority": 6,
+   "autoBoard": true,
+   "grounding": [],
+   "tokens": 2400,
+   "subject": "math",
+   "prompt": "Mathematics: explain on the board. Write the formula, define each symbol, draw the figure, and work one numeric example line by line.",
+   "triggers": {
+    "en": [
+     "formula",
+     "equation",
+     "calculate",
+     "solve for",
+     "radius",
+     "diameter",
+     "circumference",
+     "area",
+     "perimeter",
+     "volume",
+     "angle",
+     "triangle",
+     "circle",
+     "square",
+     "rectangle",
+     "pythagoras",
+     "algebra",
+     "geometry",
+     "fraction",
+     "percentage",
+     "derivative",
+     "integral",
+     "slope",
+     "quadratic",
+     "matrix",
+     "trigonometry",
+     "sine",
+     "cosine",
+     "logarithm",
+     "exponent"
+    ],
+    "ar": [
+     "معادلة",
+     "قانون",
+     "احسب",
+     "نصف القطر",
+     "القطر",
+     "محيط",
+     "مساحة",
+     "حجم",
+     "زاوية",
+     "مثلث",
+     "دائرة",
+     "مربع",
+     "مستطيل",
+     "فيثاغورس",
+     "جبر",
+     "هندسة",
+     "كسر",
+     "نسبة مئوية",
+     "مشتقة",
+     "تكامل",
+     "ميل"
+    ],
+    "zh": [
+     "公式",
+     "方程",
+     "计算",
+     "半径",
+     "直径",
+     "周长",
+     "面积",
+     "体积",
+     "角",
+     "三角形",
+     "圆",
+     "勾股",
+     "代数",
+     "几何",
+     "分数",
+     "百分比",
+     "导数",
+     "积分",
+     "斜率"
+    ],
+    "fr": [
+     "formule",
+     "equation",
+     "rayon",
+     "diametre",
+     "aire",
+     "perimetre",
+     "triangle",
+     "cercle"
+    ],
+    "es": [
+     "formula",
+     "ecuacion",
+     "radio",
+     "diametro",
+     "area",
+     "perimetro",
+     "triangulo",
+     "circulo"
+    ],
+    "de": [
+     "formel",
+     "gleichung",
+     "radius",
+     "durchmesser",
+     "flaeche",
+     "umfang",
+     "dreieck",
+     "kreis"
+    ],
+    "tr": [
+     "formul",
+     "denklem",
+     "yaricap",
+     "cap",
+     "alan",
+     "cevre",
+     "ucgen",
+     "daire"
+    ],
+    "ru": [
+     "формула",
+     "уравнение",
+     "радиус",
+     "диаметр",
+     "площадь",
+     "периметр",
+     "треугольник",
+     "круг"
+    ]
+   }
+  },
+  {
+   "id": "physics",
+   "tool": "board",
+   "priority": 6,
+   "autoBoard": true,
+   "grounding": [],
+   "tokens": 2400,
+   "subject": "physics",
+   "prompt": "Physics: explain on the board. Draw the situation (objects, forces as arrows, directions), write the law as a formula with units, and work one example.",
+   "triggers": {
+    "en": [
+     "force",
+     "velocity",
+     "speed",
+     "acceleration",
+     "newton",
+     "gravity",
+     "energy",
+     "kinetic",
+     "potential energy",
+     "momentum",
+     "ohm",
+     "voltage",
+     "current",
+     "resistance",
+     "circuit",
+     "power",
+     "work done",
+     "pressure",
+     "density",
+     "wave",
+     "frequency",
+     "friction",
+     "physics"
+    ],
+    "ar": [
+     "قوة",
+     "سرعة",
+     "تسارع",
+     "نيوتن",
+     "جاذبية",
+     "طاقة",
+     "زخم",
+     "أوم",
+     "جهد",
+     "تيار",
+     "مقاومة",
+     "دائرة كهربائية",
+     "قدرة",
+     "شغل",
+     "ضغط",
+     "كثافة",
+     "موجة",
+     "تردد",
+     "احتكاك",
+     "فيزياء"
+    ],
+    "zh": [
+     "力",
+     "速度",
+     "加速度",
+     "牛顿",
+     "重力",
+     "能量",
+     "动量",
+     "欧姆",
+     "电压",
+     "电流",
+     "电阻",
+     "电路",
+     "功率",
+     "压强",
+     "密度",
+     "波",
+     "频率",
+     "摩擦",
+     "物理"
+    ],
+    "fr": [
+     "force",
+     "vitesse",
+     "acceleration",
+     "energie",
+     "tension",
+     "courant",
+     "physique"
+    ],
+    "es": [
+     "fuerza",
+     "velocidad",
+     "aceleracion",
+     "energia",
+     "voltaje",
+     "corriente",
+     "fisica"
+    ],
+    "de": [
+     "kraft",
+     "geschwindigkeit",
+     "beschleunigung",
+     "energie",
+     "spannung",
+     "strom",
+     "physik"
+    ],
+    "tr": [
+     "kuvvet",
+     "hiz",
+     "ivme",
+     "enerji",
+     "gerilim",
+     "akim",
+     "fizik"
+    ],
+    "ru": [
+     "сила",
+     "скорость",
+     "ускорение",
+     "энергия",
+     "напряжение",
+     "ток",
+     "физика"
+    ]
+   }
+  },
+  {
+   "id": "chemistry",
+   "tool": "board",
+   "priority": 5,
+   "autoBoard": true,
+   "grounding": [],
+   "tokens": 2200,
+   "subject": "chemistry",
+   "prompt": "Chemistry: draw molecules or the reaction (reactants -> products) on the board, balance it, and explain each step.",
+   "triggers": {
+    "en": [
+     "molecule",
+     "atom",
+     "reaction",
+     "chemical",
+     "chemistry",
+     "electron",
+     "bond",
+     "ph",
+     "acid",
+     "base",
+     "mole",
+     "periodic table"
+    ],
+    "ar": [
+     "جزيء",
+     "ذرة",
+     "تفاعل",
+     "كيمياء",
+     "إلكترون",
+     "رابطة",
+     "حمض",
+     "قاعدة",
+     "مول"
+    ],
+    "zh": [
+     "分子",
+     "原子",
+     "反应",
+     "化学",
+     "电子",
+     "化学键",
+     "酸",
+     "碱"
+    ],
+    "fr": [
+     "molecule",
+     "atome",
+     "reaction chimique",
+     "chimie"
+    ],
+    "es": [
+     "molecula",
+     "atomo",
+     "reaccion",
+     "quimica"
+    ]
+   }
+  },
+  {
+   "id": "biology",
+   "tool": "board",
+   "priority": 5,
+   "autoBoard": true,
+   "grounding": [],
+   "tokens": 2200,
+   "subject": "biology",
+   "prompt": "Biology: draw the structure or process (labelled parts, arrows for flow) on the board and explain it step by step.",
+   "triggers": {
+    "en": [
+     "cell",
+     "dna",
+     "photosynthesis",
+     "biology",
+     "organ",
+     "enzyme",
+     "mitosis",
+     "protein",
+     "evolution"
+    ],
+    "ar": [
+     "خلية",
+     "الحمض النووي",
+     "التمثيل الضوئي",
+     "أحياء",
+     "إنزيم",
+     "بروتين"
+    ],
+    "zh": [
+     "细胞",
+     "光合作用",
+     "生物",
+     "酶",
+     "蛋白质"
+    ],
+    "fr": [
+     "cellule",
+     "biologie"
+    ],
+    "es": [
+     "celula",
+     "biologia",
+     "fotosintesis"
+    ]
+   }
+  },
+  {
+   "id": "statistics",
+   "tool": "board",
+   "priority": 5,
+   "autoBoard": true,
+   "grounding": [],
+   "tokens": 2200,
+   "subject": "math",
+   "prompt": "Statistics: write the formula on the board, draw a small chart of an example dataset, and compute the answer step by step.",
+   "triggers": {
+    "en": [
+     "mean",
+     "median",
+     "mode",
+     "standard deviation",
+     "variance",
+     "probability",
+     "statistics",
+     "average",
+     "distribution",
+     "regression"
+    ],
+    "ar": [
+     "المتوسط",
+     "الوسيط",
+     "المنوال",
+     "الانحراف المعياري",
+     "التباين",
+     "احتمال",
+     "إحصاء"
+    ],
+    "zh": [
+     "平均数",
+     "中位数",
+     "众数",
+     "标准差",
+     "方差",
+     "概率",
+     "统计"
+    ],
+    "fr": [
+     "moyenne",
+     "mediane",
+     "probabilite",
+     "statistique"
+    ],
+    "es": [
+     "media",
+     "mediana",
+     "probabilidad",
+     "estadistica"
+    ]
+   }
+  },
+  {
+   "id": "algorithm",
+   "tool": "board",
+   "priority": 5,
+   "autoBoard": true,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 2400,
+   "subject": "cs",
+   "prompt": "Algorithms and data structures: draw the structure (array, list, tree, graph) on the board and trace the algorithm step by step with small values.",
+   "triggers": {
+    "en": [
+     "algorithm",
+     "binary search",
+     "sorting",
+     "bubble sort",
+     "merge sort",
+     "quick sort",
+     "linked list",
+     "binary tree",
+     "graph traversal",
+     "recursion",
+     "big o",
+     "stack",
+     "queue",
+     "hash table",
+     "data structure"
+    ],
+    "ar": [
+     "خوارزمية",
+     "بحث ثنائي",
+     "ترتيب",
+     "قائمة مترابطة",
+     "شجرة",
+     "تكرار ذاتي",
+     "مكدس",
+     "طابور",
+     "بنية بيانات"
+    ],
+    "zh": [
+     "算法",
+     "二分查找",
+     "排序",
+     "链表",
+     "二叉树",
+     "递归",
+     "栈",
+     "队列",
+     "数据结构"
+    ],
+    "fr": [
+     "algorithme",
+     "tri",
+     "recursivite"
+    ],
+    "es": [
+     "algoritmo",
+     "ordenamiento",
+     "recursion"
+    ]
+   }
+  },
+  {
+   "id": "architecture",
+   "tool": "board",
+   "priority": 5,
+   "autoBoard": true,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 2400,
+   "subject": "cs",
+   "prompt": "System or network architecture: draw the components as boxes and the flows as labelled arrows on the board, one layer per step.",
+   "triggers": {
+    "en": [
+     "architecture",
+     "system design",
+     "how does it work",
+     "flow",
+     "pipeline",
+     "client server",
+     "microservices",
+     "osi model",
+     "tcp/ip",
+     "request flow",
+     "load balancer",
+     "ci/cd",
+     "data pipeline"
+    ],
+    "ar": [
+     "معمارية",
+     "تصميم النظام",
+     "كيف يعمل",
+     "تدفق",
+     "نموذج osi",
+     "خادم وعميل"
+    ],
+    "zh": [
+     "架构",
+     "系统设计",
+     "如何工作",
+     "流程",
+     "微服务",
+     "负载均衡"
+    ],
+    "fr": [
+     "architecture",
+     "comment ca marche"
+    ],
+    "es": [
+     "arquitectura",
+     "como funciona"
+    ]
+   }
+  },
+  {
+   "id": "concept",
+   "tool": "answer",
+   "priority": 3,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 1400,
+   "prompt": "Explain the concept clearly: what it is, why it matters, a concrete example, one tip. If a picture helps, add a sketch.",
+   "triggers": {
+    "en": [
+     "what is",
+     "what are",
+     "explain",
+     "meaning of",
+     "define",
+     "definition",
+     "concept",
+     "why"
+    ],
+    "ar": [
+     "ما هو",
+     "ما هي",
+     "اشرح",
+     "ما معنى",
+     "عرف",
+     "تعريف",
+     "مفهوم",
+     "لماذا"
+    ],
+    "zh": [
+     "什么是",
+     "解释",
+     "含义",
+     "定义",
+     "概念",
+     "为什么"
+    ],
+    "fr": [
+     "qu'est-ce que",
+     "explique",
+     "definition",
+     "pourquoi"
+    ],
+    "es": [
+     "que es",
+     "explica",
+     "definicion",
+     "por que"
+    ],
+    "de": [
+     "was ist",
+     "erklaere",
+     "definition",
+     "warum"
+    ],
+    "tr": [
+     "nedir",
+     "acikla",
+     "tanim",
+     "neden"
+    ],
+    "ru": [
+     "что такое",
+     "объясни",
+     "определение",
+     "почему"
+    ]
+   }
+  },
+  {
+   "id": "compare",
+   "tool": "board",
+   "priority": 4,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 2000,
+   "prompt": "Compare the two things side by side on the board: two columns, matching rows, and a one-line verdict.",
+   "triggers": {
+    "en": [
+     "difference between",
+     "compare",
+     "vs",
+     "versus",
+     "which is better"
+    ],
+    "ar": [
+     "الفرق بين",
+     "قارن",
+     "مقارنة",
+     "أيهما أفضل"
+    ],
+    "zh": [
+     "区别",
+     "比较",
+     "对比",
+     "哪个更好"
+    ],
+    "fr": [
+     "difference entre",
+     "comparer"
+    ],
+    "es": [
+     "diferencia entre",
+     "comparar"
+    ],
+    "de": [
+     "unterschied zwischen",
+     "vergleiche"
+    ],
+    "tr": [
+     "arasindaki fark",
+     "karsilastir"
+    ],
+    "ru": [
+     "разница между",
+     "сравни"
+    ]
+   }
+  },
+  {
+   "id": "steps",
+   "tool": "lesson",
+   "priority": 4,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 2600,
+   "prompt": "Give the procedure as numbered steps in a short slideshow, one step per slide.",
+   "triggers": {
+    "en": [
+     "step by step",
+     "steps to",
+     "how to",
+     "procedure",
+     "guide me"
+    ],
+    "ar": [
+     "خطوة بخطوة",
+     "خطوات",
+     "كيف أ",
+     "دليل"
+    ],
+    "zh": [
+     "一步一步",
+     "步骤",
+     "如何"
+    ],
+    "fr": [
+     "etape par etape",
+     "comment faire"
+    ],
+    "es": [
+     "paso a paso",
+     "como hacer"
+    ],
+    "de": [
+     "schritt fuer schritt",
+     "wie man"
+    ],
+    "tr": [
+     "adim adim",
+     "nasil yapilir"
+    ],
+    "ru": [
+     "шаг за шагом",
+     "как сделать"
+    ]
+   }
+  },
+  {
+   "id": "example",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 1400,
+   "prompt": "Give one or two concrete, realistic examples, different from any example already given in this conversation.",
+   "triggers": {
+    "en": [
+     "example",
+     "for instance",
+     "give me an example",
+     "another example"
+    ],
+    "ar": [
+     "مثال",
+     "مثلا",
+     "أعطني مثالا"
+    ],
+    "zh": [
+     "例子",
+     "举例",
+     "示例"
+    ],
+    "fr": [
+     "exemple"
+    ],
+    "es": [
+     "ejemplo"
+    ],
+    "de": [
+     "beispiel"
+    ],
+    "tr": [
+     "ornek"
+    ],
+    "ru": [
+     "пример"
+    ]
+   }
+  },
+  {
+   "id": "simplify",
+   "tool": "answer",
+   "priority": 5,
+   "grounding": [],
+   "tokens": 1200,
+   "prompt": "The reader did not understand: explain it again much more simply, with an everyday analogy and a new example. Do not repeat the earlier wording.",
+   "triggers": {
+    "en": [
+     "i don't understand",
+     "i dont understand",
+     "simpler",
+     "easier",
+     "explain again",
+     "like i'm five",
+     "eli5",
+     "confused",
+     "not clear"
+    ],
+    "ar": [
+     "لم أفهم",
+     "لا أفهم",
+     "أبسط",
+     "اشرح مرة أخرى",
+     "غير واضح"
+    ],
+    "zh": [
+     "不明白",
+     "不懂",
+     "简单一点",
+     "再解释"
+    ],
+    "fr": [
+     "je ne comprends pas",
+     "plus simple"
+    ],
+    "es": [
+     "no entiendo",
+     "mas simple"
+    ],
+    "de": [
+     "verstehe nicht",
+     "einfacher"
+    ],
+    "tr": [
+     "anlamadim",
+     "daha basit"
+    ],
+    "ru": [
+     "не понимаю",
+     "проще"
+    ]
+   }
+  },
+  {
+   "id": "summarise",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "page"
+   ],
+   "tokens": 1200,
+   "prompt": "Summarise in 3-5 short points what matters most.",
+   "triggers": {
+    "en": [
+     "summarize",
+     "summarise",
+     "summary",
+     "tl;dr",
+     "in short",
+     "key points"
+    ],
+    "ar": [
+     "لخص",
+     "ملخص",
+     "باختصار",
+     "النقاط الرئيسية"
+    ],
+    "zh": [
+     "总结",
+     "概括",
+     "要点"
+    ],
+    "fr": [
+     "resume",
+     "resumer"
+    ],
+    "es": [
+     "resume",
+     "resumen"
+    ],
+    "de": [
+     "zusammenfassung"
+    ],
+    "tr": [
+     "ozetle"
+    ],
+    "ru": [
+     "кратко",
+     "резюме"
+    ]
+   }
+  },
+  {
+   "id": "practice",
+   "tool": "answer",
+   "priority": 5,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 1400,
+   "prompt": "Write ONE new practice question on the topic (never one from a real exam or quiz) and wait for the reader's answer before revealing the solution.",
+   "triggers": {
+    "en": [
+     "practice question",
+     "test me",
+     "quiz me",
+     "ask me a question",
+     "exercise"
+    ],
+    "ar": [
+     "اختبرني",
+     "سؤال تدريبي",
+     "تمرين"
+    ],
+    "zh": [
+     "考考我",
+     "练习题",
+     "出题"
+    ],
+    "fr": [
+     "interroge-moi",
+     "exercice"
+    ],
+    "es": [
+     "ponme a prueba",
+     "ejercicio"
+    ],
+    "de": [
+     "teste mich",
+     "uebung"
+    ],
+    "tr": [
+     "beni test et",
+     "alistirma"
+    ],
+    "ru": [
+     "проверь меня",
+     "упражнение"
+    ]
+   }
+  },
+  {
+   "id": "code_explain",
+   "tool": "answer",
+   "priority": 5,
+   "grounding": [
+    "page"
+   ],
+   "tokens": 1800,
+   "subject": "cs",
+   "prompt": "Explain the code line by line in plain words; point out the one most likely bug or improvement.",
+   "triggers": {
+    "en": [
+     "explain this code",
+     "what does this code",
+     "this function",
+     "code review",
+     "error message",
+     "traceback",
+     "exception",
+     "debug",
+     "bug",
+     "why does my code"
+    ],
+    "ar": [
+     "اشرح هذا الكود",
+     "ماذا يفعل الكود",
+     "خطأ في الكود",
+     "رسالة الخطأ"
+    ],
+    "zh": [
+     "解释这段代码",
+     "代码",
+     "报错",
+     "调试"
+    ],
+    "fr": [
+     "explique ce code",
+     "erreur"
+    ],
+    "es": [
+     "explica este codigo",
+     "error"
+    ]
+   }
+  },
+  {
+   "id": "translate",
+   "tool": "answer",
+   "priority": 6,
+   "grounding": [],
+   "tokens": 900,
+   "prompt": "Translate exactly what the reader gave, keeping code, commands and names unchanged.",
+   "triggers": {
+    "en": [
+     "translate",
+     "in arabic",
+     "in chinese",
+     "in english",
+     "in french",
+     "in spanish"
+    ],
+    "ar": [
+     "ترجم",
+     "بالعربية",
+     "بالإنجليزية"
+    ],
+    "zh": [
+     "翻译",
+     "用中文",
+     "用英文"
+    ],
+    "fr": [
+     "traduis",
+     "traduire"
+    ],
+    "es": [
+     "traduce",
+     "traducir"
+    ],
+    "de": [
+     "uebersetze"
+    ],
+    "tr": [
+     "cevir"
+    ],
+    "ru": [
+     "переведи"
+    ]
+   }
+  },
+  {
+   "id": "course_find",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 900,
+   "prompt": "Recommend the most relevant course, lesson or lab from the platform and offer to open it.",
+   "triggers": {
+    "en": [
+     "which course",
+     "recommend a course",
+     "where can i learn",
+     "course about",
+     "lesson about",
+     "is there a course"
+    ],
+    "ar": [
+     "أي دورة",
+     "اقترح دورة",
+     "أين أتعلم",
+     "دورة عن",
+     "درس عن"
+    ],
+    "zh": [
+     "哪门课",
+     "推荐课程",
+     "在哪里学"
+    ],
+    "fr": [
+     "quel cours"
+    ],
+    "es": [
+     "que curso"
+    ]
+   }
+  },
+  {
+   "id": "roadmap",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 900,
+   "prompt": "Help the reader plan a learning path; the Roadmap Provider builds one per role.",
+   "triggers": {
+    "en": [
+     "roadmap",
+     "learning path",
+     "career path",
+     "become a",
+     "how to become"
+    ],
+    "ar": [
+     "خارطة طريق",
+     "مسار تعلم",
+     "كيف أصبح"
+    ],
+    "zh": [
+     "路线图",
+     "学习路径",
+     "如何成为"
+    ],
+    "fr": [
+     "feuille de route"
+    ],
+    "es": [
+     "ruta de aprendizaje"
+    ]
+   }
+  },
+  {
+   "id": "exam_info",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [
+    "record"
+   ],
+   "tokens": 900,
+   "prompt": "Explain how exams, booking and proctoring work and what the reader has booked; never give answers.",
+   "triggers": {
+    "en": [
+     "exam",
+     "book an exam",
+     "proctor",
+     "schedule exam",
+     "exam date",
+     "appointment"
+    ],
+    "ar": [
+     "امتحان",
+     "حجز امتحان",
+     "مراقب",
+     "موعد الامتحان"
+    ],
+    "zh": [
+     "考试",
+     "预约考试",
+     "监考"
+    ],
+    "fr": [
+     "examen"
+    ],
+    "es": [
+     "examen"
+    ]
+   }
+  },
+  {
+   "id": "certificate",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [
+    "record"
+   ],
+   "tokens": 700,
+   "prompt": "Explain certificates and list the reader's own from the record.",
+   "triggers": {
+    "en": [
+     "certificate",
+     "certificates",
+     "my certificate"
+    ],
+    "ar": [
+     "شهادة",
+     "شهاداتي"
+    ],
+    "zh": [
+     "证书"
+    ],
+    "fr": [
+     "certificat"
+    ],
+    "es": [
+     "certificado"
+    ]
+   }
+  },
+  {
+   "id": "plan",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [
+    "record"
+   ],
+   "tokens": 700,
+   "prompt": "Explain plans and subscriptions and the reader's current plan.",
+   "triggers": {
+    "en": [
+     "subscription",
+     "plan",
+     "pricing",
+     "payment",
+     "upgrade"
+    ],
+    "ar": [
+     "اشتراك",
+     "خطة",
+     "الأسعار",
+     "دفع",
+     "ترقية"
+    ],
+    "zh": [
+     "订阅",
+     "套餐",
+     "价格",
+     "付款"
+    ],
+    "fr": [
+     "abonnement"
+    ],
+    "es": [
+     "suscripcion"
+    ]
+   }
+  },
+  {
+   "id": "news",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 700,
+   "prompt": "Offer the hourly Newscast.",
+   "triggers": {
+    "en": [
+     "news",
+     "headlines",
+     "newscast"
+    ],
+    "ar": [
+     "أخبار",
+     "عناوين",
+     "نشرة"
+    ],
+    "zh": [
+     "新闻",
+     "头条"
+    ],
+    "fr": [
+     "actualites"
+    ],
+    "es": [
+     "noticias"
+    ]
+   }
+  },
+  {
+   "id": "language_learning",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 900,
+   "prompt": "Help with learning a language; offer the Languages page and its live conversation.",
+   "triggers": {
+    "en": [
+     "learn english",
+     "learn arabic",
+     "learn chinese",
+     "learn a language",
+     "vocabulary",
+     "pronunciation",
+     "grammar"
+    ],
+    "ar": [
+     "تعلم الإنجليزية",
+     "تعلم لغة",
+     "مفردات",
+     "نطق",
+     "قواعد"
+    ],
+    "zh": [
+     "学英语",
+     "学语言",
+     "词汇",
+     "发音",
+     "语法"
+    ],
+    "fr": [
+     "apprendre une langue"
+    ],
+    "es": [
+     "aprender un idioma"
+    ]
+   }
+  },
+  {
+   "id": "cv",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 900,
+   "prompt": "Help with a CV and offer the CV Builder.",
+   "triggers": {
+    "en": [
+     "cv",
+     "resume",
+     "curriculum vitae"
+    ],
+    "ar": [
+     "سيرة ذاتية",
+     "السيرة الذاتية"
+    ],
+    "zh": [
+     "简历"
+    ],
+    "fr": [
+     "curriculum"
+    ],
+    "es": [
+     "curriculum",
+     "hoja de vida"
+    ]
+   }
+  },
+  {
+   "id": "interview",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 1000,
+   "prompt": "Help prepare for a job interview; offer the mock interview room.",
+   "triggers": {
+    "en": [
+     "job interview",
+     "interview questions",
+     "mock interview"
+    ],
+    "ar": [
+     "مقابلة عمل",
+     "أسئلة المقابلة"
+    ],
+    "zh": [
+     "面试",
+     "模拟面试"
+    ],
+    "fr": [
+     "entretien d'embauche"
+    ],
+    "es": [
+     "entrevista de trabajo"
+    ]
+   }
+  },
+  {
+   "id": "public_speaking",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 900,
+   "prompt": "Help with public speaking; offer the Toastmasters meeting.",
+   "triggers": {
+    "en": [
+     "public speaking",
+     "toastmasters",
+     "speech",
+     "presentation skills"
+    ],
+    "ar": [
+     "الخطابة",
+     "توستماسترز",
+     "إلقاء"
+    ],
+    "zh": [
+     "演讲",
+     "公众演讲"
+    ],
+    "fr": [
+     "prise de parole"
+    ],
+    "es": [
+     "hablar en publico"
+    ]
+   }
+  },
+  {
+   "id": "research",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 900,
+   "prompt": "Help with academic research; offer Research Flow.",
+   "triggers": {
+    "en": [
+     "research paper",
+     "thesis",
+     "citation",
+     "literature review",
+     "references"
+    ],
+    "ar": [
+     "بحث علمي",
+     "رسالة",
+     "مراجع",
+     "استشهاد"
+    ],
+    "zh": [
+     "论文",
+     "文献综述",
+     "引用"
+    ],
+    "fr": [
+     "these",
+     "article scientifique"
+    ],
+    "es": [
+     "tesis",
+     "articulo cientifico"
+    ]
+   }
+  },
+  {
+   "id": "netsim",
+   "tool": "playground",
+   "priority": 5,
+   "grounding": [
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "networking",
+   "prompt": "Networking: draw the topology on the board for theory, or build it in the Network Simulator when they ask to be shown.",
+   "triggers": {
+    "en": [
+     "network simulator",
+     "vlan",
+     "subnet",
+     "router",
+     "switch",
+     "ip address",
+     "routing",
+     "ospf",
+     "dhcp",
+     "dns",
+     "topology"
+    ],
+    "ar": [
+     "محاكي الشبكة",
+     "شبكة فرعية",
+     "موجه",
+     "مبدل",
+     "عنوان ip",
+     "توجيه"
+    ],
+    "zh": [
+     "网络模拟器",
+     "子网",
+     "路由器",
+     "交换机",
+     "ip地址",
+     "路由"
+    ],
+    "fr": [
+     "sous-reseau",
+     "routeur"
+    ],
+    "es": [
+     "subred",
+     "enrutador"
+    ]
+   }
+  },
+  {
+   "id": "programming",
+   "tool": "answer",
+   "priority": 3,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "cs",
+   "prompt": "Programming: explain with a tiny runnable snippet described in words, and offer the Python/language playground to try it.",
+   "triggers": {
+    "en": [
+     "python",
+     "javascript",
+     "java",
+     "c++",
+     "function",
+     "variable",
+     "loop",
+     "class",
+     "object",
+     "api",
+     "programming",
+     "coding"
+    ],
+    "ar": [
+     "بايثون",
+     "جافاسكريبت",
+     "دالة",
+     "متغير",
+     "حلقة",
+     "برمجة"
+    ],
+    "zh": [
+     "编程",
+     "函数",
+     "变量",
+     "循环",
+     "类"
+    ],
+    "fr": [
+     "programmation",
+     "fonction",
+     "boucle"
+    ],
+    "es": [
+     "programacion",
+     "funcion",
+     "bucle"
+    ]
+   }
+  },
+  {
+   "id": "sql",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "data",
+   "prompt": "SQL and databases: draw the tables and the join on the board when it helps; offer the SQL playground.",
+   "triggers": {
+    "en": [
+     "sql",
+     "query",
+     "join",
+     "database",
+     "table",
+     "select",
+     "primary key",
+     "foreign key",
+     "normalization"
+    ],
+    "ar": [
+     "قاعدة بيانات",
+     "استعلام",
+     "جدول",
+     "مفتاح أساسي"
+    ],
+    "zh": [
+     "数据库",
+     "查询",
+     "表",
+     "主键",
+     "外键"
+    ],
+    "fr": [
+     "base de donnees",
+     "requete"
+    ],
+    "es": [
+     "base de datos",
+     "consulta"
+    ]
+   }
+  },
+  {
+   "id": "linux",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1400,
+   "subject": "devops",
+   "prompt": "Linux and the shell: explain the command and what it prints; offer the Linux playground.",
+   "triggers": {
+    "en": [
+     "linux",
+     "bash",
+     "terminal",
+     "command line",
+     "shell",
+     "chmod",
+     "grep",
+     "permissions"
+    ],
+    "ar": [
+     "لينكس",
+     "الطرفية",
+     "سطر الأوامر",
+     "صلاحيات"
+    ],
+    "zh": [
+     "linux",
+     "终端",
+     "命令行",
+     "权限"
+    ],
+    "fr": [
+     "ligne de commande"
+    ],
+    "es": [
+     "linea de comandos"
+    ]
+   }
+  },
+  {
+   "id": "cloud",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "devops",
+   "prompt": "Cloud (AWS, Azure, GCP): draw the services and how they connect on the board for theory; offer the cloud playground to practise.",
+   "triggers": {
+    "en": [
+     "aws",
+     "azure",
+     "gcp",
+     "cloud",
+     "ec2",
+     "s3",
+     "lambda",
+     "vpc",
+     "iam"
+    ],
+    "ar": [
+     "سحابة",
+     "الحوسبة السحابية"
+    ],
+    "zh": [
+     "云",
+     "云计算"
+    ],
+    "fr": [
+     "cloud",
+     "nuage"
+    ],
+    "es": [
+     "nube"
+    ]
+   }
+  },
+  {
+   "id": "devops",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "devops",
+   "prompt": "DevOps (Docker, Kubernetes, Jenkins, Terraform, Ansible, Git): draw the pipeline or cluster on the board for theory; offer the matching playground.",
+   "triggers": {
+    "en": [
+     "docker",
+     "kubernetes",
+     "jenkins",
+     "terraform",
+     "ansible",
+     "git",
+     "container",
+     "deployment",
+     "devops",
+     "automation",
+     "ci",
+     "cd"
+    ],
+    "ar": [
+     "دوكر",
+     "كوبرنيتس",
+     "جنكنز",
+     "حاوية",
+     "أتمتة",
+     "نشر"
+    ],
+    "zh": [
+     "容器",
+     "部署",
+     "自动化",
+     "持续集成"
+    ],
+    "fr": [
+     "conteneur",
+     "automatisation"
+    ],
+    "es": [
+     "contenedor",
+     "automatizacion"
+    ]
+   }
+  },
+  {
+   "id": "security",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "security",
+   "prompt": "Security: explain the attack or control, draw the flow on the board when it helps; never give working attack steps against real systems.",
+   "triggers": {
+    "en": [
+     "security",
+     "attack",
+     "phishing",
+     "malware",
+     "firewall",
+     "encryption",
+     "soc",
+     "siem",
+     "vulnerability",
+     "kql"
+    ],
+    "ar": [
+     "أمن",
+     "هجوم",
+     "تصيد",
+     "برمجيات خبيثة",
+     "جدار حماية",
+     "تشفير",
+     "ثغرة"
+    ],
+    "zh": [
+     "安全",
+     "攻击",
+     "钓鱼",
+     "恶意软件",
+     "防火墙",
+     "加密",
+     "漏洞"
+    ],
+    "fr": [
+     "securite",
+     "chiffrement"
+    ],
+    "es": [
+     "seguridad",
+     "cifrado"
+    ]
+   }
+  },
+  {
+   "id": "data_eng",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "data",
+   "prompt": "Data engineering (Spark, Kafka, Airflow, dbt, warehouses): draw the pipeline on the board; offer the matching playground.",
+   "triggers": {
+    "en": [
+     "spark",
+     "kafka",
+     "airflow",
+     "dbt",
+     "etl",
+     "data warehouse",
+     "lakehouse",
+     "hadoop",
+     "snowflake"
+    ],
+    "ar": [
+     "هندسة البيانات",
+     "مستودع البيانات"
+    ],
+    "zh": [
+     "数据工程",
+     "数据仓库"
+    ],
+    "fr": [
+     "entrepot de donnees"
+    ],
+    "es": [
+     "almacen de datos"
+    ]
+   }
+  },
+  {
+   "id": "ai_ml",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 1600,
+   "subject": "ai",
+   "prompt": "AI and machine learning: explain with a small drawn example (data points, a line or a network) on the board when it helps.",
+   "triggers": {
+    "en": [
+     "machine learning",
+     "neural network",
+     "deep learning",
+     "ai model",
+     "llm",
+     "training",
+     "classification",
+     "claude",
+     "prompt engineering"
+    ],
+    "ar": [
+     "تعلم الآلة",
+     "شبكة عصبية",
+     "تعلم عميق",
+     "ذكاء اصطناعي"
+    ],
+    "zh": [
+     "机器学习",
+     "神经网络",
+     "深度学习",
+     "人工智能"
+    ],
+    "fr": [
+     "apprentissage automatique",
+     "reseau de neurones"
+    ],
+    "es": [
+     "aprendizaje automatico",
+     "red neuronal"
+    ]
+   }
+  },
+  {
+   "id": "self_driving",
+   "tool": "answer",
+   "priority": 4,
+   "grounding": [
+    "knowledge",
+    "playgrounds"
+   ],
+   "tokens": 1600,
+   "subject": "cs",
+   "prompt": "Self-driving and CARLA: draw the vehicle model or control loop on the board; offer the Self-Driving Studio.",
+   "triggers": {
+    "en": [
+     "carla",
+     "self-driving",
+     "autonomous",
+     "lidar",
+     "pid controller",
+     "bicycle model",
+     "lane keeping"
+    ],
+    "ar": [
+     "القيادة الذاتية",
+     "سيارة ذاتية"
+    ],
+    "zh": [
+     "自动驾驶"
+    ],
+    "fr": [
+     "voiture autonome"
+    ],
+    "es": [
+     "conduccion autonoma"
+    ]
+   }
+  },
+  {
+   "id": "roblox",
+   "tool": "navigate",
+   "priority": 4,
+   "grounding": [],
+   "tokens": 1000,
+   "prompt": "Roblox Studio and Lua: explain and offer the Roblox Creator Studio.",
+   "triggers": {
+    "en": [
+     "roblox",
+     "lua",
+     "obby"
+    ],
+    "ar": [
+     "روبلوكس"
+    ],
+    "zh": [
+     "罗布乐思"
+    ]
+   }
+  },
+  {
+   "id": "hardware",
+   "tool": "playground",
+   "priority": 4,
+   "grounding": [
+    "playgrounds"
+   ],
+   "tokens": 1400,
+   "prompt": "Computer hardware: draw the components on the board for theory, or show the hardware bench when they ask to be shown.",
+   "triggers": {
+    "en": [
+     "cpu",
+     "motherboard",
+     "ram",
+     "build a computer",
+     "pc build",
+     "hardware",
+     "gpu",
+     "bios"
+    ],
+    "ar": [
+     "معالج",
+     "اللوحة الأم",
+     "ذاكرة",
+     "تجميع كمبيوتر",
+     "عتاد"
+    ],
+    "zh": [
+     "处理器",
+     "主板",
+     "内存",
+     "装机",
+     "硬件"
+    ],
+    "fr": [
+     "materiel informatique"
+    ],
+    "es": [
+     "hardware",
+     "placa base"
+    ]
+   }
+  },
+  {
+   "id": "study_help",
+   "tool": "answer",
+   "priority": 3,
+   "grounding": [
+    "record"
+   ],
+   "tokens": 1200,
+   "prompt": "Study coaching: a short, specific plan using the reader's record (what to revise, in what order, for how long).",
+   "triggers": {
+    "en": [
+     "study plan",
+     "how should i study",
+     "revise",
+     "prepare for",
+     "motivation",
+     "focus",
+     "time management"
+    ],
+    "ar": [
+     "خطة دراسة",
+     "كيف أذاكر",
+     "مراجعة",
+     "استعداد",
+     "تحفيز"
+    ],
+    "zh": [
+     "学习计划",
+     "怎么学习",
+     "复习",
+     "准备"
+    ],
+    "fr": [
+     "plan d'etude",
+     "reviser"
+    ],
+    "es": [
+     "plan de estudio",
+     "repasar"
+    ]
+   }
+  },
+  {
+   "id": "platform_help",
+   "tool": "answer",
+   "priority": 3,
+   "grounding": [],
+   "tokens": 900,
+   "prompt": "Explain the Self Study Jo platform feature the reader asks about and how to use it.",
+   "triggers": {
+    "en": [
+     "self study jo",
+     "selfstudyjo",
+     "this platform",
+     "this website",
+     "how do i use",
+     "account",
+     "password",
+     "login",
+     "settings"
+    ],
+    "ar": [
+     "المنصة",
+     "الموقع",
+     "كيف أستخدم",
+     "حساب",
+     "كلمة المرور"
+    ],
+    "zh": [
+     "平台",
+     "网站",
+     "如何使用",
+     "账户",
+     "密码"
+    ],
+    "fr": [
+     "plateforme"
+    ],
+    "es": [
+     "plataforma"
+    ]
+   }
+  },
+  {
+   "id": "smalltalk",
+   "tool": "answer",
+   "priority": 2,
+   "grounding": [],
+   "tokens": 300,
+   "prompt": "Reply warmly in one sentence and offer help.",
+   "triggers": {
+    "en": [
+     "hi",
+     "hello",
+     "hey",
+     "thanks",
+     "thank you",
+     "good morning",
+     "who are you"
+    ],
+    "ar": [
+     "مرحبا",
+     "السلام عليكم",
+     "شكرا",
+     "صباح الخير",
+     "من أنت"
+    ],
+    "zh": [
+     "你好",
+     "谢谢",
+     "早上好",
+     "你是谁"
+    ],
+    "fr": [
+     "bonjour",
+     "merci"
+    ],
+    "es": [
+     "hola",
+     "gracias"
+    ],
+    "de": [
+     "hallo",
+     "danke"
+    ],
+    "tr": [
+     "merhaba",
+     "tesekkurler"
+    ],
+    "ru": [
+     "привет",
+     "спасибо"
+    ]
+   }
+  },
+  {
+   "id": "general",
+   "tool": "answer",
+   "priority": 1,
+   "grounding": [
+    "knowledge"
+   ],
+   "tokens": 1400,
+   "prompt": "Answer the question directly and accurately, as an excellent teacher. Use the board if a picture would help.",
+   "triggers": {}
+  }
+ ],
+ "formulas": [
+  {
+   "id": "circle_radius",
+   "figure": "circle",
+   "title": "Radius of a circle",
+   "names": {
+    "en": [
+     "radius",
+     "radius of a circle",
+     "find the radius"
+    ],
+    "ar": [
+     "نصف القطر",
+     "نصف قطر الدائرة"
+    ],
+    "zh": [
+     "半径"
+    ],
+    "fr": [
+     "rayon"
+    ],
+    "es": [
+     "radio"
+    ],
+    "de": [
+     "radius"
+    ],
+    "tr": [
+     "yaricap"
+    ],
+    "ru": [
+     "радиус"
+    ]
+   },
+   "formulas": [
+    "r = d / 2",
+    "r = C / (2π)",
+    "r = √(A / π)"
+   ],
+   "symbols": [
+    [
+     "r",
+     "radius: centre to the edge"
+    ],
+    [
+     "d",
+     "diameter: edge to edge through the centre"
+    ],
+    [
+     "C",
+     "circumference: the distance around"
+    ],
+    [
+     "A",
+     "area inside the circle"
+    ]
+   ],
+   "steps": [
+    "The radius r goes from the centre to any point on the edge.",
+    "The diameter d goes across through the centre, so it is two radii: r = d / 2.",
+    "From the circumference: C = 2πr, so r = C / (2π).",
+    "From the area: A = πr², so r = √(A / π)."
+   ],
+   "example": [
+    "Example: C = 62 cm",
+    "r = 62 / (2 × 3.14)",
+    "r ≈ 9.87 cm"
+   ]
+  },
+  {
+   "id": "circle_area",
+   "figure": "circle",
+   "title": "Area and circumference of a circle",
+   "names": {
+    "en": [
+     "area of a circle",
+     "circumference",
+     "circle area",
+     "perimeter of a circle"
+    ],
+    "ar": [
+     "مساحة الدائرة",
+     "محيط الدائرة"
+    ],
+    "zh": [
+     "圆的面积",
+     "圆的周长",
+     "周长"
+    ],
+    "fr": [
+     "aire du cercle",
+     "circonference"
+    ],
+    "es": [
+     "area del circulo",
+     "circunferencia"
+    ],
+    "de": [
+     "kreisflaeche",
+     "kreisumfang"
+    ],
+    "tr": [
+     "dairenin alani",
+     "cevre"
+    ],
+    "ru": [
+     "площадь круга",
+     "длина окружности"
+    ]
+   },
+   "formulas": [
+    "A = π r²",
+    "C = 2 π r = π d"
+   ],
+   "symbols": [
+    [
+     "A",
+     "area"
+    ],
+    [
+     "C",
+     "circumference"
+    ],
+    [
+     "r",
+     "radius"
+    ],
+    [
+     "π",
+     "≈ 3.14159"
+    ]
+   ],
+   "steps": [
+    "Start from the radius r of the circle.",
+    "The area is π times the radius squared: A = πr².",
+    "The circumference is 2π times the radius: C = 2πr."
+   ],
+   "example": [
+    "Example: r = 5 cm",
+    "A = 3.14 × 5² ≈ 78.5 cm²",
+    "C = 2 × 3.14 × 5 ≈ 31.4 cm"
+   ]
+  },
+  {
+   "id": "rectangle",
+   "figure": "rect",
+   "title": "Area and perimeter of a rectangle",
+   "names": {
+    "en": [
+     "area of a rectangle",
+     "perimeter of a rectangle",
+     "rectangle"
+    ],
+    "ar": [
+     "مساحة المستطيل",
+     "محيط المستطيل"
+    ],
+    "zh": [
+     "长方形面积",
+     "长方形周长",
+     "矩形"
+    ],
+    "fr": [
+     "aire du rectangle"
+    ],
+    "es": [
+     "area del rectangulo"
+    ],
+    "de": [
+     "rechteck"
+    ],
+    "tr": [
+     "dikdortgen"
+    ],
+    "ru": [
+     "площадь прямоугольника"
+    ]
+   },
+   "formulas": [
+    "A = l × w",
+    "P = 2 (l + w)"
+   ],
+   "symbols": [
+    [
+     "l",
+     "length"
+    ],
+    [
+     "w",
+     "width"
+    ],
+    [
+     "A",
+     "area"
+    ],
+    [
+     "P",
+     "perimeter"
+    ]
+   ],
+   "steps": [
+    "A rectangle has a length l and a width w.",
+    "The area counts the unit squares inside: A = l × w.",
+    "The perimeter walks around all four sides: P = 2(l + w)."
+   ],
+   "example": [
+    "Example: l = 8 m, w = 3 m",
+    "A = 8 × 3 = 24 m²",
+    "P = 2 × (8 + 3) = 22 m"
+   ]
+  },
+  {
+   "id": "triangle_area",
+   "figure": "triangle",
+   "title": "Area of a triangle",
+   "names": {
+    "en": [
+     "area of a triangle",
+     "triangle area"
+    ],
+    "ar": [
+     "مساحة المثلث"
+    ],
+    "zh": [
+     "三角形面积"
+    ],
+    "fr": [
+     "aire du triangle"
+    ],
+    "es": [
+     "area del triangulo"
+    ],
+    "de": [
+     "dreiecksflaeche"
+    ],
+    "tr": [
+     "ucgenin alani"
+    ],
+    "ru": [
+     "площадь треугольника"
+    ]
+   },
+   "formulas": [
+    "A = ½ × b × h"
+   ],
+   "symbols": [
+    [
+     "b",
+     "base"
+    ],
+    [
+     "h",
+     "height, perpendicular to the base"
+    ],
+    [
+     "A",
+     "area"
+    ]
+   ],
+   "steps": [
+    "Pick a side as the base b.",
+    "The height h is the perpendicular distance from the base to the opposite corner.",
+    "A triangle is half of a rectangle b × h, so A = ½ b h."
+   ],
+   "example": [
+    "Example: b = 10 cm, h = 6 cm",
+    "A = ½ × 10 × 6",
+    "A = 30 cm²"
+   ]
+  },
+  {
+   "id": "pythagoras",
+   "figure": "right_triangle",
+   "title": "Pythagorean theorem",
+   "names": {
+    "en": [
+     "pythagoras",
+     "pythagorean",
+     "hypotenuse",
+     "right triangle"
+    ],
+    "ar": [
+     "فيثاغورس",
+     "الوتر",
+     "مثلث قائم"
+    ],
+    "zh": [
+     "勾股定理",
+     "斜边",
+     "直角三角形"
+    ],
+    "fr": [
+     "pythagore",
+     "hypotenuse"
+    ],
+    "es": [
+     "pitagoras",
+     "hipotenusa"
+    ],
+    "de": [
+     "pythagoras",
+     "hypotenuse"
+    ],
+    "tr": [
+     "pisagor",
+     "hipotenus"
+    ],
+    "ru": [
+     "пифагор",
+     "гипотенуза"
+    ]
+   },
+   "formulas": [
+    "a² + b² = c²",
+    "c = √(a² + b²)"
+   ],
+   "symbols": [
+    [
+     "a, b",
+     "the two shorter sides (legs)"
+    ],
+    [
+     "c",
+     "the hypotenuse, opposite the right angle"
+    ]
+   ],
+   "steps": [
+    "In a right triangle the longest side c is opposite the right angle.",
+    "The squares on the two legs add up to the square on the hypotenuse: a² + b² = c².",
+    "So c = √(a² + b²)."
+   ],
+   "example": [
+    "Example: a = 3, b = 4",
+    "c² = 9 + 16 = 25",
+    "c = 5"
+   ]
+  },
+  {
+   "id": "slope",
+   "figure": "slope",
+   "title": "Slope of a line",
+   "names": {
+    "en": [
+     "slope",
+     "gradient of a line",
+     "rise over run",
+     "equation of a line"
+    ],
+    "ar": [
+     "الميل",
+     "ميل الخط",
+     "معادلة الخط المستقيم"
+    ],
+    "zh": [
+     "斜率",
+     "直线方程"
+    ],
+    "fr": [
+     "pente"
+    ],
+    "es": [
+     "pendiente"
+    ],
+    "de": [
+     "steigung"
+    ],
+    "tr": [
+     "egim"
+    ],
+    "ru": [
+     "наклон",
+     "угловой коэффициент"
+    ]
+   },
+   "formulas": [
+    "m = (y₂ − y₁) / (x₂ − x₁)",
+    "y = m x + b"
+   ],
+   "symbols": [
+    [
+     "m",
+     "slope: rise ÷ run"
+    ],
+    [
+     "b",
+     "where the line crosses the y axis"
+    ],
+    [
+     "(x₁, y₁), (x₂, y₂)",
+     "two points on the line"
+    ]
+   ],
+   "steps": [
+    "Take two points on the line.",
+    "The rise is the change in y; the run is the change in x.",
+    "Slope m = rise ÷ run, and the line is y = mx + b."
+   ],
+   "example": [
+    "Example: (1, 2) and (4, 8)",
+    "m = (8 − 2) / (4 − 1) = 2",
+    "b = 2 − 2×1 = 0 → y = 2x"
+   ]
+  },
+  {
+   "id": "quadratic",
+   "figure": "none",
+   "title": "Quadratic formula",
+   "names": {
+    "en": [
+     "quadratic formula",
+     "quadratic equation",
+     "discriminant"
+    ],
+    "ar": [
+     "المعادلة التربيعية",
+     "القانون العام",
+     "المميز"
+    ],
+    "zh": [
+     "二次方程",
+     "求根公式",
+     "判别式"
+    ],
+    "fr": [
+     "equation du second degre",
+     "discriminant"
+    ],
+    "es": [
+     "formula cuadratica",
+     "discriminante"
+    ],
+    "de": [
+     "quadratische gleichung",
+     "mitternachtsformel"
+    ],
+    "tr": [
+     "ikinci dereceden denklem"
+    ],
+    "ru": [
+     "квадратное уравнение",
+     "дискриминант"
+    ]
+   },
+   "formulas": [
+    "a x² + b x + c = 0",
+    "x = (−b ± √(b² − 4ac)) / (2a)",
+    "Δ = b² − 4ac"
+   ],
+   "symbols": [
+    [
+     "a, b, c",
+     "the coefficients (a ≠ 0)"
+    ],
+    [
+     "Δ",
+     "discriminant: >0 two roots, =0 one, <0 none (real)"
+    ]
+   ],
+   "steps": [
+    "Write the equation as ax² + bx + c = 0.",
+    "Compute the discriminant Δ = b² − 4ac.",
+    "The roots are x = (−b ± √Δ) / 2a."
+   ],
+   "example": [
+    "Example: x² − 5x + 6 = 0",
+    "Δ = 25 − 24 = 1",
+    "x = (5 ± 1) / 2 → x = 3 or x = 2"
+   ]
+  },
+  {
+   "id": "percentage",
+   "figure": "none",
+   "title": "Percentage",
+   "names": {
+    "en": [
+     "percentage",
+     "percent",
+     "percent change"
+    ],
+    "ar": [
+     "النسبة المئوية",
+     "نسبة مئوية"
+    ],
+    "zh": [
+     "百分比",
+     "百分数"
+    ],
+    "fr": [
+     "pourcentage"
+    ],
+    "es": [
+     "porcentaje"
+    ],
+    "de": [
+     "prozent"
+    ],
+    "tr": [
+     "yuzde"
+    ],
+    "ru": [
+     "процент"
+    ]
+   },
+   "formulas": [
+    "% = (part / whole) × 100",
+    "change % = (new − old) / old × 100"
+   ],
+   "symbols": [
+    [
+     "part",
+     "the amount you have"
+    ],
+    [
+     "whole",
+     "the total"
+    ]
+   ],
+   "steps": [
+    "Divide the part by the whole.",
+    "Multiply by 100 to get a percentage.",
+    "For a change, divide the difference by the old value."
+   ],
+   "example": [
+    "Example: 18 out of 24",
+    "18 / 24 = 0.75",
+    "0.75 × 100 = 75%"
+   ]
+  },
+  {
+   "id": "mean",
+   "figure": "bars",
+   "title": "Mean (average)",
+   "names": {
+    "en": [
+     "mean",
+     "average",
+     "arithmetic mean"
+    ],
+    "ar": [
+     "المتوسط الحسابي",
+     "المتوسط",
+     "المعدل"
+    ],
+    "zh": [
+     "平均数",
+     "平均值"
+    ],
+    "fr": [
+     "moyenne"
+    ],
+    "es": [
+     "media",
+     "promedio"
+    ],
+    "de": [
+     "mittelwert",
+     "durchschnitt"
+    ],
+    "tr": [
+     "ortalama"
+    ],
+    "ru": [
+     "среднее"
+    ]
+   },
+   "formulas": [
+    "mean = (x₁ + x₂ + … + xₙ) / n"
+   ],
+   "symbols": [
+    [
+     "xᵢ",
+     "each value"
+    ],
+    [
+     "n",
+     "how many values"
+    ]
+   ],
+   "steps": [
+    "Add all the values.",
+    "Count how many values there are.",
+    "Divide the sum by the count."
+   ],
+   "example": [
+    "Example: 4, 8, 6, 10",
+    "sum = 28, n = 4",
+    "mean = 28 / 4 = 7"
+   ]
+  },
+  {
+   "id": "speed",
+   "figure": "motion",
+   "title": "Speed, distance and time",
+   "names": {
+    "en": [
+     "speed",
+     "distance time",
+     "average speed",
+     "velocity formula"
+    ],
+    "ar": [
+     "السرعة",
+     "المسافة والزمن",
+     "السرعة المتوسطة"
+    ],
+    "zh": [
+     "速度",
+     "路程",
+     "平均速度"
+    ],
+    "fr": [
+     "vitesse",
+     "distance temps"
+    ],
+    "es": [
+     "velocidad",
+     "distancia tiempo"
+    ],
+    "de": [
+     "geschwindigkeit"
+    ],
+    "tr": [
+     "hiz",
+     "mesafe zaman"
+    ],
+    "ru": [
+     "скорость",
+     "расстояние время"
+    ]
+   },
+   "formulas": [
+    "v = d / t",
+    "d = v × t",
+    "t = d / v"
+   ],
+   "symbols": [
+    [
+     "v",
+     "speed (m/s or km/h)"
+    ],
+    [
+     "d",
+     "distance"
+    ],
+    [
+     "t",
+     "time"
+    ]
+   ],
+   "steps": [
+    "An object covers a distance d in a time t.",
+    "Its average speed is distance divided by time: v = d / t.",
+    "Rearrange for distance or time when you know the other two."
+   ],
+   "example": [
+    "Example: d = 150 km, t = 2 h",
+    "v = 150 / 2",
+    "v = 75 km/h"
+   ]
+  },
+  {
+   "id": "acceleration",
+   "figure": "motion",
+   "title": "Acceleration",
+   "names": {
+    "en": [
+     "acceleration",
+     "accelerate"
+    ],
+    "ar": [
+     "التسارع",
+     "العجلة"
+    ],
+    "zh": [
+     "加速度"
+    ],
+    "fr": [
+     "acceleration"
+    ],
+    "es": [
+     "aceleracion"
+    ],
+    "de": [
+     "beschleunigung"
+    ],
+    "tr": [
+     "ivme"
+    ],
+    "ru": [
+     "ускорение"
+    ]
+   },
+   "formulas": [
+    "a = (v − u) / t",
+    "v = u + a t"
+   ],
+   "symbols": [
+    [
+     "a",
+     "acceleration (m/s²)"
+    ],
+    [
+     "u",
+     "starting velocity"
+    ],
+    [
+     "v",
+     "final velocity"
+    ],
+    [
+     "t",
+     "time"
+    ]
+   ],
+   "steps": [
+    "Acceleration is how fast the velocity changes.",
+    "Divide the change in velocity by the time: a = (v − u) / t.",
+    "So the final velocity is v = u + at."
+   ],
+   "example": [
+    "Example: 0 → 20 m/s in 5 s",
+    "a = (20 − 0) / 5",
+    "a = 4 m/s²"
+   ]
+  },
+  {
+   "id": "newton2",
+   "figure": "force",
+   "title": "Newton's second law",
+   "names": {
+    "en": [
+     "newton's second law",
+     "f = ma",
+     "force equals mass times acceleration",
+     "net force"
+    ],
+    "ar": [
+     "قانون نيوتن الثاني",
+     "القوة تساوي الكتلة في التسارع"
+    ],
+    "zh": [
+     "牛顿第二定律",
+     "合力"
+    ],
+    "fr": [
+     "deuxieme loi de newton"
+    ],
+    "es": [
+     "segunda ley de newton"
+    ],
+    "de": [
+     "zweites newtonsches gesetz"
+    ],
+    "tr": [
+     "newton'un ikinci yasasi"
+    ],
+    "ru": [
+     "второй закон ньютона"
+    ]
+   },
+   "formulas": [
+    "F = m × a"
+   ],
+   "symbols": [
+    [
+     "F",
+     "net force (N)"
+    ],
+    [
+     "m",
+     "mass (kg)"
+    ],
+    [
+     "a",
+     "acceleration (m/s²)"
+    ]
+   ],
+   "steps": [
+    "A net force F pushes on a mass m.",
+    "The mass accelerates in the direction of the force.",
+    "Force equals mass times acceleration: F = ma."
+   ],
+   "example": [
+    "Example: m = 10 kg, a = 3 m/s²",
+    "F = 10 × 3",
+    "F = 30 N"
+   ]
+  },
+  {
+   "id": "weight",
+   "figure": "force",
+   "title": "Weight and gravity",
+   "names": {
+    "en": [
+     "weight",
+     "gravity",
+     "w = mg"
+    ],
+    "ar": [
+     "الوزن",
+     "الجاذبية"
+    ],
+    "zh": [
+     "重力",
+     "重量"
+    ],
+    "fr": [
+     "poids",
+     "gravite"
+    ],
+    "es": [
+     "peso",
+     "gravedad"
+    ],
+    "de": [
+     "gewichtskraft",
+     "schwerkraft"
+    ],
+    "tr": [
+     "agirlik",
+     "yercekimi"
+    ],
+    "ru": [
+     "вес",
+     "сила тяжести"
+    ]
+   },
+   "formulas": [
+    "W = m × g",
+    "g ≈ 9.8 m/s²"
+   ],
+   "symbols": [
+    [
+     "W",
+     "weight (N)"
+    ],
+    [
+     "m",
+     "mass (kg)"
+    ],
+    [
+     "g",
+     "gravitational field strength"
+    ]
+   ],
+   "steps": [
+    "Gravity pulls every mass down.",
+    "The pull is the weight W, in newtons.",
+    "Weight is mass times g: W = mg."
+   ],
+   "example": [
+    "Example: m = 60 kg",
+    "W = 60 × 9.8",
+    "W = 588 N"
+   ]
+  },
+  {
+   "id": "kinetic_energy",
+   "figure": "motion",
+   "title": "Kinetic energy",
+   "names": {
+    "en": [
+     "kinetic energy"
+    ],
+    "ar": [
+     "الطاقة الحركية"
+    ],
+    "zh": [
+     "动能"
+    ],
+    "fr": [
+     "energie cinetique"
+    ],
+    "es": [
+     "energia cinetica"
+    ],
+    "de": [
+     "kinetische energie"
+    ],
+    "tr": [
+     "kinetik enerji"
+    ],
+    "ru": [
+     "кинетическая энергия"
+    ]
+   },
+   "formulas": [
+    "KE = ½ m v²"
+   ],
+   "symbols": [
+    [
+     "KE",
+     "kinetic energy (J)"
+    ],
+    [
+     "m",
+     "mass (kg)"
+    ],
+    [
+     "v",
+     "speed (m/s)"
+    ]
+   ],
+   "steps": [
+    "A moving object carries energy.",
+    "It grows with the mass and with the SQUARE of the speed.",
+    "KE = ½ m v²: double the speed, four times the energy."
+   ],
+   "example": [
+    "Example: m = 2 kg, v = 3 m/s",
+    "KE = ½ × 2 × 3²",
+    "KE = 9 J"
+   ]
+  },
+  {
+   "id": "potential_energy",
+   "figure": "height",
+   "title": "Gravitational potential energy",
+   "names": {
+    "en": [
+     "potential energy",
+     "gravitational potential energy"
+    ],
+    "ar": [
+     "طاقة الوضع",
+     "الطاقة الكامنة"
+    ],
+    "zh": [
+     "势能",
+     "重力势能"
+    ],
+    "fr": [
+     "energie potentielle"
+    ],
+    "es": [
+     "energia potencial"
+    ],
+    "de": [
+     "potentielle energie"
+    ],
+    "tr": [
+     "potansiyel enerji"
+    ],
+    "ru": [
+     "потенциальная энергия"
+    ]
+   },
+   "formulas": [
+    "PE = m g h"
+   ],
+   "symbols": [
+    [
+     "PE",
+     "potential energy (J)"
+    ],
+    [
+     "m",
+     "mass"
+    ],
+    [
+     "g",
+     "9.8 m/s²"
+    ],
+    [
+     "h",
+     "height"
+    ]
+   ],
+   "steps": [
+    "Lifting an object stores energy.",
+    "The higher and heavier, the more energy.",
+    "PE = m g h."
+   ],
+   "example": [
+    "Example: m = 5 kg, h = 10 m",
+    "PE = 5 × 9.8 × 10",
+    "PE = 490 J"
+   ]
+  },
+  {
+   "id": "work_power",
+   "figure": "force",
+   "title": "Work and power",
+   "names": {
+    "en": [
+     "work done",
+     "power",
+     "work and power"
+    ],
+    "ar": [
+     "الشغل",
+     "القدرة"
+    ],
+    "zh": [
+     "功",
+     "功率"
+    ],
+    "fr": [
+     "travail",
+     "puissance"
+    ],
+    "es": [
+     "trabajo",
+     "potencia"
+    ],
+    "de": [
+     "arbeit",
+     "leistung"
+    ],
+    "tr": [
+     "is",
+     "guc"
+    ],
+    "ru": [
+     "работа",
+     "мощность"
+    ]
+   },
+   "formulas": [
+    "W = F × d",
+    "P = W / t"
+   ],
+   "symbols": [
+    [
+     "W",
+     "work (J)"
+    ],
+    [
+     "F",
+     "force (N)"
+    ],
+    [
+     "d",
+     "distance moved along the force"
+    ],
+    [
+     "P",
+     "power (W)"
+    ],
+    [
+     "t",
+     "time"
+    ]
+   ],
+   "steps": [
+    "Work is done when a force moves something.",
+    "Work = force × distance moved: W = F d.",
+    "Power is how fast work is done: P = W / t."
+   ],
+   "example": [
+    "Example: F = 50 N, d = 4 m, t = 2 s",
+    "W = 200 J",
+    "P = 200 / 2 = 100 W"
+   ]
+  },
+  {
+   "id": "ohm",
+   "figure": "circuit",
+   "title": "Ohm's law",
+   "names": {
+    "en": [
+     "ohm's law",
+     "ohm",
+     "voltage current resistance"
+    ],
+    "ar": [
+     "قانون أوم",
+     "الجهد والتيار والمقاومة"
+    ],
+    "zh": [
+     "欧姆定律",
+     "电压电流电阻"
+    ],
+    "fr": [
+     "loi d'ohm"
+    ],
+    "es": [
+     "ley de ohm"
+    ],
+    "de": [
+     "ohmsches gesetz"
+    ],
+    "tr": [
+     "ohm yasasi"
+    ],
+    "ru": [
+     "закон ома"
+    ]
+   },
+   "formulas": [
+    "V = I × R",
+    "I = V / R",
+    "R = V / I"
+   ],
+   "symbols": [
+    [
+     "V",
+     "voltage (volts)"
+    ],
+    [
+     "I",
+     "current (amps)"
+    ],
+    [
+     "R",
+     "resistance (ohms, Ω)"
+    ]
+   ],
+   "steps": [
+    "A battery pushes current I round the circuit.",
+    "The resistor R resists the current.",
+    "Voltage = current × resistance: V = IR."
+   ],
+   "example": [
+    "Example: V = 12 V, R = 4 Ω",
+    "I = 12 / 4",
+    "I = 3 A"
+   ]
+  },
+  {
+   "id": "electric_power",
+   "figure": "circuit",
+   "title": "Electrical power",
+   "names": {
+    "en": [
+     "electrical power",
+     "electric power",
+     "p = vi"
+    ],
+    "ar": [
+     "القدرة الكهربائية"
+    ],
+    "zh": [
+     "电功率"
+    ],
+    "fr": [
+     "puissance electrique"
+    ],
+    "es": [
+     "potencia electrica"
+    ],
+    "de": [
+     "elektrische leistung"
+    ],
+    "tr": [
+     "elektriksel guc"
+    ],
+    "ru": [
+     "электрическая мощность"
+    ]
+   },
+   "formulas": [
+    "P = V × I",
+    "P = I² R"
+   ],
+   "symbols": [
+    [
+     "P",
+     "power (W)"
+    ],
+    [
+     "V",
+     "voltage"
+    ],
+    [
+     "I",
+     "current"
+    ],
+    [
+     "R",
+     "resistance"
+    ]
+   ],
+   "steps": [
+    "Power is the energy used per second.",
+    "It is voltage times current: P = VI.",
+    "Using Ohm's law it is also P = I²R."
+   ],
+   "example": [
+    "Example: V = 230 V, I = 2 A",
+    "P = 230 × 2",
+    "P = 460 W"
+   ]
+  },
+  {
+   "id": "density",
+   "figure": "box",
+   "title": "Density",
+   "names": {
+    "en": [
+     "density"
+    ],
+    "ar": [
+     "الكثافة"
+    ],
+    "zh": [
+     "密度"
+    ],
+    "fr": [
+     "masse volumique",
+     "densite"
+    ],
+    "es": [
+     "densidad"
+    ],
+    "de": [
+     "dichte"
+    ],
+    "tr": [
+     "yogunluk"
+    ],
+    "ru": [
+     "плотность"
+    ]
+   },
+   "formulas": [
+    "ρ = m / V"
+   ],
+   "symbols": [
+    [
+     "ρ",
+     "density (kg/m³)"
+    ],
+    [
+     "m",
+     "mass"
+    ],
+    [
+     "V",
+     "volume"
+    ]
+   ],
+   "steps": [
+    "Density says how much mass is packed in a volume.",
+    "Divide the mass by the volume.",
+    "ρ = m / V."
+   ],
+   "example": [
+    "Example: m = 500 g, V = 250 cm³",
+    "ρ = 500 / 250",
+    "ρ = 2 g/cm³"
+   ]
+  },
+  {
+   "id": "pressure",
+   "figure": "box",
+   "title": "Pressure",
+   "names": {
+    "en": [
+     "pressure"
+    ],
+    "ar": [
+     "الضغط"
+    ],
+    "zh": [
+     "压强"
+    ],
+    "fr": [
+     "pression"
+    ],
+    "es": [
+     "presion"
+    ],
+    "de": [
+     "druck"
+    ],
+    "tr": [
+     "basinc"
+    ],
+    "ru": [
+     "давление"
+    ]
+   },
+   "formulas": [
+    "P = F / A"
+   ],
+   "symbols": [
+    [
+     "P",
+     "pressure (Pa)"
+    ],
+    [
+     "F",
+     "force (N)"
+    ],
+    [
+     "A",
+     "area (m²)"
+    ]
+   ],
+   "steps": [
+    "A force presses on an area.",
+    "The same force on a smaller area gives more pressure.",
+    "P = F / A."
+   ],
+   "example": [
+    "Example: F = 600 N, A = 0.2 m²",
+    "P = 600 / 0.2",
+    "P = 3000 Pa"
+   ]
+  },
+  {
+   "id": "momentum",
+   "figure": "motion",
+   "title": "Momentum",
+   "names": {
+    "en": [
+     "momentum"
+    ],
+    "ar": [
+     "الزخم",
+     "كمية الحركة"
+    ],
+    "zh": [
+     "动量"
+    ],
+    "fr": [
+     "quantite de mouvement"
+    ],
+    "es": [
+     "momento lineal",
+     "cantidad de movimiento"
+    ],
+    "de": [
+     "impuls"
+    ],
+    "tr": [
+     "momentum"
+    ],
+    "ru": [
+     "импульс"
+    ]
+   },
+   "formulas": [
+    "p = m × v"
+   ],
+   "symbols": [
+    [
+     "p",
+     "momentum (kg·m/s)"
+    ],
+    [
+     "m",
+     "mass"
+    ],
+    [
+     "v",
+     "velocity"
+    ]
+   ],
+   "steps": [
+    "Momentum is mass in motion.",
+    "Multiply the mass by the velocity: p = mv.",
+    "In a collision the total momentum is conserved."
+   ],
+   "example": [
+    "Example: m = 1000 kg, v = 20 m/s",
+    "p = 1000 × 20",
+    "p = 20 000 kg·m/s"
+   ]
+  },
+  {
+   "id": "wave",
+   "figure": "wave",
+   "title": "Wave speed",
+   "names": {
+    "en": [
+     "wave speed",
+     "wavelength",
+     "frequency"
+    ],
+    "ar": [
+     "سرعة الموجة",
+     "الطول الموجي",
+     "التردد"
+    ],
+    "zh": [
+     "波速",
+     "波长",
+     "频率"
+    ],
+    "fr": [
+     "longueur d'onde",
+     "frequence"
+    ],
+    "es": [
+     "longitud de onda",
+     "frecuencia"
+    ],
+    "de": [
+     "wellenlaenge",
+     "frequenz"
+    ],
+    "tr": [
+     "dalga boyu",
+     "frekans"
+    ],
+    "ru": [
+     "длина волны",
+     "частота"
+    ]
+   },
+   "formulas": [
+    "v = f × λ"
+   ],
+   "symbols": [
+    [
+     "v",
+     "wave speed (m/s)"
+    ],
+    [
+     "f",
+     "frequency (Hz)"
+    ],
+    [
+     "λ",
+     "wavelength (m)"
+    ]
+   ],
+   "steps": [
+    "A wave repeats every wavelength λ.",
+    "f waves pass each second.",
+    "So the speed is v = f λ."
+   ],
+   "example": [
+    "Example: f = 50 Hz, λ = 4 m",
+    "v = 50 × 4",
+    "v = 200 m/s"
+   ]
+  },
+  {
+   "id": "simple_interest",
+   "figure": "none",
+   "title": "Simple and compound interest",
+   "names": {
+    "en": [
+     "simple interest",
+     "compound interest",
+     "interest rate"
+    ],
+    "ar": [
+     "الفائدة البسيطة",
+     "الفائدة المركبة"
+    ],
+    "zh": [
+     "单利",
+     "复利",
+     "利息"
+    ],
+    "fr": [
+     "interet simple",
+     "interet compose"
+    ],
+    "es": [
+     "interes simple",
+     "interes compuesto"
+    ],
+    "de": [
+     "zinsen",
+     "zinseszins"
+    ],
+    "tr": [
+     "basit faiz",
+     "bilesik faiz"
+    ],
+    "ru": [
+     "простые проценты",
+     "сложные проценты"
+    ]
+   },
+   "formulas": [
+    "I = P × r × t",
+    "A = P (1 + r)ᵗ"
+   ],
+   "symbols": [
+    [
+     "P",
+     "principal (amount at the start)"
+    ],
+    [
+     "r",
+     "rate per period, as a decimal"
+    ],
+    [
+     "t",
+     "number of periods"
+    ],
+    [
+     "A",
+     "amount after compounding"
+    ]
+   ],
+   "steps": [
+    "Simple interest grows by the same amount each period: I = Prt.",
+    "Compound interest earns interest on the interest too.",
+    "A = P(1 + r)ᵗ."
+   ],
+   "example": [
+    "Example: P = 1000, r = 5%, t = 3",
+    "simple: I = 1000 × 0.05 × 3 = 150",
+    "compound: A = 1000 × 1.05³ ≈ 1157.63"
+   ]
+  },
+  {
+   "id": "probability",
+   "figure": "none",
+   "title": "Probability",
+   "names": {
+    "en": [
+     "probability",
+     "chance"
+    ],
+    "ar": [
+     "الاحتمال",
+     "الاحتمالات"
+    ],
+    "zh": [
+     "概率",
+     "可能性"
+    ],
+    "fr": [
+     "probabilite"
+    ],
+    "es": [
+     "probabilidad"
+    ],
+    "de": [
+     "wahrscheinlichkeit"
+    ],
+    "tr": [
+     "olasilik"
+    ],
+    "ru": [
+     "вероятность"
+    ]
+   },
+   "formulas": [
+    "P(A) = favourable / total",
+    "P(A and B) = P(A) × P(B)  (independent)"
+   ],
+   "symbols": [
+    [
+     "P(A)",
+     "probability of event A, from 0 to 1"
+    ]
+   ],
+   "steps": [
+    "Count the outcomes you want (favourable).",
+    "Count all equally likely outcomes.",
+    "Probability = favourable ÷ total."
+   ],
+   "example": [
+    "Example: rolling a 6 on a die",
+    "favourable = 1, total = 6",
+    "P = 1/6 ≈ 0.167"
+   ]
+  }
+ ]
+}
