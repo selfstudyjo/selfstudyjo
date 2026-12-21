@@ -259,12 +259,26 @@ class DrawService {
         return response.elements || [];
     }
 
+    /** Erase by POST with a JSON body. The DELETE form put the ids on the query
+     *  string as `element_ids=a,b` (apiService turns DELETE data into query
+     *  parameters), which the backend never read - so every erase answered 400,
+     *  was retried for ever, and the strokes came back on reload. The DELETE is
+     *  kept only as the fallback for a replica that has not pulled the POST route. */
     async eraseElements(userId: string, paperId: string, elementIds: string[]): Promise<number> {
         if (!elementIds.length) return 0;
-        const response = await this.call(base => apiService.delete<any>(
-            base, `/api/draw/papers/${paperId}/elements/`,
-            { element_ids: elementIds }, this.headers(userId, '', paperId)));
-        return response.erased || 0;
+        const headers = this.headers(userId, '', paperId);
+        try {
+            const response = await this.call(base => apiService.post<any>(
+                base, `/api/draw/papers/${paperId}/elements/erase/`,
+                { element_ids: elementIds }, headers));
+            return response.erased || 0;
+        } catch (error) {
+            if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 405)) throw error;
+            const response = await this.call(base => apiService.delete<any>(
+                base, `/api/draw/papers/${paperId}/elements/`,
+                { element_ids: elementIds.join(',') }, headers));
+            return response.erased || 0;
+        }
     }
 
     /** Clear the page. A DELETE with `all=1` on the query string rather than in a

@@ -41,6 +41,18 @@
         <span class="sfs-topbar__label">{{ $t('Playgrounds') }}</span>
       </button>
 
+      <!-- A drawing sheet in a modal, without leaving the page: sketch an idea,
+           then save it to Drawing papers, share it, or cancel and leave nothing. -->
+      <button
+        type="button"
+        class="sfs-topbar__btn"
+        :title="$t('Open a drawing sheet to sketch an idea')"
+        @click="openQuickDraw()"
+      >
+        <PenLine class="sfs-topbar__i" />
+        <span class="sfs-topbar__label">{{ $t('Draw') }}</span>
+      </button>
+
       <!--
         THE SITE SEARCH. Anything on the platform - a page, a course, a lesson,
         a lab, a quiz, an exam, a runbook - from every page.
@@ -334,7 +346,7 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
-  ChevronDown, ChevronUp, Database, FileCode, FlaskConical, LayoutGrid,
+  ChevronDown, ChevronUp, Database, FileCode, FlaskConical, LayoutGrid, PenLine,
   Maximize2, Search as SearchIcon, Terminal, X,
 } from 'lucide-vue-next';
 import { labsService } from '@/services/labs.service';
@@ -348,6 +360,7 @@ import {
 import PlaygroundIcon from '@/components/playgrounds/PlaygroundIcon.vue';
 import { useAuthStore } from '@/store/auth';
 import { useTour } from '@/composables/useTour';
+import { openQuickDraw } from '@/composables/useQuickDraw';
 import { labService } from '@/services/lab.service';
 import type { LabTool } from '@/utils/labCatalogue';
 import LabCode from '@/components/labs/LabCode.vue';

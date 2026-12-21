@@ -52,6 +52,7 @@
           <div class="sl-wshead__actions">
             <TourButton />
             <AssistantButton />
+            <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm" :title="$t('Open a drawing sheet to sketch an idea')" @click="openQuickDraw()">{{ $t('Draw') }}</button>
             <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm"
                     :disabled="busy" @click="resetAsk = true">
               <RotateCcw class="sl-i" /> {{ $t('Reset environment') }}
@@ -122,6 +123,7 @@
                  here or she is missing from the screen with the most to ask
                  about. One window either way - see `useAssistant`. -->
             <AssistantButton />
+            <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm" :title="$t('Open a drawing sheet to sketch an idea')" @click="openQuickDraw()">{{ $t('Draw') }}</button>
             <!-- The lab's practical assessment: a scenario, no brief, no help, AI-graded. -->
             <router-link v-if="lab.tasks?.length" :to="`/lab/${lab.id}/assessment`"
                          class="sl-btn sl-btn--ghost sl-btn--sm">
@@ -687,6 +689,7 @@ import {
   browserStore, lessonPath, originFromQuery, recallOrigin, rememberOrigins, type LessonRef,
 } from '@/utils/learningTrail';
 import AssistantButton from '@/components/assistant/AssistantButton.vue';
+import { openQuickDraw } from '@/composables/useQuickDraw';
 
 /**
  * App 27's studio, embedded in the Network Simulator pane.

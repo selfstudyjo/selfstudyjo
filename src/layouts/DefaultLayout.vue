@@ -64,6 +64,10 @@
       reach this one window through `useAssistant`.
     -->
     <AssistantDock v-if="assistantOpen" />
+
+    <!-- The quick drawing sheet (top bar "Draw", and the assistant's sketches).
+         Deferred and v-if'd like the assistant: most readers never open it. -->
+    <QuickDrawModal v-if="quickDraw.open" :key="quickDraw.nonce" />
   </div>
 </template>
 
@@ -77,6 +81,9 @@ import ChatBox from '@/components/ChatBox.vue';
 import AnimatedBackground from '@/components/AnimatedBackground.vue';
 import TourGuide from '@/components/TourGuide.vue';
 import { useAssistant } from '@/composables/useAssistant';
+import { quickDraw } from '@/composables/useQuickDraw';
+const QuickDrawModal = defineAsyncComponent(
+    () => import('@/components/draw/QuickDrawModal.vue'));
 /**
  * DEFERRED, on the `LearnerActivity` precedent (working rule 47).
  *

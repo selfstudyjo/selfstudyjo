@@ -59,6 +59,7 @@
 
 import { drivingPrompt, normaliseScript, type DriveScript } from './realDemos';
 import { normaliseLesson, teachingPrompt, type Lesson } from './teachLesson';
+import { normaliseSketch, sketchPrompt, type Sketch } from './assistantSketch';
 import {
     APP_SECTIONS, canSee, globalGroups, HOME_ENTRY,
     type Access, type AccessKey, type NavEntry,
@@ -326,6 +327,8 @@ export interface AssistantReply {
     lesson: Lesson | null;
     /** She operates a real tool on screen (realDemos.ts), already normalised; null otherwise. */
     drive?: DriveScript | null;
+    /** A drawing she makes on the whiteboard (assistantSketch.ts); null otherwise. */
+    sketch?: Sketch | null;
 }
 
 /**
@@ -378,19 +381,20 @@ export function parseReply(text: unknown): AssistantReply {
         const blob = balancedObject(raw, start);
         if (blob) {
             try {
-                const parsed = JSON.parse(blob) as { say?: unknown; action?: unknown; lesson?: unknown; drive?: unknown };
+                const parsed = JSON.parse(blob) as { say?: unknown; action?: unknown; lesson?: unknown; drive?: unknown; sketch?: unknown };
                 const lesson = normaliseLesson(parsed?.lesson);
                 const drive = normaliseScript(parsed?.drive);
+                const sketch = normaliseSketch(parsed?.sketch);
                 const said = typeof parsed?.say === 'string' ? parsed.say.trim() : '';
                 // A lesson with no introduction still has something to say: its title.
-                const say = said || (lesson ? lesson.title : '');
+                const say = said || (lesson ? lesson.title : '') || (sketch ? sketch.title : '');
                 const action = parsed?.action && typeof parsed.action === 'object'
                     ? parsed.action as RawAction
                     : null;
                 // A document that parsed but said nothing is worse than the
                 // prose around it: `{"action": {...}}` alone would render an
                 // empty bubble. Fall through to the text in that case.
-                if (say) return { say, action, lesson, drive };
+                if (say) return { say, action, lesson, drive, sketch };
             } catch {
                 /* not JSON after all — fall through and show the prose */
             }
@@ -819,7 +823,8 @@ HOW YOU ANSWER — reply with ONE JSON object and nothing else:
 
   {"say": "<what to tell them: 1-4 short sentences, up to 8 when explaining>",
    "action": {"kind": "<one of the kinds below>", ...},
-   "lesson": {...optional, see TEACHING}}
+   "lesson": {...optional, see TEACHING},
+   "sketch": {...optional, see DRAWING}}
 
   Everything in "say" is spoken aloud: plain sentences, no markdown, no lists.
 
@@ -844,6 +849,8 @@ ${catalogueLines('LABS (for open_lab)', ctx.labs, 60)}
 ${catalogueLines('RUNBOOKS (for open_runbook)', ctx.runbooks, 30)}
 
 ${teachingPrompt()}
+
+${sketchPrompt()}
 
 ${drivingPrompt()}
 
@@ -1021,6 +1028,8 @@ export interface AssistantMessage {
     audio?: string;
     /** A demonstration she performs in a real tool; shown on the stage. */
     drive?: DriveScript | null;
+    /** A drawing she made; opened on the drawing sheet. */
+    sketch?: Sketch | null;
     at: number;
 }
 

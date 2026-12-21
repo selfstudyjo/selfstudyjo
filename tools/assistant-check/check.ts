@@ -34,6 +34,7 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
+import { normaliseSketch, wantsDrawing, chart, SKETCH_W, SKETCH_H } from '../../src/utils/assistantSketch';
 import { PLAYGROUNDS, withPanes, toolFor, STATIC_ROWS, driveFits, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
 import { resolve } from 'node:path';
 
@@ -1202,6 +1203,27 @@ section('Every playground (matchPlayground / genericScript)');
     check('a tool tab from the model gets its pane opened first', w.steps[0].do === 'tab' && (w.steps[0] as { text: string }).text === 'AWS' && w.steps[1].do === 'tab');
     check('a model script may name any playground record, but nothing else', !!normaliseScript({ playground: 'play-wireshark', steps: [{ do: 'tab', text: 'x' }] })
         && !normaliseScript({ playground: '../etc', steps: [{ do: 'tab', text: 'x' }] }));
+}
+
+
+{
+    // THE WHITEBOARD (assistantSketch.ts): a sketch from the model becomes canvas elements.
+    const sk = normaliseSketch({ title: 'HTTP', steps: [
+        { say: 'The browser asks.', items: [{ shape: 'box', id: 'browser', label: 'Browser', x: 100, y: 300 }, { shape: 'box', id: 'server', label: 'Server', x: 1100, y: 300 }] },
+        { say: 'The server answers.', items: [{ shape: 'arrow', from: 'browser', to: 'server', label: 'GET /' }, { shape: 'unicorn', x: 1 }] },
+        { say: 'Load over a day.', items: [{ shape: 'chart', type: 'bar', labels: ['a', 'b'], values: [3, 5] }] },
+    ] });
+    check('a sketch is normalised into steps with elements', !!sk && sk.steps.length === 3 && sk.steps.every(st => st.elements.length > 0));
+    const arrow = sk?.steps[1].elements.find(e => e.kind === 'arrow');
+    check('an arrow joins two named boxes edge to edge', !!arrow && (arrow.data.x as number) >= 100 + 260 - 1 && (arrow.data.x as number) + (arrow.data.w as number) <= 1101);
+    check('an unknown shape is dropped, not guessed', !sk?.steps[1].elements.some(e => (e.kind as string) === 'unicorn'));
+    check('every element stays on the sheet', !!sk && sk.steps.flatMap(st => st.elements).every(e => (e.data.x ?? 0) >= -1 && (e.data.x ?? 0) <= SKETCH_W + 1 && (e.data.y ?? 0) >= -60 && (e.data.y ?? 0) <= SKETCH_H + 1));
+    check('a sketch with nothing drawable is null', normaliseSketch({ steps: [{ say: 'hi', items: [] }] }) === null && normaliseSketch('x') === null && normaliseSketch(null) === null);
+    check('every element id is unique', !!sk && new Set(sk.steps.flatMap(st => st.elements.map(e => e.element_id))).size === sk.steps.flatMap(st => st.elements).length);
+    check('a pie chart draws one slice per value', chart({ type: 'pie', labels: ['x', 'y', 'z'], values: [1, 2, 3] }, 1).filter(e => e.kind === 'polygon').length === 3);
+    check('a chart with no values draws nothing', chart({ type: 'bar', labels: ['x'], values: [] }, 1).length === 0);
+    check('drawing requests are recognised', wantsDrawing('draw the OSI model') && wantsDrawing('can you make a bar chart of this') && wantsDrawing('ارسم مخطط الشبكة') && wantsDrawing('画一个图表'));
+    check('an ordinary question is not a drawing request', !wantsDrawing('what is a VLAN') && !wantsDrawing('how many certificates do I have'));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

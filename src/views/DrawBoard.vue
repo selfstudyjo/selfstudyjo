@@ -41,8 +41,18 @@
         <button v-if="canAdminister" class="btn ghost" @click="showShare = true">
           {{ $t('Share') }}<template v-if="paper?.share_count"> · {{ paper.share_count }}</template>
         </button>
+        <!-- Save and Delete exist only for somebody allowed to do them. Hidden,
+             not disabled: a greyed-out Delete on another person's paper reads as a
+             permission you almost have. -->
+        <button v-if="canEdit" class="btn primary" :disabled="saveState === 'saving'"
+                :title="$t('Save now (Ctrl S)')" @click="saveNow">
+          {{ $t('Save') }}
+        </button>
         <button class="btn ghost" :title="$t('Save a copy to my papers')" @click="duplicate">
           {{ $t('Duplicate') }}
+        </button>
+        <button v-if="canAdminister" class="btn danger" @click="confirmDelete = true">
+          {{ $t('Delete') }}
         </button>
       </div>
     </header>
@@ -102,6 +112,17 @@
       @close="showShare = false"
       @changed="onShareChanged"
     />
+
+    <div v-if="confirmDelete" class="overlay" @click.self="confirmDelete = false">
+      <div class="dialog">
+        <h2>{{ $t('Delete this paper?') }}</h2>
+        <p>{{ $t('It is removed for you and for everyone it is shared with. This cannot be undone.') }}</p>
+        <footer>
+          <button class="btn ghost" @click="confirmDelete = false">{{ $t('Cancel') }}</button>
+          <button class="btn danger" :disabled="deleting" @click="deletePaper">{{ $t('Delete') }}</button>
+        </footer>
+      </div>
+    </div>
 
     <div v-if="confirmClear" class="overlay" @click.self="confirmClear = false">
       <div class="dialog">
@@ -175,6 +196,8 @@ const denied = ref(false);
 const banner = ref('');
 const showShare = ref(false);
 const confirmClear = ref(false);
+const confirmDelete = ref(false);
+const deleting = ref(false);
 const canvas = ref<InstanceType<typeof DrawCanvas> | null>(null);
 
 const toolState = ref<ToolState>({
@@ -438,7 +461,7 @@ async function flush(final = false) {
         }
         for (const id of erases) if (!pending.has(id)) pendingErases.add(id);
         saveState.value = 'error';
-        if (err instanceof ApiError && err.status === 403) {
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
             banner.value = 'Your access to this paper changed — you can no longer edit it.';
             permission.value = 'read';
             pending.clear();
@@ -541,9 +564,15 @@ async function tick() {
         if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
             // Access was revoked while the paper was open. Stop polling and say so
             // rather than retrying against a paper that is no longer theirs.
+            // Either the owner deleted the paper or they stopped sharing it. Both
+            // mean this canvas is stale: say so, then go back to the list rather
+            // than leaving a drawing on screen that no longer exists.
             stopLive();
-            banner.value = 'Your access to this paper was removed.';
+            pending.clear();
+            pendingErases.clear();
+            banner.value = 'This paper was deleted or is no longer shared with you.';
             permission.value = 'read';
+            window.setTimeout(() => router.push({ name: 'DrawPapers' }), 4000);
             return;
         }
         quietTicks++;
@@ -612,6 +641,38 @@ async function duplicate() {
         router.push({ name: 'DrawBoard', params: { id: copy.paper_id } });
     } catch (err: any) {
         banner.value = err?.message || 'Could not duplicate the paper.';
+    }
+}
+
+/** Save now, and say so. Saving is automatic; this is for the person who wants
+ *  to SEE it happen before closing the tab. */
+async function saveNow() {
+    window.clearTimeout(saveTimer);
+    await flush();
+    if (saveState.value === 'saved') void saveThumbnailNow();
+}
+
+async function saveThumbnailNow() {
+    thumbnailAt = 0;
+    await saveThumbnail();
+}
+
+async function deletePaper() {
+    if (!paper.value || !canAdminister.value) return;
+    deleting.value = true;
+    try {
+        stopLive();
+        pending.clear();
+        pendingErases.clear();
+        await drawService.deletePaper(userId.value, paper.value.paper_id);
+        paper.value = null;
+        router.push({ name: 'DrawPapers' });
+    } catch (err: any) {
+        banner.value = err?.message || 'Could not delete the paper.';
+        startLive();
+    } finally {
+        deleting.value = false;
+        confirmDelete.value = false;
     }
 }
 

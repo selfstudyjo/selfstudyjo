@@ -3,7 +3,7 @@
     <!-- Tools -->
     <div class="group">
       <button
-        v-for="item in tools"
+        v-for="item in visibleTools"
         :key="item.tool"
         class="tool"
         :class="{ active: modelValue.tool === item.tool }"
@@ -16,6 +16,10 @@
       </button>
     </div>
 
+    <!-- Everything below that changes the paper is HIDDEN for a viewer, not merely
+         disabled: a greyed-out Clear button on somebody else's paper reads as a
+         permission they almost have. -->
+    <template v-if="!readonly">
     <div class="divider" />
 
     <!-- Stroke colour. A fixed palette rather than only a colour picker: a swatch is
@@ -87,14 +91,18 @@
       <span class="size-value">{{ sizeValue }}</span>
     </div>
 
+    </template>
+
     <div class="divider" />
 
     <!-- History and viewport -->
     <div class="group">
+      <template v-if="!readonly">
       <button class="icon-btn" :disabled="readonly || !canUndo" :title="$t('Undo (Ctrl Z)')"
               @click="$emit('undo')">↶</button>
       <button class="icon-btn" :disabled="readonly || !canRedo" :title="$t('Redo (Ctrl Shift Z)')"
               @click="$emit('redo')">↷</button>
+      </template>
       <button class="icon-btn" :title="$t('Zoom out')" @click="$emit('zoom-out')">−</button>
       <button class="icon-btn wide" :title="$t('Fit to screen (Ctrl 0)')" @click="$emit('fit')">
         {{ Math.round(zoom * 100) }}%
@@ -102,9 +110,9 @@
       <button class="icon-btn" :title="$t('Zoom in')" @click="$emit('zoom-in')">+</button>
     </div>
 
-    <div class="divider" />
+    <div v-if="!readonly" class="divider" />
 
-    <div class="group">
+    <div v-if="!readonly" class="group">
       <button class="icon-btn danger" :disabled="readonly" :title="$t('Clear the page')"
               @click="$emit('clear')">{{ $t('Clear') }}</button>
     </div>
@@ -188,6 +196,9 @@ const tools: ToolDef[] = [
     { tool: 'sticky', label: 'Sticky note', key: 'N',
       glyph: svg('<path d="M5 4h14v10l-5 5H5z"/><path d="M19 14h-5v5"/>') },
 ];
+
+/** A viewer sees only the tools that do not change the paper. */
+const visibleTools = computed(() => props.readonly ? tools.filter(t => t.viewerAllowed) : tools);
 
 const STROKE_COLOURS = [
     '#111827', '#dc2626', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2',

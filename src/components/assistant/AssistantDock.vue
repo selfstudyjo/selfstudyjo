@@ -126,6 +126,10 @@
               -->
               <span>{{ $t('Open {v0}', { v0: $t(message.action.label) }) }}</span>
             </button>
+            <button v-if="message.sketch" type="button" class="sfs-bot__show" @click="openSketch(message.sketch)">
+              <PenLine :size="16" />
+              <span>{{ $t('Show the drawing') }}: {{ message.sketch.title }}</span>
+            </button>
             <button v-if="message.lesson || message.drive" type="button" class="sfs-bot__show"
                     :class="{ 'is-on': stageMsgId === message.id }" @click="showOnStage(message.id)">
               <component :is="message.drive ? MousePointerClick : Presentation" :size="16" />
@@ -252,7 +256,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowRight, AudioLines, MousePointerClick, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
+import { ArrowRight, AudioLines, MousePointerClick, PenLine, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X } from 'lucide-vue-next';
 import AssistantStage, { type Plan, type StageShow } from './AssistantStage.vue';
 import { LINKED_RECORD, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, playgroundContext, withPanes, toolFor, normaliseScript, driveFits, STATIC_ROWS, drivingPrompt,
     type DriveScript, type PgRow, type PgTool } from '@/utils/realDemos';
@@ -262,6 +266,8 @@ import { familyLabel } from '@/utils/labCatalogue';
 import { getLocale } from '@/i18n/locales';
 import type { Lesson } from '@/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
+import { wantsDrawing, type Sketch } from '@/utils/assistantSketch';
+import { openQuickDraw } from '@/composables/useQuickDraw';
 import { ssmModel } from '@/services/ssmModel.service';
 import { decide, stem, summarise, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
 import { aiLanguage } from '@/i18n/runtime';
@@ -665,7 +671,7 @@ async function ensureContext() {
     };
 }
 
-interface AiOut { say: string; action: ResolvedAction | null; lesson: Lesson | null; hadHits: boolean; drive?: DriveScript | null }
+interface AiOut { say: string; action: ResolvedAction | null; lesson: Lesson | null; hadHits: boolean; drive?: DriveScript | null; sketch?: Sketch | null }
 
 /** A provider's stock refusal ("I'm sorry, but I can't help with that") is not an answer. */
 const REFUSAL_RE = /^\s*(i['’]?m sorry|sorry)[,.]?\s*(but\s+)?i\s+(can['’]?t|cannot|am unable to)\s+(help|assist|comply)/i;
@@ -739,10 +745,14 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
                 runbooks: actionContext.value.runbooks, knowledge: passages }) + pageContext()
                 + (wantsDemonstration(question) ? '' : '\n\nTHE READER DID NOT ASK FOR A DEMONSTRATION: answer their question in words only. '
                    + 'Do not open, start or walk through a lab, playground or lesson, do not return "drive", and do not say you are opening one. '
-                   + 'Questions about SelfStudyJo itself are about the platform: what it offers, its courses, labs, exams and plans.') },
+                   + 'Questions about SelfStudyJo itself are about the platform: what it offers, its courses, labs, exams and plans.')
+                + (wantsDrawing(question) ? '\n\nTHE READER ASKED FOR A DRAWING, CHART OR DIAGRAM: you MUST include "sketch" (see DRAWING), built in 2-6 steps.' : '')
+                + varietyNote(question, prior) },
             ...history,
         ];
-        let reply = parseReply(await assistantService.ask(turns, 1800).catch(() => ''));
+        // Warmer than the 0.25 default: the same question should not get the same
+        // paragraph every time. JSON still parses at this temperature.
+        let reply = parseReply(await assistantService.ask(turns, 1800, true, 0.6).catch(() => ''));
         // A busy moment or a stock refusal: one more try after a short pause.
         if (!reply.say || REFUSAL_RE.test(reply.say)) {
             await new Promise(r => setTimeout(r, 1200));
@@ -751,7 +761,7 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
         if (!reply.say || REFUSAL_RE.test(reply.say)) return null;
         const drive = reply.drive && wantsDemonstration(question) && driveFits(question, reply.drive.playground, lastRows) ? reply.drive : null;
         return { say: reply.say, action: resolveAction(reply.action, actionContext.value), lesson: reply.lesson,
-                 hadHits: passages.length > 0, drive };
+                 hadHits: passages.length > 0, drive, sketch: reply.sketch || null };
     })();
     pendingAi.set(key, job);
     job.catch(() => null).finally(() => setTimeout(() => pendingAi.delete(key), 30000));
@@ -775,11 +785,19 @@ function recallLearned(q: string): LearnedAnswer | null {
 }
 
 /** Answer with a bubble, her voice, and (after the introduction) the lesson. */
-async function deliver(text: string, action: ResolvedAction | null, lesson: Lesson | null, drive: DriveScript | null = null) {
+async function deliver(text: string, action: ResolvedAction | null, lesson: Lesson | null, drive: DriveScript | null = null,
+                       sketch: Sketch | null = null) {
     const id = push('assistant', text, action, false, lesson);
     const msg = messages.value.find(m => m.id === id);
     if (msg && drive) msg.drive = drive;
+    if (msg && sketch) msg.sketch = sketch;
     thinking.value = false;
+    // Asked to draw: she says the introduction, then draws it on the sheet, step by step.
+    if (sketch && drawAsked) {
+        await say(text);
+        openSketch(sketch);
+        return;
+    }
     // Not asked for a demonstration or a lesson: answer in words. The lesson or
     // demonstration stays one click away on its "Show" chip, never opened for them.
     if (!visualAsked) { await say(text); return; }
@@ -801,6 +819,32 @@ async function deliver(text: string, action: ResolvedAction | null, lesson: Less
 const EXPLAIN_FIRST = /\b(explain|teach|learn|what is|what are|tell me about|understand)\b|اشرح|علمني|تعلم|讲解|解释/i;
 /** Set per question: did the reader ask to be SHOWN something (demo, lab, lesson, animation)? */
 let visualAsked = false;
+/** Set per question: did the reader ask her to DRAW (a sketch, diagram, chart, graph)? */
+let drawAsked = false;
+
+/** Open a sketch on the drawing sheet; her voice reads each step. */
+function openSketch(sketch: Sketch | null | undefined) {
+    if (!sketch) return;
+    stopLessons();
+    openQuickDraw({ sketch, speak: (text: string) => say(text) });
+}
+
+/** Was this question (same words, any order) already asked in this conversation? */
+function askedBefore(question: string, prior: AssistantMessage[]): boolean {
+    const key = learnedKey(question);
+    return !!key && prior.some(m => m.role === 'user' && learnedKey(m.content) === key);
+}
+
+/**
+ * Keeps answers from being the same paragraph every time: a repeated question
+ * gets a different angle, and every answer is told to vary its examples.
+ */
+function varietyNote(question: string, prior: AssistantMessage[]): string {
+    const again = askedBefore(question, prior);
+    return '\n\nVARY YOUR TEACHING: use a fresh example or analogy, and pick the best tool for this reader - '
+        + 'a sketch, a chart, a visual lesson, the real playground or lab, or plain words.'
+        + (again ? ' The reader asked this before: do NOT repeat your earlier answer; explain it from a different angle, with a new example, more simply.' : '');
+}
 const SHOW_AFTER = /\b(show|example|demo|simulator|playground|practice|try it|in action)\b|أرني|مثال|محاكي|演示|示例/i;
 let pgRowsP: Promise<PgRow[]> | null = null;
 let pgToolsP: Promise<Record<string, PgTool>> | null = null;
@@ -965,6 +1009,7 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     draft.value = '';
     const prior = messages.value.filter(m => m.id !== opts.voiceId);
     visualAsked = wantsVisual(question);
+    drawAsked = wantsDrawing(question);
     const demoAsked = wantsDemonstration(question);
     if (!opts.voiceId) push('user', question);
 
@@ -1008,7 +1053,9 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     }
 
     // 3. WHAT IT HAS LEARNED: an online answer to this question given before.
-    const learned = recallLearned(question);
+    // Not for a drawing (a learned answer has none), and not for a question asked
+    // again in this conversation - asking twice means the first answer did not land.
+    const learned = drawAsked || askedBefore(question, prior) ? null : recallLearned(question);
     if (learned) {
         await deliver(learned.say, learned.action as ResolvedAction | null, learned.lesson);
         return;
@@ -1036,7 +1083,7 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
                 action: out.action ? { kind: out.action.kind, to: out.action.to, label: out.action.label } : null,
             });
         }
-        await deliver(out.say, out.action, out.lesson, out.drive || null);
+        await deliver(out.say, out.action, out.lesson, out.drive || null, out.sketch || null);
     } catch (error) {
         const hit = local && local.kind === 'ai' ? local.hits[0] : null;
         const text = hit ? summarise(hit.doc.x, question, 3) : '';
