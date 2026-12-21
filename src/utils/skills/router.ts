@@ -16,6 +16,8 @@
 import SKILLS from './skills.json';
 import FORMULAS from './formulas.json';
 import { normaliseSketch, type Sketch } from '../assistantSketch';
+import { solveProblem, type ProblemSpec } from './solver';
+export { solveProblem };
 
 export type SkillTool = 'board' | 'chart' | 'results' | 'lesson' | 'playground' | 'navigate' | 'answer' | 'refuse';
 export interface Skill {
@@ -37,6 +39,8 @@ export interface Route {
     board: boolean;
     /** An offline formula that matches, if any. */
     formula: Formula | null;
+    /** A problem the offline solver worked out, line by line (an equation or a calculation). */
+    problem: ProblemSpec | null;
 }
 
 export const SKILL_LIST = (SKILLS as { skills: Skill[] }).skills;
@@ -134,8 +138,11 @@ export function route(message: string, previous = ''): Route {
     }
     const subjectSkill = subject.find(m => m.skill.autoBoard)?.skill;
     const board = skill.tool === 'board' || !!skill.autoBoard || (skill.id === 'board') || (!!subjectSkill && matches.some(m => m.skill.id === 'board'));
-    const formula = board || subjectSkill ? matchFormula(question) : null;
-    return { skill, matches, question, followUp, board: board || (!!formula && !!subjectSkill), formula };
+    // A concrete problem (2x + 3 = 11, 12 × (3 + 4)) is WORKED on the board, line by line.
+    const problem = solveProblem(text) || (followUp ? solveProblem(previous) : null);
+    const formula = problem ? null : board || subjectSkill ? matchFormula(question) : null;
+    return { skill: problem ? skillById('math') : skill, matches, question, followUp,
+             board: board || !!problem || (!!formula && !!subjectSkill), formula, problem };
 }
 
 /* --------------------------------------------------------------------------

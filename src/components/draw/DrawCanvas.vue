@@ -61,7 +61,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-    boundsOf, drawCursor, drawElement, drawSelection, elementsAt, isFreehand,
+    boundsOf, drawCursor, drawPen, drawElement, drawSelection, elementsAt, isFreehand,
     nextZ, renderScene, simplify, sortScene, translateElement,
     type ElementData, type ElementKind, type SceneElement,
 } from './drawEngine';
@@ -80,6 +80,8 @@ export interface RemoteCursor {
     username: string;
     colour: string;
     cursor?: { x: number; y: number };
+    /** Draw a PEN at the point instead of an arrow: the assistant writing on the board. */
+    pen?: boolean;
 }
 
 const props = withDefaults(defineProps<{
@@ -190,8 +192,9 @@ function render() {
 
     for (const person of props.cursors) {
         if (!person.cursor || person.user_id === props.authorId) continue;
-        drawCursor(ctx, person.cursor.x, person.cursor.y, person.username,
-                   person.colour, scale.value);
+        if (person.pen) drawPen(ctx, person.cursor.x, person.cursor.y, person.colour, scale.value);
+        else drawCursor(ctx, person.cursor.x, person.cursor.y, person.username,
+                        person.colour, scale.value);
     }
 }
 

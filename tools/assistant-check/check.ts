@@ -34,6 +34,8 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
+import { solveProblem } from '../../src/utils/skills/solver';
+import { partialElement, tipAt, durationOf } from '../../src/utils/penAnimation';
 import { route, formulaSketch, SKILL_LIST, FORMULA_LIST, matchFormula, skillPrompt, skillsPackage } from '../../src/utils/skills/router';
 import { normaliseSketch, wantsDrawing, chart, SKETCH_W, SKETCH_H, resultsSketch, wantsResultsChart } from '../../src/utils/assistantSketch';
 import { PLAYGROUNDS, withPanes, toolFor, STATIC_ROWS, driveFits, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
@@ -1280,6 +1282,32 @@ section('Every playground (matchPlayground / genericScript)');
     const imported = [...dock.matchAll(/^import\s*\{([^}]*)\}/gm)].flatMap(m => m[1].split(',').map(x => x.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim())).filter(Boolean);
     const clash = imported.filter(n => declared.has(n));
     check('no import in the assistant reuses a name the component declares', clash.length === 0, clash);
+}
+
+{
+    // WORKED PROBLEMS (solver.ts): exact, one line per step, offline.
+    const p1 = solveProblem('solve 2x + 3 = 11');
+    check('a linear equation is solved: x = 4', p1?.answer === 'x = 4', p1?.answer);
+    check('the working is written one line per step, with reasons', !!p1 && p1.steps.length >= 4 && p1.steps.some(st => /Subtract 3/.test(st.say)) && p1.steps.some(st => /Divide both sides by 2/.test(st.say)));
+    check('brackets and the variable on both sides', solveProblem('3(x - 2) = 2x + 5')?.answer === 'x = 11');
+    check('decimals and another letter', solveProblem('0.5y - 4 = 1')?.answer === 'y = 10');
+    check('arithmetic, brackets first', solveProblem('calculate 12 * (3 + 4) - 6 / 2')?.answer === '81');
+    check('powers', solveProblem('what is (8 - 3)^2')?.answer === '25');
+    check('Arabic cue', solveProblem('احسب 7 * 6')?.answer === '42');
+    check('a date in a sentence is not a sum', solveProblem('my exam is on 2026-12-21, how do I prepare') === null);
+    check('no variable twice / no equation, no answer', solveProblem('x + y = 3') === null && solveProblem('what is docker') === null);
+    check('the router sends a problem to the board', (() => { const r = route('solve 2x + 3 = 11'); return r.board && !!r.problem; })());
+    check('a solved problem is a drawable board', !!normaliseSketch(solveProblem('solve 2x + 3 = 11')));
+    // THE PEN (penAnimation.ts): a shape is traced, the pen sits on the ink.
+    const line = { element_id: 'l', kind: 'line', z: 1, data: { x: 0, y: 0, w: 100, h: 0, stroke: '#000' } } as any;
+    check('a line grows from its start', partialElement(line, 0.5)!.data.w === 50 && partialElement(line, 0) === null && partialElement(line, 1) === line);
+    check('the pen tip is at the end of the ink', tipAt(line, 0.25).x === 25);
+    const box = { element_id: 'b', kind: 'rect', z: 1, data: { x: 0, y: 0, w: 100, h: 100, stroke: '#000', fill: '#eee' } } as any;
+    const half = partialElement(box, 0.5)!;
+    check('a box is traced round its sides, unfilled until finished', half.kind === 'pen' && (half.data.points!.length >= 6) && partialElement(box, 1)!.data.fill === '#eee');
+    const txt = { element_id: 't', kind: 'text', z: 1, data: { x: 0, y: 0, text: 'x = 4', fontSize: 40 } } as any;
+    check('text is written letter by letter', partialElement(txt, 0.4)!.data.text === 'x =' || partialElement(txt, 0.4)!.data.text === 'x ');
+    check('longer strokes take longer, but never forever', durationOf(box) > durationOf(line) && durationOf({ ...txt, data: { ...txt.data, text: 'a'.repeat(500) } }) <= 2600);
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

@@ -691,6 +691,31 @@ export function drawSelection(ctx: CanvasRenderingContext2D, box: Box,
  *  Drawn in canvas units and un-scaled by the caller's zoom, so a cursor stays the
  *  same size on screen however far the viewer has zoomed in — a cursor that grew
  *  with the zoom would cover the drawing at 400%. */
+/**
+ * A pen whose nib is ON the point: the assistant writing on the board. Drawn at screen
+ * size (divided by the zoom) so it reads the same at any zoom, tilted like a hand holds it.
+ */
+export function drawPen(ctx: CanvasRenderingContext2D, x: number, y: number,
+                        colour: string, scale = 1): void {
+    const s = 1 / scale;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    ctx.rotate(-Math.PI / 4);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 1.5;
+    // nib
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-5, -12); ctx.lineTo(5, -12); ctx.closePath();
+    ctx.fillStyle = colour; ctx.fill(); ctx.stroke();
+    // body
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-5, -52, 10, 40); ctx.strokeRect(-5, -52, 10, 40);
+    // the pen's colour band and cap
+    ctx.fillStyle = colour; ctx.fillRect(-5, -52, 10, 9); ctx.strokeRect(-5, -52, 10, 9);
+    ctx.restore();
+}
+
 export function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number,
                           label: string, colour: string, scale = 1): void {
     const s = 1 / scale;

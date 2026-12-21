@@ -44,7 +44,7 @@
       "prompt": "Never answer exam, quiz, homework or lab tasks. Offer the lesson or runbook.",
       "triggers": { "en": ["answer this exam", "answer my quiz", "do my homework", "solve my lab", "give me the answers"], "ar": ["حل الاختبار", "حل الواجب", "أعطني الإجابات"], "zh": ["给我答案", "帮我做作业"] } },
     { "id": "math", "tool": "board", "priority": 6, "autoBoard": true, "grounding": [], "tokens": 2400, "subject": "math",
-      "prompt": "Mathematics: explain on the board. Write the formula, define each symbol, draw the figure, and work one numeric example line by line.",
+      "prompt": "Mathematics: explain on the board. Write the formula, define each symbol, draw the figure, and work one numeric example line by line. For a PROBLEM, write the working ONE LINE PER STEP: a 'formula' item for the line (left half) and a 'text' item with the reason beside it, the final answer boxed in green.",
       "triggers": { "en": ["formula", "equation", "calculate", "solve for", "radius", "diameter", "circumference", "area", "perimeter", "volume", "angle", "triangle", "circle", "square", "rectangle", "pythagoras", "algebra", "geometry", "fraction", "percentage", "derivative", "integral", "slope", "quadratic", "matrix", "trigonometry", "sine", "cosine", "logarithm", "exponent"],
         "ar": ["معادلة", "قانون", "احسب", "نصف القطر", "القطر", "محيط", "مساحة", "حجم", "زاوية", "مثلث", "دائرة", "مربع", "مستطيل", "فيثاغورس", "جبر", "هندسة", "كسر", "نسبة مئوية", "مشتقة", "تكامل", "ميل"],
         "zh": ["公式", "方程", "计算", "半径", "直径", "周长", "面积", "体积", "角", "三角形", "圆", "勾股", "代数", "几何", "分数", "百分比", "导数", "积分", "斜率"],

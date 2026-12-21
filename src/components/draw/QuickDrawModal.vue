@@ -37,6 +37,7 @@
             :author-id="userId"
             :author-username="username"
             :readonly="!editable"
+            :cursors="penCursor"
             @commit="commit"
             @erase="erase"
             @update="applyLocal"
@@ -105,6 +106,7 @@ import DrawCanvas, { type ToolState } from './DrawCanvas.vue';
 import DrawToolbar from './DrawToolbar.vue';
 import DrawShareDialog from './DrawShareDialog.vue';
 import { applyDelta, type SceneElement } from './drawEngine';
+import { durationOf, partialElement, tipAt } from '@/utils/penAnimation';
 import { SKETCH_H, SKETCH_W } from '@/utils/assistantSketch';
 import { t } from '@/i18n/runtime';
 
@@ -201,10 +203,36 @@ async function showStep(i: number) {
     const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     for (const element of step.elements) {
         if (!alive) return;
-        elements.value = applyDelta(elements.value, [element]);
-        if (!reduce) await new Promise(r => setTimeout(r, element.kind === 'text' ? 260 : 170));
+        if (reduce) { elements.value = applyDelta(elements.value, [element]); continue; }
+        await penDraw(element);
     }
+    penCursor.value = [];
     await speech;
+}
+
+/** The assistant's pen: drawn at the tip of the stroke being written. */
+const penCursor = ref<Array<{ user_id: string; username: string; colour: string; cursor: { x: number; y: number }; pen: boolean }>>([]);
+
+/**
+ * Trace one element with the pen, live: every frame shows the part drawn so far and the
+ * pen at its tip. The finished element replaces the partial one at the end.
+ */
+function penDraw(element: SceneElement): Promise<void> {
+    const total = durationOf(element);
+    const before = elements.value.filter(e => e.element_id !== element.element_id);
+    const colour = String(element.data?.stroke || '#111827');
+    const start = performance.now();
+    return new Promise(resolve => {
+        const frame = (now: number) => {
+            if (!alive) { resolve(); return; }
+            const t = Math.min(1, (now - start) / total);
+            const part = partialElement(element, t);
+            elements.value = part ? [...before, part] : before;
+            penCursor.value = [{ user_id: 'assistant-pen', username: '', colour, cursor: tipAt(element, t), pen: true }];
+            if (t < 1) requestAnimationFrame(frame); else resolve();
+        };
+        requestAnimationFrame(frame);
+    });
 }
 function replay() {
     if (!sketchR.value) return;
@@ -297,7 +325,9 @@ onBeforeUnmount(() => {
 .qd {
   width: min(1240px, 100%); height: min(860px, 100%);
   min-height: 0;
-  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+  /* A flex COLUMN, not a fixed grid: in board mode the toolbar is not rendered, and a fixed
+     six-row grid then put the canvas in an auto row with zero height - the board was blank. */
+  display: flex; flex-direction: column;
   background: var(--sfs-surface, #0f172a); color: var(--sfs-text, #f8fafc);
   border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.12);
   border-radius: var(--sfs-radius-lg, 16px);
@@ -316,8 +346,9 @@ onBeforeUnmount(() => {
 .qd__title--static { border-color: transparent; background: none; overflow-wrap: anywhere; }
 .qd__state { font-size: 0.8rem; color: var(--sfs-text-muted, #94a3b8); white-space: nowrap; }
 .qd__x { font-size: 1.5rem; line-height: 1; background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0.4rem; min-height: 44px; min-width: 44px; }
-.qd__stage { position: relative; min-height: 0; overflow: hidden; }
-.qd__stage > * { height: 100%; }
+.qd__head, .qd__caption, .qd__msg, .qd__foot { flex: 0 0 auto; }
+.qd__stage { position: relative; flex: 1 1 auto; min-height: 220px; overflow: hidden; }
+.qd__stage > * { position: absolute; inset: 0; }
 .qd__caption {
   display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
   padding: 0.55rem 0.8rem; border-top: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.1);

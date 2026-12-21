@@ -392,7 +392,7 @@
    "grounding": [],
    "tokens": 2400,
    "subject": "math",
-   "prompt": "Mathematics: explain on the board. Write the formula, define each symbol, draw the figure, and work one numeric example line by line.",
+   "prompt": "Mathematics: explain on the board. Write the formula, define each symbol, draw the figure, and work one numeric example line by line. For a PROBLEM, write the working ONE LINE PER STEP: a 'formula' item for the line (left half) and a 'text' item with the reason beside it, the final answer boxed in green.",
    "triggers": {
     "en": [
      "formula",

@@ -266,7 +266,7 @@ import { familyLabel } from '@/utils/labCatalogue';
 import { getLocale } from '@/i18n/locales';
 import type { Lesson } from '@/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
-import { resultsSketch, wantsDrawing, wantsResultsChart, type Sketch } from '@/utils/assistantSketch';
+import { normaliseSketch, resultsSketch, wantsDrawing, wantsResultsChart, type Sketch } from '@/utils/assistantSketch';
 import { closeQuickDraw, openQuickDraw, setQuickDrawSketch } from '@/composables/useQuickDraw';
 import { formulaSketch, route as routeSkill, skillPrompt, type Route } from '@/utils/skills/router';
 import { ssmModel } from '@/services/ssmModel.service';
@@ -1112,9 +1112,10 @@ async function ask(raw: string, opts: { voiceId?: string } = {}) {
     // 1c. THE BOARD. A formula the offline pack knows is drawn at once, with no model.
     // Anything else: the board opens NOW, and fills in when the model has drawn it.
     if (routed.board) {
-        const offline = routed.formula ? formulaSketch(routed.formula) : null;
+        const offline = routed.problem ? normaliseSketch(routed.problem) : routed.formula ? formulaSketch(routed.formula) : null;
         if (offline) {
-            const id = push('assistant', `${routed.formula!.title}: ${routed.formula!.formulas.join(',  ')}`, null, false, null);
+            const id = push('assistant', routed.problem ? `${routed.problem.title}: ${routed.problem.answer}`
+                : `${routed.formula!.title}: ${routed.formula!.formulas.join(',  ')}`, null, false, null);
             const msg = messages.value.find(m => m.id === id);
             if (msg) msg.sketch = offline;
             openSketch(offline);
