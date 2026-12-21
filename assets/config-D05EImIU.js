@@ -1,0 +1,1 @@
+import{Ra as e}from"./index-ucupGpyr.js";export{e as serviceRegistry};
