@@ -230,8 +230,16 @@ function figure(kind: string): Item[] {
     }
 }
 
-/** A board for one formula: the figure, then each formula and its explanation, then the worked example. */
+/** A board for one formula, drawn by the web canvas. */
 export function formulaSketch(f: Formula): Sketch | null {
+    return normaliseSketch(formulaSpec(f));
+}
+
+/**
+ * The same board as a RAW sketch spec (shapes on the 1600 x 900 sheet, in steps): what the
+ * desktop apps' whiteboard (sketch.js) and the admin apps draw, and what a model would return.
+ */
+export function formulaSpec(f: Formula): { title: string; steps: Array<{ say: string; items: Item[] }> } {
     const fig = figure(f.figure);
     const right = fig.length ? 800 : 160;
     const width = fig.length ? 760 : 1280;
@@ -249,7 +257,7 @@ export function formulaSketch(f: Formula): Sketch | null {
     if (f.example.length) {
         steps.push({ say: f.example.join('. '), items: [{ shape: 'note', label: f.example.join('\n'), x: right, y: Math.min(y, 900 - 220), w: Math.min(width, 620), h: 190, color: 'orange' }] });
     }
-    return normaliseSketch({ title: f.title, steps });
+    return { title: f.title, steps };
 }
 
 /** The prompt addition for a skill (the model's instructions for THIS kind of request). */

@@ -90,7 +90,8 @@
     "i18n:export": "vite build --config tools/i18n-export/vite.config.ts && node tools/i18n-export/dist/export.mjs ../_i18n/ui.keys.json",
     "check:platformvoices": "vite build --config tools/platformvoices-check/vite.config.ts && node tools/platformvoices-check/dist/check.mjs",
     "build:skills": "node tools/skills-package.mjs",
-    "check:skills": "node tools/skills-package.mjs --check"
+    "check:skills": "node tools/skills-package.mjs --check",
+    "build:skills-kit": "vite build --config tools/skills-kit/vite.config.ts"
   },
   "dependencies": {
     "@babylonjs/core": "^8.56.2",
