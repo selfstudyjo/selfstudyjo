@@ -4,13 +4,15 @@
          @keydown.esc.stop="cancel">
       <div class="qd">
         <header class="qd__head">
-          <input v-model="title" class="qd__title" maxlength="200"
+          <input v-if="editable" v-model="title" class="qd__title" maxlength="200"
                  :placeholder="$t('Untitled drawing')" :aria-label="$t('Title')">
-          <span class="qd__state">{{ stateLabel }}</span>
+          <strong v-else class="qd__title qd__title--static">{{ title }}</strong>
+          <span class="qd__state">{{ editable ? stateLabel : mode === 'chart' ? $t('Graph') : $t('Explanation board - view only') }}</span>
           <button class="qd__x" :aria-label="$t('Close')" @click="cancel">×</button>
         </header>
 
         <DrawToolbar
+          v-if="editable"
           v-model="toolState"
           :zoom="zoom"
           :can-undo="undoStack.length > 0"
@@ -34,6 +36,7 @@
             canvas-color="#ffffff"
             :author-id="userId"
             :author-username="username"
+            :readonly="!editable"
             @commit="commit"
             @erase="erase"
             @update="applyLocal"
@@ -45,6 +48,7 @@
           <span class="qd__step">{{ $t('Step {v0} of {v1}', { v0: Math.max(1, shown), v1: sketch.steps.length }) }}</span>
           <p>{{ caption }}</p>
           <div class="qd__capbtns">
+            <button class="qd__btn ghost" :disabled="playing || shown <= 1" @click="prevStep">{{ $t('Previous') }}</button>
             <button class="qd__btn ghost" :disabled="playing" @click="replay">{{ $t('Replay') }}</button>
             <button class="qd__btn ghost" :disabled="playing || shown >= sketch.steps.length" @click="nextStep">{{ $t('Next') }}</button>
           </div>
@@ -53,16 +57,16 @@
         <p v-if="message" class="qd__msg" :class="{ bad: failed }">{{ message }}</p>
 
         <footer class="qd__foot">
-          <button class="qd__btn ghost" @click="cancel">{{ saved ? $t('Close') : $t('Cancel') }}</button>
+          <button class="qd__btn ghost" @click="cancel">{{ saved || !editable ? $t('Close') : $t('Cancel') }}</button>
           <span class="qd__spacer" />
-          <template v-if="signedIn">
+          <template v-if="editable && signedIn">
             <button v-if="savedPaper" class="qd__btn ghost" @click="openPaper">{{ $t('Open in Drawing papers') }}</button>
             <button v-if="savedPaper" class="qd__btn ghost" @click="showShare = true">{{ $t('Share') }}</button>
             <button class="qd__btn primary" :disabled="saving || !elements.length" @click="save">
               {{ saving ? $t('Saving…') : savedPaper ? $t('Save changes') : $t('Save to my papers') }}
             </button>
           </template>
-          <span v-else class="qd__hint">{{ $t('Sign in to save or share this drawing.') }}</span>
+          <span v-else-if="editable" class="qd__hint">{{ $t('Sign in to save or share this drawing.') }}</span>
         </footer>
       </div>
 
@@ -115,6 +119,9 @@ const canvas = ref<InstanceType<typeof DrawCanvas> | null>(null);
 const elements = ref<SceneElement[]>([]);
 const title = ref(quickDraw.title);
 const sketch = quickDraw.sketch;
+const mode = quickDraw.mode;
+/** Only the student's own sheet is editable; the assistant's board and graphs are view only. */
+const editable = mode === 'draw';
 const shown = ref(0);
 const caption = ref('');
 const playing = ref(false);
@@ -196,6 +203,14 @@ function replay() {
     void playFrom(0);
 }
 function nextStep() { if (sketch && shown.value < sketch.steps.length) void showStep(shown.value); }
+/** Back one step: redraw the sheet with only the steps before it. */
+function prevStep() {
+    if (!sketch || shown.value <= 1) return;
+    const keep = shown.value - 1;
+    elements.value = sketch.steps.slice(0, keep).flatMap(s => s.elements);
+    shown.value = keep;
+    caption.value = sketch.steps[keep - 1].say;
+}
 
 /* -------------------------------- saving -------------------------------- */
 async function save() {
@@ -240,7 +255,7 @@ function openPaper() {
 }
 
 function cancel() {
-    if (dirty && elements.value.length && !saved.value && !sketch
+    if (editable && dirty && elements.value.length && !saved.value
         && !window.confirm(t('Discard this drawing? It has not been saved.'))) return;
     closeQuickDraw();
 }
@@ -281,6 +296,7 @@ onBeforeUnmount(() => {
   background: var(--sfs-field, transparent); color: var(--sfs-field-text, inherit);
   border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.14); border-radius: 8px; padding: 0.35rem 0.6rem;
 }
+.qd__title--static { border-color: transparent; background: none; overflow-wrap: anywhere; }
 .qd__state { font-size: 0.8rem; color: var(--sfs-text-muted, #94a3b8); white-space: nowrap; }
 .qd__x { font-size: 1.5rem; line-height: 1; background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0.4rem; min-height: 44px; min-width: 44px; }
 .qd__stage { position: relative; min-height: 0; overflow: hidden; }

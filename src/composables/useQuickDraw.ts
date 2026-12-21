@@ -15,15 +15,27 @@ export interface QuickDrawState {
     sketch: Sketch | null;
     /** Bumped on every open so the modal resets even when re-opened with the same sketch. */
     nonce: number;
+    /**
+     * 'draw'  - the student's own sheet (editable, can be saved and shared);
+     * 'board' - the assistant explaining a concept: READ-ONLY and temporary, nothing to save;
+     * 'chart' - the assistant showing a graph of data (results, counts): read-only too.
+     */
+    mode: 'draw' | 'board' | 'chart';
 }
 
-export const quickDraw = reactive<QuickDrawState>({ open: false, title: '', sketch: null, nonce: 0 });
+export const quickDraw = reactive<QuickDrawState>({ open: false, title: '', sketch: null, nonce: 0, mode: 'draw' });
+
+/** Called once when the sheet closes (the assistant continues with a playground or a lesson). */
+let onClosed: (() => void) | null = null;
 
 /** How the assistant speaks a step's caption. Not reactive: it is a function. */
 export let quickDrawSpeaker: ((text: string) => Promise<void>) | null = null;
 
-export function openQuickDraw(opts: { title?: string; sketch?: Sketch | null; speak?: (text: string) => Promise<void> } = {}): void {
+export function openQuickDraw(opts: { title?: string; sketch?: Sketch | null; speak?: (text: string) => Promise<void>;
+                                      mode?: QuickDrawState['mode']; onClose?: () => void } = {}): void {
     quickDrawSpeaker = opts.speak || null;
+    onClosed = opts.onClose || null;
+    quickDraw.mode = opts.mode || (opts.sketch ? 'board' : 'draw');
     quickDraw.title = opts.title || opts.sketch?.title || '';
     quickDraw.sketch = opts.sketch || null;
     quickDraw.nonce += 1;
@@ -33,4 +45,7 @@ export function openQuickDraw(opts: { title?: string; sketch?: Sketch | null; sp
 export function closeQuickDraw(): void {
     quickDraw.open = false;
     quickDraw.sketch = null;
+    const next = onClosed;
+    onClosed = null;
+    if (next) setTimeout(next, 50);
 }

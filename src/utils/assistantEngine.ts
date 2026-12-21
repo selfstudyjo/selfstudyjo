@@ -372,13 +372,58 @@ function balancedObject(text: string, from: number): string {
  * here. Every failure degrades to "show whatever text arrived", because a
  * plausible sentence with no button is a far better outcome than an error card.
  */
+/**
+ * A reply the provider CUT OFF (finish_reason: length) - a lesson plus a sketch is a long
+ * document - closed again so whatever arrived is still usable: the open string is ended,
+ * a dangling key or comma dropped, and every open array and object closed in order.
+ * Returns '' when nothing sensible can be rebuilt.
+ */
+export function closeTruncatedJson(text: string, from: number): string {
+    if (from < 0) return '';
+    const stack: string[] = [];
+    let inString = false, escaped = false, lastSafe = -1;
+    for (let i = from; i < text.length; i++) {
+        const ch = text[i];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === '\\') escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === '{' || ch === '[') stack.push(ch === '{' ? '}' : ']');
+        else if (ch === '}' || ch === ']') { stack.pop(); if (!stack.length) return text.slice(from, i + 1); }
+        if (!inString && (ch === ',' || ch === '{' || ch === '[')) lastSafe = i;
+    }
+    if (!stack.length || lastSafe < 0) return '';
+    // Cut back to the last point between values, then close what is still open.
+    let body = text.slice(from, lastSafe + 1).replace(/[,\s]+$/, '');
+    const depth: string[] = [];
+    inString = false; escaped = false;
+    for (const ch of body) {
+        if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
+        if (ch === '"') inString = true;
+        else if (ch === '{' || ch === '[') depth.push(ch === '{' ? '}' : ']');
+        else if (ch === '}' || ch === ']') depth.pop();
+    }
+    body = body.replace(/:\s*$/, ': null');
+    return body + depth.reverse().join('');
+}
+
+/** The "say" field read straight out of text that would not parse, or ''. */
+function sayFromBrokenJson(raw: string): string {
+    const m = /"say"\s*:\s*"((?:[^"\\]|\\.)*)"?/.exec(raw);
+    if (!m) return '';
+    try { return JSON.parse('"' + m[1].replace(/\\$/, '') + '"').trim(); } catch { return m[1].replace(/\\n/g, ' ').trim(); }
+}
+
 export function parseReply(text: unknown): AssistantReply {
     const raw = typeof text === 'string' ? text.trim() : '';
     if (!raw) return { say: '', action: null, lesson: null };
 
     const start = raw.indexOf('{');
     if (start >= 0) {
-        const blob = balancedObject(raw, start);
+        const blob = balancedObject(raw, start) || closeTruncatedJson(raw, start);
         if (blob) {
             try {
                 const parsed = JSON.parse(blob) as { say?: unknown; action?: unknown; lesson?: unknown; drive?: unknown; sketch?: unknown };
@@ -399,6 +444,12 @@ export function parseReply(text: unknown): AssistantReply {
                 /* not JSON after all — fall through and show the prose */
             }
         }
+    }
+
+    // A JSON reply that could not be rebuilt is never shown as JSON: say what it said.
+    if (start >= 0 && /"say"\s*:/.test(raw)) {
+        const said = sayFromBrokenJson(raw);
+        if (said) return { say: said, action: null, lesson: null };
     }
 
     // Prose. Strip a code fence if the model wrapped its whole answer in one,
@@ -774,8 +825,10 @@ export function buildQuickPrompt(name: string, passages: KnowledgePassage[]): st
     return `You are ${name}, the tutor of the Self Study Jo learning platform. Explain like an
 excellent teacher speaking to a student: clear, simple, accurate and warm. In 3-6 short
 spoken sentences: what it is, why it matters, a concrete example from the material, and
-one practical tip. Base the answer on the MATERIAL from our own courses below (say which
-lesson, lab or runbook it comes from); add well-known facts only where it is silent.
+one practical tip. Use the MATERIAL from our own courses below when it is about the question (say
+which lesson, lab or runbook it comes from). When it is NOT about the question, ignore it and
+answer from your own knowledge as an expert teacher. NEVER say the material does not cover it,
+never mention "the material you provided", and never refuse a normal learning question.
 Never answer an exam, quiz, homework or lab task for the student.
 Plain sentences only (they are read aloud): no markdown, no lists, no code blocks.
 Reply with ONE JSON object: {"say": "..."}

@@ -266,7 +266,7 @@ import { familyLabel } from '@/utils/labCatalogue';
 import { getLocale } from '@/i18n/locales';
 import type { Lesson } from '@/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
-import { wantsDrawing, type Sketch } from '@/utils/assistantSketch';
+import { resultsSketch, wantsDrawing, wantsResultsChart, type Sketch } from '@/utils/assistantSketch';
 import { openQuickDraw } from '@/composables/useQuickDraw';
 import { ssmModel } from '@/services/ssmModel.service';
 import { decide, stem, summarise, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
@@ -292,7 +292,7 @@ import {
     SERVICE_UNREACHABLE, STATE_LABELS, SUGGESTIONS_SIGNED_IN, SUGGESTIONS_SIGNED_OUT,
     VOICE_LABELS,
     buildSystemPrompt, buildQuickPrompt, emptySnapshot, historyFor, looksLikeSolveRequest, visibleDestinations,
-    newMessageId, parseReply, resolveAction, seatOf, shouldAutoSend, normalisePassages, lessonsFromPassages,
+    bestAttempts, newMessageId, parseReply, resolveAction, seatOf, shouldAutoSend, normalisePassages, lessonsFromPassages,
     type ActionContext, type AssistantMessage, type ResolvedAction,
     type StudentSnapshot,
 } from '@/utils/assistantEngine';
@@ -716,7 +716,12 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
                          { role: 'user' as const, content: question }];
         const localHits = local && local.kind === 'ai' ? local.hits : [];
         // FAST: the JSON model found our own material; the AI only words it (~1 s).
-        if (localHits.length && local && local.kind === 'ai' && local.reason !== 'work') {
+        const topic = topicWords(question);
+        const relevant = localHits.some(h => {
+            const words = new Set(ssmTokens(`${h.doc.t} ${h.doc.x.slice(0, 3000)}`));
+            return topic.filter(w => words.has(w)).length >= Math.min(2, topic.length);
+        });
+        if (localHits.length && relevant && !visualAsked && !drawAsked && local && local.kind === 'ai' && local.reason !== 'work') {
             try {
                 const passages = localHits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x }));
                 const raw = await assistantService.ask([
@@ -752,11 +757,12 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
         ];
         // Warmer than the 0.25 default: the same question should not get the same
         // paragraph every time. JSON still parses at this temperature.
-        let reply = parseReply(await assistantService.ask(turns, 1800, true, 0.6).catch(() => ''));
+        const budget = visualAsked || drawAsked || wantsDemonstration(question) ? 3600 : 1800;
+        let reply = parseReply(await assistantService.ask(turns, budget, true, 0.6).catch(() => ''));
         // A busy moment or a stock refusal: one more try after a short pause.
         if (!reply.say || REFUSAL_RE.test(reply.say)) {
             await new Promise(r => setTimeout(r, 1200));
-            reply = parseReply(await assistantService.ask(turns, 1800));
+            reply = parseReply(await assistantService.ask(turns, budget));
         }
         if (!reply.say || REFUSAL_RE.test(reply.say)) return null;
         const drive = reply.drive && wantsDemonstration(question) && driveFits(question, reply.drive.playground, lastRows) ? reply.drive : null;
@@ -792,10 +798,11 @@ async function deliver(text: string, action: ResolvedAction | null, lesson: Less
     if (msg && drive) msg.drive = drive;
     if (msg && sketch) msg.sketch = sketch;
     thinking.value = false;
-    // Asked to draw: she says the introduction, then draws it on the sheet, step by step.
-    if (sketch && drawAsked) {
+    // A sketch the reader asked for (or any visual request): the board first, then whatever
+    // comes next - the slideshow, the demonstration, or the playground she said she would open.
+    if (sketch && (drawAsked || visualAsked)) {
         await say(text);
-        openSketch(sketch);
+        openSketch(sketch, () => { void continueAfterBoard(id, question_, lesson, drive); });
         return;
     }
     // Not asked for a demonstration or a lesson: answer in words. The lesson or
@@ -822,11 +829,29 @@ let visualAsked = false;
 /** Set per question: did the reader ask her to DRAW (a sketch, diagram, chart, graph)? */
 let drawAsked = false;
 
-/** Open a sketch on the drawing sheet; her voice reads each step. */
-function openSketch(sketch: Sketch | null | undefined) {
+/** Open a sketch: the read-only explanation board, or the graph view for a chart. Her voice reads each step. */
+function openSketch(sketch: Sketch | null | undefined, onClose?: () => void) {
     if (!sketch) return;
     stopLessons();
-    openQuickDraw({ sketch, speak: (text: string) => say(text) });
+    openQuickDraw({ sketch, speak: (text: string) => say(text), mode: sketch.chart ? 'chart' : 'board', onClose });
+}
+
+/** The question being answered, for what follows the board. */
+let question_ = '';
+
+/** After the board closes: the slideshow, the demonstration, or the playground. */
+async function continueAfterBoard(id: string, question: string, lesson: Lesson | null, drive: DriveScript | null) {
+    if (drive) { stageMsgId.value = id; return; }
+    if (lesson) { stopLessons(); stageMsgId.value = id; autoplayId.value = id; return; }
+    if (wantsDemonstration(question)) await followThrough(question, messages.value.find(m => m.id === id)?.content || '');
+}
+
+/**
+ * She said she would open a playground, or the reader asked to be shown one, but no
+ * demonstration came back: open it anyway, matching the question and her own words.
+ */
+async function followThrough(question: string, said: string): Promise<boolean> {
+    try { return await openPlayground(`${question} ${said}`); } catch { return false; }
 }
 
 /** Was this question (same words, any order) already asked in this conversation? */
@@ -842,7 +867,8 @@ function askedBefore(question: string, prior: AssistantMessage[]): boolean {
 function varietyNote(question: string, prior: AssistantMessage[]): string {
     const again = askedBefore(question, prior);
     return '\n\nVARY YOUR TEACHING: use a fresh example or analogy, and pick the best tool for this reader - '
-        + 'a sketch, a chart, a visual lesson, the real playground or lab, or plain words.'
+        + 'a sketch, a chart, a visual lesson, the real playground or lab, or plain words. '
+        + 'Never say our material does not cover a topic and never refuse a normal learning question: teach it from your own knowledge.'
         + (again ? ' The reader asked this before: do NOT repeat your earlier answer; explain it from a different angle, with a new example, more simply.' : '');
 }
 const SHOW_AFTER = /\b(show|example|demo|simulator|playground|practice|try it|in action)\b|أرني|مثال|محاكي|演示|示例/i;
@@ -1008,8 +1034,9 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     stopLessons();
     draft.value = '';
     const prior = messages.value.filter(m => m.id !== opts.voiceId);
-    visualAsked = wantsVisual(question);
+    visualAsked = wantsVisual(question) || wantsDrawing(question);
     drawAsked = wantsDrawing(question);
+    question_ = question;
     const demoAsked = wantsDemonstration(question);
     if (!opts.voiceId) push('user', question);
 
@@ -1044,6 +1071,19 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     // Only on an EXPLICIT request ("show me", "demonstrate", "walk me through", "in the lab"):
     // a general question - about SelfStudyJo, a product, a concept - never opens a lab by itself.
     if (demoAsked && await openPlayground(question)) return;
+
+    // 1b. "Show my results as a chart": a graph of their REAL record, no model needed.
+    if (wantsResultsChart(question) && authStore.isAuthenticated) {
+        thinking.value = true;
+        await (contextP || (contextP = ensureContext().catch(() => undefined)));
+        thinking.value = false;
+        const exams = /\bexam/i.test(question);
+        const rows = bestAttempts((exams ? snapshot.value.exams : snapshot.value.quizzes).rows);
+        const sk = resultsSketch(rows, exams ? 'exams' : 'quizzes');
+        if (sk) { await deliver(sk.steps[0].say, null, null, null, sk); return; }
+        await deliver(t('I could not find any results to chart yet. Take a quiz and ask me again.'), null, null);
+        return;
+    }
 
     // 2. THE SELF-STUDY ML JSON MODEL: milliseconds, no network.
     const local = localDecision(question);
@@ -1084,6 +1124,9 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
             });
         }
         await deliver(out.say, out.action, out.lesson, out.drive || null, out.sketch || null);
+        // Asked to be shown, but no demonstration came back and no board is in the way:
+        // open the playground she named rather than only saying she would.
+        if (demoAsked && !out.drive && !(out.sketch && visualAsked)) await followThrough(question, out.say);
     } catch (error) {
         const hit = local && local.kind === 'ai' ? local.hits[0] : null;
         const text = hit ? summarise(hit.doc.x, question, 3) : '';

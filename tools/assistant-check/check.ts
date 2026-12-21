@@ -34,7 +34,7 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
-import { normaliseSketch, wantsDrawing, chart, SKETCH_W, SKETCH_H } from '../../src/utils/assistantSketch';
+import { normaliseSketch, wantsDrawing, chart, SKETCH_W, SKETCH_H, resultsSketch, wantsResultsChart } from '../../src/utils/assistantSketch';
 import { PLAYGROUNDS, withPanes, toolFor, STATIC_ROWS, driveFits, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
 import { resolve } from 'node:path';
 
@@ -1224,6 +1224,23 @@ section('Every playground (matchPlayground / genericScript)');
     check('a chart with no values draws nothing', chart({ type: 'bar', labels: ['x'], values: [] }, 1).length === 0);
     check('drawing requests are recognised', wantsDrawing('draw the OSI model') && wantsDrawing('can you make a bar chart of this') && wantsDrawing('ارسم مخطط الشبكة') && wantsDrawing('画一个图表'));
     check('an ordinary question is not a drawing request', !wantsDrawing('what is a VLAN') && !wantsDrawing('how many certificates do I have'));
+}
+
+{
+    // THE REPORTED REPLY (2026-12-21): lesson + sketch overflowed the budget and was cut off
+    // mid-sketch, and the raw JSON was printed in the bubble. It must parse into a sentence and a lesson.
+    const cut = '{\n  "say": "Here is how automation works in pipelines like Jenkins. I have drawn a diagram.",\n  "action": {"kind": "none"},\n  "lesson": {\n    "title": "Basics of Automation Pipelines",\n    "scenes": [\n      {"layout": "flow", "title": "Code Commit", "say": "Developers push code.", "items": [{"icon": "git-commit", "label": "Code Commit"}, {"icon": "git-branch", "label": "Repository"}]},\n      {"layout": "flow", "title": "Build & Test", "say": "The engine builds and tests.", "items": [{"icon": "settings", "label": "Build"}, {"icon": "test-tube", "label": "Tests"}]}\n    ]\n  },\n  "sketch": {\n    "title": "CI/CD Automation Workflow",\n    "steps": [\n      {\n        "say": "Developers push code updates.",\n        "items": [\n          {"shape": "box", "id": "code", "label": "Developer Commit", "x": 100, "y": 350, "w": 220, "h": 120, "color": "blue"},\n          {"shape": "box", "id": "repo", "label": "Git Repository", "x": 400, "y';
+    const r = parseReply(cut);
+    check('a reply cut off mid-sketch is rebuilt, not printed as JSON', r.say.startsWith('Here is how automation works') && !r.say.includes('{'));
+    check('the cut-off reply keeps its lesson', !!r.lesson && r.lesson.scenes.length >= 1);
+    check('the part of the sketch that arrived is still drawn', !!r.sketch && r.sketch.steps.length === 1);
+    const hopeless = parseReply('{"say": "Hello there, here is the answer", "lesson": {"title": "x", "scenes": [{"lay');
+    check('when nothing can be rebuilt, only the sentence is shown', hopeless.say.startsWith('Hello there') && !hopeless.say.includes('"'));
+    const sk = resultsSketch([{ title: 'Quiz A', score: 80, passed: true }, { title: 'Quiz B', score: 55, passed: false }], 'quizzes');
+    check('a results graph is built from the real scores', !!sk && !!sk.chart && sk.steps[0].say.includes('1 of 2 passed') && sk.steps[0].say.includes('68%'));
+    check('no results, no graph', resultsSketch([], 'quizzes') === null);
+    check('"show my results as a chart" is a results graph', wantsResultsChart('show my quiz results as a chart') && wantsResultsChart('graph my scores') && !wantsResultsChart('what is a chart'));
+    check('a concept sketch is not a graph', normaliseSketch({ steps: [{ items: [{ shape: 'box', label: 'A' }] }] })?.chart === false);
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

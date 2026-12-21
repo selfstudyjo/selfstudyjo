@@ -31,7 +31,8 @@ const FILLS: Record<string, string> = {
 const SERIES = ['blue', 'orange', 'green', 'purple', 'teal', 'pink', 'red', 'grey'];
 
 export interface SketchStep { say: string; elements: SceneElement[] }
-export interface Sketch { title: string; steps: SketchStep[] }
+/** `chart`: every drawable item was a chart - shown as a graph, not on the explanation board. */
+export interface Sketch { title: string; steps: SketchStep[]; chart?: boolean }
 
 type Raw = Record<string, unknown>;
 const num = (v: unknown, lo: number, hi: number, d: number) => {
@@ -199,7 +200,7 @@ export function normaliseSketch(raw: unknown): Sketch | null {
     const rawSteps = Array.isArray(r.steps) ? r.steps : Array.isArray(r.items) ? [{ say: r.say, items: r.items }] : [];
     const anchors = new Map<string, Anchor>();
     const steps: SketchStep[] = [];
-    let z = 1, total = 0;
+    let z = 1, total = 0, charts = 0;
     for (const s of rawSteps.slice(0, MAX_STEPS)) {
         if (!s || typeof s !== 'object') continue;
         const step = s as Raw;
@@ -209,18 +210,36 @@ export function normaliseSketch(raw: unknown): Sketch | null {
             if (total >= MAX_ITEMS || !item || typeof item !== 'object') continue;
             const made = shape(item as Raw, z, anchors);
             z += 1;
-            if (made.length) { elements.push(...made); total += 1; }
+            if (made.length) { elements.push(...made); total += 1; if (str((item as Raw).shape || (item as Raw).kind).toLowerCase() === 'chart') charts += 1; }
         }
         const say = str(step.say, 400);
         if (elements.length || say) steps.push({ say, elements });
     }
     if (!steps.some(s => s.elements.length)) return null;
-    return { title: str(r.title, 120) || 'Sketch', steps };
+    return { title: str(r.title, 120) || 'Sketch', steps, chart: total > 0 && charts === total };
 }
 
 /** "draw", "sketch", "diagram", "chart", "graph", "visualize", "illustrate" - in the main languages. */
 const DRAW_RE = /\b(draw|sketch|diagram|illustrate|visuali[sz]e|chart|graph|plot|whiteboard|canvas)\b|ارسم|رسم|مخطط|رسم بياني|画|图表|示意图/i;
 export const wantsDrawing = (q: string): boolean => DRAW_RE.test(q || '');
+
+/** "my results", "my scores", "how am I doing" with a chart word: a graph of the reader's own record. */
+const RESULTS_RE = /\b(results?|scores?|grades?|marks?|progress|performance|how am i doing)\b|نتائجي|نتائج|درجاتي|成绩|分数/i;
+const CHART_RE = /\b(chart|graph|plot|visuali[sz]e|show)\b|رسم بياني|مخطط|图表|图/i;
+export const wantsResultsChart = (q: string): boolean => RESULTS_RE.test(q || '') && CHART_RE.test(q || '');
+
+/** A graph of best scores, one bar per quiz or exam. Real numbers only; null when there are none. */
+export function resultsSketch(rows: Array<{ title: string; score: number; passed: boolean }>, kind: string): Sketch | null {
+    const list = rows.filter(r => Number.isFinite(r.score)).slice(0, 12);
+    if (!list.length) return null;
+    const avg = Math.round(list.reduce((s, r) => s + r.score, 0) / list.length);
+    const passed = list.filter(r => r.passed).length;
+    return normaliseSketch({ title: `Your ${kind} results`, steps: [{
+        say: `Your best score in each ${kind.replace(/s$/, '')}: ${passed} of ${list.length} passed, average ${avg}%.`,
+        items: [{ shape: 'chart', type: 'bar', title: `Best score per ${kind.replace(/s$/, '')} (%)`,
+                  labels: list.map(r => r.title.slice(0, 22)), values: list.map(r => Math.round(r.score)) }],
+    }] });
+}
 
 /** What the model is told about drawing. Short: it rides on every full prompt. */
 export function sketchPrompt(): string {
@@ -238,6 +257,13 @@ better than words - add "sketch" to your JSON. The sheet is 1600 wide x 900 high
   few items, building the picture as you explain. Keep shapes inside the sheet and
   apart from each other. Chart values must be real (from the reader, the record or
   well-known facts) - never invent statistics; say where the numbers come from.
-  Draw CONCEPTS (flows, architectures, relationships, data). Never draw a picture of a
-  tool or its screen: for a tool, the real playground is the answer.`;
+  Draw CONCEPTS (flows, architectures, relationships). Never draw a picture of a
+  tool or its screen: for a tool, the real playground is the answer.
+
+CHOOSING THE MEDIUM - pick what fits the question, at most TWO per reply, never all of them:
+  * a concept, architecture or flow  -> "sketch" (the explanation board, drawn step by step)
+  * numbers, results, comparisons    -> "sketch" with ONLY a chart item (shown as a graph)
+  * a topic with several parts       -> "lesson" (a slideshow the reader can step through)
+  * doing it in a tool               -> "drive" in the real playground (only when they asked to be shown)
+  Keep "say" short when you add a visual: the visual carries the detail.`;
 }
