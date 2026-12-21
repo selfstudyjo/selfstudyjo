@@ -34,6 +34,7 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
+import { route, formulaSketch, SKILL_LIST, FORMULA_LIST, matchFormula, skillPrompt, skillsPackage } from '../../src/utils/skills/router';
 import { normaliseSketch, wantsDrawing, chart, SKETCH_W, SKETCH_H, resultsSketch, wantsResultsChart } from '../../src/utils/assistantSketch';
 import { PLAYGROUNDS, withPanes, toolFor, STATIC_ROWS, driveFits, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, normaliseScript, portalScript, drivingPrompt, type PgRow } from '../../src/utils/realDemos';
 import { resolve } from 'node:path';
@@ -821,7 +822,7 @@ section('Source rules');
         && /if \(speaking\.value\) \{[\s\S]{0,200}if \(!isBargeIn\(heardNow\)\)/.test(script)
         && /async function heard[\s\S]{0,120}if \(speaking\.value \|\| \(live\.value && micMuted\.value\)\) return/.test(script));
     check('the local JSON model answers first; the online AI only when it decides "ai"',
-        /const local = localDecision\(question\);\s*if \(local && local\.kind !== 'ai'\)/.test(script));
+        /localDecision\(question\);\s*if \(local && local\.kind !== 'ai'\)/.test(script));
     check('a lesson is drawn with {{ }} and TeachBoard, never v-html, and its links open with noopener',
         !/v-html/.test(readFileSync(resolve('src/components/assistant/TeachBoard.vue'), 'utf8'))
         && /rel="noopener noreferrer"/.test(readFileSync(resolve('src/components/assistant/TeachBoard.vue'), 'utf8')));
@@ -1241,6 +1242,33 @@ section('Every playground (matchPlayground / genericScript)');
     check('no results, no graph', resultsSketch([], 'quizzes') === null);
     check('"show my results as a chart" is a results graph', wantsResultsChart('show my quiz results as a chart') && wantsResultsChart('graph my scores') && !wantsResultsChart('what is a chart'));
     check('a concept sketch is not a graph', normaliseSketch({ steps: [{ items: [{ shape: 'box', label: 'A' }] }] })?.chart === false);
+}
+
+{
+    // THE SKILLS ROUTER (skills.json + formulas.json), held to the reported conversation of 2026-12-21.
+    check('there are exactly 50 skills, with unique ids and known tools', SKILL_LIST.length === 50 && new Set(SKILL_LIST.map(x => x.id)).size === 50
+        && SKILL_LIST.every(x => ['board', 'chart', 'results', 'lesson', 'playground', 'navigate', 'answer', 'refuse'].includes(x.tool)));
+    const first = 'Please explain the formula for calculating the radius of a circle.';
+    const r1 = route(first);
+    check('a math formula question opens the board by itself', r1.board && r1.skill.subject === 'math', r1.skill.id);
+    check('and the offline pack knows the radius formula', r1.formula?.id === 'circle_radius');
+    const r2 = route('use draw tool', first);
+    check('"use draw tool" continues the previous question instead of searching for "draw"', r2.followUp && r2.board && r2.question.includes('radius') && r2.formula?.id === 'circle_radius');
+    const r3 = route('use draw tool to Please explain the formula for calculating the radius of a circle.', first);
+    check('a message that restates its subject is not treated as a bare follow-up subject swap', r3.board && r3.formula?.id === 'circle_radius');
+    check('Arabic: the area of a circle', route('اشرح قانون مساحة الدائرة').formula?.id === 'circle_area');
+    check('Chinese: Ohm\'s law on the whiteboard', (() => { const r = route('用白板解释欧姆定律'); return r.board && r.formula?.id === 'ohm'; })());
+    check('Spanish: Newton\'s second law', route('explica la segunda ley de newton').formula?.id === 'newton2');
+    check('a tool question is not a board', !route('what is docker').board && route('what is docker').skill.id === 'devops', route('what is docker').skill.id + ' board=' + route('what is docker').board);
+    check('"show my results" is the results skill', route('show my results').skill.id === 'results');
+    check('a follow-up asking for it simpler keeps the subject', (() => { const r = route('explain it simpler', 'what is a vlan'); return r.followUp && r.question.includes('vlan') && r.skill.id === 'simplify'; })());
+    check('a new question is not a follow-up', !route('what is kubernetes', 'what is a vlan').followUp);
+    check('no formula is invented for an unrelated question', matchFormula('how do I reset my password') === null);
+    const boards = FORMULA_LIST.map(fm => formulaSketch(fm));
+    check('every formula draws a board with a figure or formulas, steps and an example', boards.every(b => !!b && b.steps.length >= 3));
+    check('every formula board stays on the sheet', boards.every(b => b!.steps.flatMap(st => st.elements).every(e => (e.data.x ?? 0) >= -1 && (e.data.x ?? 0) <= SKETCH_W + 1 && (e.data.y ?? 0) <= SKETCH_H + 1)));
+    check('the follow-up prompt names the full request', skillPrompt(r2).includes('radius'));
+    check('the package carries the skills and the formulas', (skillsPackage() as { skills: unknown[]; formulas: unknown[] }).skills.length === 50 && (skillsPackage() as { formulas: unknown[] }).formulas.length === FORMULA_LIST.length);
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

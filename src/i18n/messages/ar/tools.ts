@@ -148,6 +148,7 @@ const tools: Catalogue = {
     'Save a copy to my papers': 'حفظ نسخة في أوراقي',
     'Clear the paper': 'مسح الورقة',
     'Clear this paper?': 'مسح هذه الورقة؟',
+    'Preparing the drawing…': 'أُحضّر الرسم…',
     'Graph': 'رسم بياني',
     'Explanation board - view only': 'لوحة الشرح - للعرض فقط',
     'I could not find any results to chart yet. Take a quiz and ask me again.': 'لم أجد أي نتائج لعرضها في رسم بياني بعد. قدّم اختبارًا قصيرًا ثم اسألني مرة أخرى.',

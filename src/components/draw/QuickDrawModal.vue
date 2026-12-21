@@ -6,7 +6,7 @@
         <header class="qd__head">
           <input v-if="editable" v-model="title" class="qd__title" maxlength="200"
                  :placeholder="$t('Untitled drawing')" :aria-label="$t('Title')">
-          <strong v-else class="qd__title qd__title--static">{{ title }}</strong>
+          <strong v-else class="qd__title qd__title--static">{{ quickDraw.title || title }}</strong>
           <span class="qd__state">{{ editable ? stateLabel : mode === 'chart' ? $t('Graph') : $t('Explanation board - view only') }}</span>
           <button class="qd__x" :aria-label="$t('Close')" @click="cancel">×</button>
         </header>
@@ -44,13 +44,14 @@
         </div>
 
         <!-- The assistant's narration, step by step. -->
-        <div v-if="sketch" class="qd__caption" aria-live="polite">
-          <span class="qd__step">{{ $t('Step {v0} of {v1}', { v0: Math.max(1, shown), v1: sketch.steps.length }) }}</span>
+        <div v-if="sketchR || quickDraw.pending" class="qd__caption" aria-live="polite">
+          <span v-if="sketchR" class="qd__step">{{ $t('Step {v0} of {v1}', { v0: Math.max(1, shown), v1: sketchR.steps.length }) }}</span>
+          <span v-else class="qd__step qd__pulse">{{ $t('Preparing the drawing…') }}</span>
           <p>{{ caption }}</p>
           <div class="qd__capbtns">
             <button class="qd__btn ghost" :disabled="playing || shown <= 1" @click="prevStep">{{ $t('Previous') }}</button>
             <button class="qd__btn ghost" :disabled="playing" @click="replay">{{ $t('Replay') }}</button>
-            <button class="qd__btn ghost" :disabled="playing || shown >= sketch.steps.length" @click="nextStep">{{ $t('Next') }}</button>
+            <button class="qd__btn ghost" :disabled="playing || !sketchR || shown >= sketchR.steps.length" @click="nextStep">{{ $t('Next') }}</button>
           </div>
         </div>
 
@@ -94,7 +95,7 @@
  * The assistant opens the same sheet with a SKETCH and plays it step by step,
  * speaking each step's caption; the student can draw on top of it and keep it.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/store/auth';
 import { useTeleportTarget } from '@/composables/useFullscreen';
@@ -118,7 +119,7 @@ const signedIn = computed(() => !!authStore.isAuthenticated && !!userId.value);
 const canvas = ref<InstanceType<typeof DrawCanvas> | null>(null);
 const elements = ref<SceneElement[]>([]);
 const title = ref(quickDraw.title);
-const sketch = quickDraw.sketch;
+const sketchR = computed(() => quickDraw.sketch);
 const mode = quickDraw.mode;
 /** Only the student's own sheet is editable; the assistant's board and graphs are view only. */
 const editable = mode === 'draw';
@@ -179,37 +180,47 @@ function clearAll() {
 
 /* ------------------------------ the sketch ------------------------------ */
 async function playFrom(start: number) {
-    if (!sketch) return;
+    if (!sketchR.value) return;
     playing.value = true;
-    for (let i = start; i < sketch.steps.length && alive; i++) {
+    for (let i = start; i < sketchR.value.steps.length && alive; i++) {
         await showStep(i);
         if (!quickDrawSpeaker) await new Promise(r => setTimeout(r, 2200));
     }
     playing.value = false;
 }
+/**
+ * One step: the caption is spoken WHILE the elements appear one by one, like a pen
+ * on the board, and the next step starts when both are done.
+ */
 async function showStep(i: number) {
-    if (!sketch) return;
-    const step = sketch.steps[i];
+    if (!sketchR.value) return;
+    const step = sketchR.value.steps[i];
     shown.value = i + 1;
     caption.value = step.say;
-    if (step.elements.length) elements.value = applyDelta(elements.value, step.elements);
-    if (quickDrawSpeaker && step.say) { try { await quickDrawSpeaker(step.say); } catch { /* silent is fine */ } }
+    const speech = quickDrawSpeaker && step.say ? quickDrawSpeaker(step.say).catch(() => undefined) : Promise.resolve();
+    const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    for (const element of step.elements) {
+        if (!alive) return;
+        elements.value = applyDelta(elements.value, [element]);
+        if (!reduce) await new Promise(r => setTimeout(r, element.kind === 'text' ? 260 : 170));
+    }
+    await speech;
 }
 function replay() {
-    if (!sketch) return;
-    const ids = new Set(sketch.steps.flatMap(s => s.elements.map(e => e.element_id)));
+    if (!sketchR.value) return;
+    const ids = new Set(sketchR.value.steps.flatMap(s => s.elements.map(e => e.element_id)));
     elements.value = elements.value.filter(e => !ids.has(e.element_id));
     shown.value = 0;
     void playFrom(0);
 }
-function nextStep() { if (sketch && shown.value < sketch.steps.length) void showStep(shown.value); }
+function nextStep() { if (sketchR.value && shown.value < sketchR.value.steps.length) void showStep(shown.value); }
 /** Back one step: redraw the sheet with only the steps before it. */
 function prevStep() {
-    if (!sketch || shown.value <= 1) return;
+    if (!sketchR.value || shown.value <= 1) return;
     const keep = shown.value - 1;
-    elements.value = sketch.steps.slice(0, keep).flatMap(s => s.elements);
+    elements.value = sketchR.value.steps.slice(0, keep).flatMap(s => s.elements);
     shown.value = keep;
-    caption.value = sketch.steps[keep - 1].say;
+    caption.value = sketchR.value.steps[keep - 1].say;
 }
 
 /* -------------------------------- saving -------------------------------- */
@@ -260,11 +271,14 @@ function cancel() {
     closeQuickDraw();
 }
 
+// A board opened BEFORE its drawing arrived starts playing the moment it does.
+watch(sketchR, (next, prev) => { if (next && !prev && !playing.value) void playFrom(0); });
+
 onMounted(async () => {
     document.documentElement.classList.add('sfs-qd-lock');
     await nextTick();
     canvas.value?.fit();
-    if (sketch) void playFrom(0);
+    if (sketchR.value) void playFrom(0);
 });
 onBeforeUnmount(() => {
     alive = false;
@@ -296,6 +310,9 @@ onBeforeUnmount(() => {
   background: var(--sfs-field, transparent); color: var(--sfs-field-text, inherit);
   border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.14); border-radius: 8px; padding: 0.35rem 0.6rem;
 }
+.qd__pulse { animation: qd-pulse 1.2s ease-in-out infinite; }
+@keyframes qd-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .qd__pulse { animation: none; } }
 .qd__title--static { border-color: transparent; background: none; overflow-wrap: anywhere; }
 .qd__state { font-size: 0.8rem; color: var(--sfs-text-muted, #94a3b8); white-space: nowrap; }
 .qd__x { font-size: 1.5rem; line-height: 1; background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0.4rem; min-height: 44px; min-width: 44px; }

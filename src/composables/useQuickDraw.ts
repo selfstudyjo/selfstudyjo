@@ -21,9 +21,11 @@ export interface QuickDrawState {
      * 'chart' - the assistant showing a graph of data (results, counts): read-only too.
      */
     mode: 'draw' | 'board' | 'chart';
+    /** The board is open and the drawing is still being prepared (the model is answering). */
+    pending: boolean;
 }
 
-export const quickDraw = reactive<QuickDrawState>({ open: false, title: '', sketch: null, nonce: 0, mode: 'draw' });
+export const quickDraw = reactive<QuickDrawState>({ open: false, title: '', sketch: null, nonce: 0, mode: 'draw', pending: false });
 
 /** Called once when the sheet closes (the assistant continues with a playground or a lesson). */
 let onClosed: (() => void) | null = null;
@@ -32,7 +34,8 @@ let onClosed: (() => void) | null = null;
 export let quickDrawSpeaker: ((text: string) => Promise<void>) | null = null;
 
 export function openQuickDraw(opts: { title?: string; sketch?: Sketch | null; speak?: (text: string) => Promise<void>;
-                                      mode?: QuickDrawState['mode']; onClose?: () => void } = {}): void {
+                                      mode?: QuickDrawState['mode']; onClose?: () => void; pending?: boolean } = {}): void {
+    quickDraw.pending = !!opts.pending && !opts.sketch;
     quickDrawSpeaker = opts.speak || null;
     onClosed = opts.onClose || null;
     quickDraw.mode = opts.mode || (opts.sketch ? 'board' : 'draw');
@@ -42,7 +45,20 @@ export function openQuickDraw(opts: { title?: string; sketch?: Sketch | null; sp
     quickDraw.open = true;
 }
 
+/**
+ * Fill a board that was opened before its drawing was ready. Returns false when the
+ * reader has already closed it (the caller then keeps the drawing on its chip).
+ */
+export function setQuickDrawSketch(sketch: Sketch | null, title = ''): boolean {
+    if (!quickDraw.open) return false;
+    quickDraw.pending = false;
+    if (title) quickDraw.title = title;
+    if (sketch) { quickDraw.sketch = sketch; quickDraw.title = title || sketch.title; }
+    return true;
+}
+
 export function closeQuickDraw(): void {
+    quickDraw.pending = false;
     quickDraw.open = false;
     quickDraw.sketch = null;
     const next = onClosed;

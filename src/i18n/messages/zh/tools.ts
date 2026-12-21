@@ -124,6 +124,7 @@ const tools: Catalogue = {
     'Save a copy to my papers': '保存副本到我的画板',
     'Clear the paper': '清空画板',
     'Clear this paper?': '要清空这个画板吗？',
+    'Preparing the drawing…': '正在准备绘图…',
     'Graph': '图表',
     'Explanation board - view only': '讲解白板 - 仅供查看',
     'I could not find any results to chart yet. Take a quiz and ask me again.': '我还没有找到可以绘制成图表的成绩。先做一个测验，然后再问我。',

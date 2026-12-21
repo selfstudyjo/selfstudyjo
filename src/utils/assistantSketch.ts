@@ -53,13 +53,17 @@ function id(): string {
 /** Shapes keep their centre so arrows can join them by name. */
 interface Anchor { x: number; y: number; w: number; h: number }
 
-function text(x: number, y: number, w: number, value: string, z: number, opts: { size?: number; colour?: string; bold?: boolean; align?: 'left' | 'center' | 'right' } = {}): SceneElement {
+/** A hand-written look for formulas: the board should read like a teacher writing. */
+const HAND = "'Segoe Print', 'Bradley Hand', 'Comic Sans MS', 'Chalkboard SE', cursive";
+
+function text(x: number, y: number, w: number, value: string, z: number, opts: { size?: number; colour?: string; bold?: boolean; align?: 'left' | 'center' | 'right'; font?: string } = {}): SceneElement {
     const align = opts.align || 'center';
     // The canvas anchors aligned text at x, so a centred label is drawn from its middle.
     const ax = align === 'center' ? x + w / 2 : align === 'right' ? x + w : x;
     return { element_id: id(), kind: 'text', z, data: {
         x: ax, y, w, h: (opts.size || 26) * 1.4, text: value, fontSize: opts.size || 26,
         stroke: opts.colour || COLOURS.black, bold: !!opts.bold, align,
+        ...(opts.font ? { fontFamily: opts.font } : {}),
     } } as SceneElement;
 }
 
@@ -71,8 +75,9 @@ function shape(item: Raw, z: number, anchors: Map<string, Anchor>): SceneElement
     const y = num(item.y, 0, SKETCH_H - 40, 100);
     const out: SceneElement[] = [];
     if (['box', 'rect', 'rectangle', 'circle', 'ellipse', 'diamond', 'note', 'sticky'].includes(kind)) {
-        const w = num(item.w, 60, 900, kind === 'circle' ? 200 : 260);
-        const h = num(item.h, 40, 700, kind === 'circle' ? w : 120);
+        // A circle may be a small dot (a centre, a point on a graph); a box needs room for its label.
+        const w = num(item.w, kind === 'circle' ? 8 : 60, 900, kind === 'circle' ? 200 : 260);
+        const h = num(item.h, kind === 'circle' ? 8 : 40, 700, kind === 'circle' ? w : 120);
         const k = kind === 'circle' || kind === 'ellipse' ? 'ellipse'
             : kind === 'diamond' ? 'diamond' : kind === 'note' || kind === 'sticky' ? 'sticky' : 'rect';
         out.push({ element_id: id(), kind: k, z, data: {
@@ -84,9 +89,20 @@ function shape(item: Raw, z: number, anchors: Map<string, Anchor>): SceneElement
         if (name) anchors.set(name.toLowerCase(), { x, y, w, h });
         return out;
     }
+    if (kind === 'formula' || kind === 'equation') {
+        // Written large in a hand-written face, as a teacher writes it on the board.
+        out.push(text(x, y, num(item.w, 120, SKETCH_W, 760), label, z, { size: num(item.size, 24, 72, 44), colour: COLOURS[c === 'blue' ? 'red' : c], bold: true, align: 'left', font: HAND }));
+        return out;
+    }
+    if (kind === 'wave') {
+        const w = num(item.w, 100, SKETCH_W, 600), h = num(item.h, 20, 400, 120), pts: number[] = [];
+        for (let k = 0; k <= 80; k++) pts.push(x + (w * k) / 80, y + Math.sin((k / 80) * Math.PI * 4) * (h / 2));
+        out.push({ element_id: id(), kind: 'pen', z, data: { points: pts, stroke: COLOURS[c], width: 4 } } as SceneElement);
+        return out;
+    }
     if (kind === 'text' || kind === 'label' || kind === 'title') {
         const size = num(item.size, 16, 64, kind === 'title' ? 44 : 26);
-        out.push(text(x, y, num(item.w, 80, SKETCH_W, 600), label, z, {
+        out.push(text(x, y, num(item.w, 80, SKETCH_W, kind === 'title' ? SKETCH_W - 2 * x : 600), label, z, {
             size, colour: COLOURS[c === 'blue' && kind !== 'title' ? 'black' : c], bold: kind === 'title',
             align: item.align === 'left' || item.align === 'right' ? item.align : (kind === 'title' ? 'center' : 'left'),
         }));
@@ -251,10 +267,13 @@ better than words - add "sketch" to your JSON. The sheet is 1600 wide x 900 high
         {"shape": "box|circle|diamond|note", "id": "short name", "label": "...", "x": 100, "y": 120, "w": 260, "h": 120, "color": "blue"},
         {"shape": "arrow", "from": "<id>", "to": "<id>", "label": "optional"},
         {"shape": "text|title", "label": "...", "x": 100, "y": 40},
+        {"shape": "formula", "label": "r = C / (2π)", "x": 820, "y": 200},
+        {"shape": "line", "x": 100, "y": 300, "x2": 400, "y2": 300, "label": "r"},
         {"shape": "chart", "type": "bar|line|pie", "title": "...", "labels": ["A","B"], "values": [3,5], "x": 200, "y": 150, "w": 900, "h": 560}
      ]}]}
   Colours: blue, red, green, orange, purple, teal, pink, grey. 2-6 steps, each adding a
-  few items, building the picture as you explain. Keep shapes inside the sheet and
+  few items, building the picture as you explain. For math, physics and science WRITE the
+  formulas ("formula" items), draw the figure on the left half, and work a numeric example. Keep shapes inside the sheet and
   apart from each other. Chart values must be real (from the reader, the record or
   well-known facts) - never invent statistics; say where the numbers come from.
   Draw CONCEPTS (flows, architectures, relationships). Never draw a picture of a

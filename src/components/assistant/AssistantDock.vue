@@ -267,7 +267,8 @@ import { getLocale } from '@/i18n/locales';
 import type { Lesson } from '@/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
 import { resultsSketch, wantsDrawing, wantsResultsChart, type Sketch } from '@/utils/assistantSketch';
-import { openQuickDraw } from '@/composables/useQuickDraw';
+import { closeQuickDraw, openQuickDraw, setQuickDrawSketch } from '@/composables/useQuickDraw';
+import { formulaSketch, route, skillPrompt, type Route } from '@/utils/skills/router';
 import { ssmModel } from '@/services/ssmModel.service';
 import { decide, stem, summarise, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
 import { aiLanguage } from '@/i18n/runtime';
@@ -721,7 +722,10 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
             const words = new Set(ssmTokens(`${h.doc.t} ${h.doc.x.slice(0, 3000)}`));
             return topic.filter(w => words.has(w)).length >= Math.min(2, topic.length);
         });
-        if (localHits.length && relevant && !visualAsked && !drawAsked && local && local.kind === 'ai' && local.reason !== 'work') {
+        const skill = routed?.skill;
+        const grounds = (g: string) => !skill || skill.grounding.includes(g);
+        if (localHits.length && relevant && !visualAsked && !drawAsked && !routed?.followUp && grounds('knowledge')
+            && local && local.kind === 'ai' && local.reason !== 'work') {
             try {
                 const passages = localHits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x }));
                 const raw = await assistantService.ask([
@@ -729,18 +733,26 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
                     ...history.slice(-5),
                 ], 600);
                 const reply = parseReply(raw);
-                if (reply.say && !REFUSAL_RE.test(reply.say)) return { say: reply.say, action: sourceAction(localHits[0].doc), lesson: local.lesson || null, hadHits: true };
+                // The "Open ..." button only when that lesson's TITLE is about the question:
+                // "radius" in a passage about a car's turning radius is not the lesson they want.
+                const titleWords = new Set(ssmTokens(localHits[0].doc.t));
+                const onTopic = topic.some(w => titleWords.has(w));
+                if (reply.say && !REFUSAL_RE.test(reply.say)) return { say: reply.say, action: onTopic ? sourceAction(localHits[0].doc) : null, lesson: local.lesson || null, hadHits: true };
             } catch { /* fall through to the full path */ }
         }
         const quick = live.value;
         const recentAsks = [...prior.filter(m => m.role === 'user').slice(-1).map(m => m.content), question].join(' ');
-        const knowledgeP = localHits.length
+        // Only the grounding THIS skill needs: a formula on the board does not wait for a
+        // search of every lesson, nor for the reader's record (that wait was most of the delay).
+        const knowledgeP = !grounds('knowledge') ? Promise.resolve([])
+            : localHits.length && relevant
             ? Promise.resolve(localHits.map(h => ({ kind: h.doc.k, title: h.doc.t, url: h.doc.u, text: h.doc.x })))
             : assistantService.knowledge(recentAsks, quick ? 1200 : KNOWLEDGE_WAIT_MS);
         // A live call never waits long for the reader's record: the model answers
         // in ~1 s, the record keeps loading (cached promise) for the next turn.
+        const wantsRecord = grounds('record');
         await Promise.race([contextP || (contextP = ensureContext().catch(() => undefined)),
-                            new Promise(done => setTimeout(done, quick ? 500 : CONTEXT_WAIT_MS))]);
+                            new Promise(done => setTimeout(done, !wantsRecord ? 0 : quick ? 500 : CONTEXT_WAIT_MS))]);
         const passages = normalisePassages(await knowledgeP);
         actionContext.value = { ...actionContext.value, lessons: lessonsFromPassages(passages) };
         const turns: ChatTurn[] = [
@@ -752,12 +764,13 @@ function fetchAi(question: string, prior: AssistantMessage[], local: Decision | 
                    + 'Do not open, start or walk through a lab, playground or lesson, do not return "drive", and do not say you are opening one. '
                    + 'Questions about SelfStudyJo itself are about the platform: what it offers, its courses, labs, exams and plans.')
                 + (wantsDrawing(question) ? '\n\nTHE READER ASKED FOR A DRAWING, CHART OR DIAGRAM: you MUST include "sketch" (see DRAWING), built in 2-6 steps.' : '')
-                + varietyNote(question, prior) },
+                + varietyNote(question, prior)
+                + (routed ? skillPrompt(routed) : '') },
             ...history,
         ];
         // Warmer than the 0.25 default: the same question should not get the same
         // paragraph every time. JSON still parses at this temperature.
-        const budget = visualAsked || drawAsked || wantsDemonstration(question) ? 3600 : 1800;
+        const budget = drawAsked ? 2600 : visualAsked || wantsDemonstration(question) ? 3600 : Math.max(1400, routed?.skill.tokens || 1800);
         let reply = parseReply(await assistantService.ask(turns, budget, true, 0.6).catch(() => ''));
         // A busy moment or a stock refusal: one more try after a short pause.
         if (!reply.say || REFUSAL_RE.test(reply.say)) {
@@ -781,6 +794,8 @@ function prefetch(text: string) {
     const local = localDecision(q);
     if (local && local.kind !== 'ai') return;
     if (recallLearned(q)) return;
+    routed = route(q, lastResolved);
+    if (routed.board || routed.followUp) return;
     void fetchAi(q, messages.value.slice(), local).catch(() => null);
 }
 
@@ -838,6 +853,10 @@ function openSketch(sketch: Sketch | null | undefined, onClose?: () => void) {
 
 /** The question being answered, for what follows the board. */
 let question_ = '';
+/** The router's decision for the current message (skills.json). */
+let routed: Route | null = null;
+/** The last question as RESOLVED (a follow-up joined to what it follows), so chains keep their subject. */
+let lastResolved = '';
 
 /** After the board closes: the slideshow, the demonstration, or the playground. */
 async function continueAfterBoard(id: string, question: string, lesson: Lesson | null, drive: DriveScript | null) {
@@ -1025,20 +1044,25 @@ async function openPlayground(question: string): Promise<boolean> {
     return true;
 }
 
-async function ask(text: string, opts: { voiceId?: string } = {}) {
-    const question = (text || '').trim();
-    if (!question || thinking.value) return;
+async function ask(raw: string, opts: { voiceId?: string } = {}) {
+    const text = (raw || '').trim();
+    if (!text || thinking.value) return;
 
     speech.prime();
     stopSpeaking();
     stopLessons();
     draft.value = '';
     const prior = messages.value.filter(m => m.id !== opts.voiceId);
-    visualAsked = wantsVisual(question) || wantsDrawing(question);
-    drawAsked = wantsDrawing(question);
+    // THE SKILLS ROUTER: which of the 50 skills this is, any language, and whether it
+    // continues the previous question ("use the draw tool" draws THAT, not a new topic).
+    routed = route(text, lastResolved);
+    const question = routed.question;
+    lastResolved = question;
+    visualAsked = wantsVisual(question) || routed.board;
+    drawAsked = routed.board || wantsDrawing(text);
     question_ = question;
-    const demoAsked = wantsDemonstration(question);
-    if (!opts.voiceId) push('user', question);
+    const demoAsked = wantsDemonstration(text) || routed.skill.tool === 'playground';
+    if (!opts.voiceId) push('user', text);
 
     // Refused before a provider is spent. The commonest phrasings never reach
     // a model at all, which is faster AND cheaper than being told no by one.
@@ -1049,7 +1073,7 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     }
 
     // 0. "Teach me" with no subject: ask which subject, rather than guessing one.
-    if (isVague(question)) {
+    if (!routed.followUp && isVague(question)) {
         await deliver(t('Gladly! What should I teach you? For example Python, SQL, networking, AWS, Docker or building a computer. Say "show me" and I will do it in the real playground.'), null, null);
         return;
     }
@@ -1073,7 +1097,7 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     if (demoAsked && await openPlayground(question)) return;
 
     // 1b. "Show my results as a chart": a graph of their REAL record, no model needed.
-    if (wantsResultsChart(question) && authStore.isAuthenticated) {
+    if ((wantsResultsChart(question) || routed.skill.id === 'results') && authStore.isAuthenticated) {
         thinking.value = true;
         await (contextP || (contextP = ensureContext().catch(() => undefined)));
         thinking.value = false;
@@ -1085,8 +1109,39 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
         return;
     }
 
+    // 1c. THE BOARD. A formula the offline pack knows is drawn at once, with no model.
+    // Anything else: the board opens NOW, and fills in when the model has drawn it.
+    if (routed.board) {
+        const offline = routed.formula ? formulaSketch(routed.formula) : null;
+        if (offline) {
+            const id = push('assistant', `${routed.formula!.title}: ${routed.formula!.formulas.join(',  ')}`, null, false, null);
+            const msg = messages.value.find(m => m.id === id);
+            if (msg) msg.sketch = offline;
+            openSketch(offline);
+            return;
+        }
+        openQuickDraw({ pending: true, mode: 'board', title: t('Preparing the drawing…'), speak: (s: string) => say(s) });
+        thinking.value = true;
+        try {
+            const out = await fetchAi(question, prior, null);
+            thinking.value = false;
+            if (!out) { setQuickDrawSketch(null); closeQuickDraw(); push('assistant', t(NO_ANSWER), null, true); return; }
+            const id = push('assistant', out.say, out.action, false, out.lesson);
+            const msg = messages.value.find(m => m.id === id);
+            if (msg && out.sketch) msg.sketch = out.sketch;
+            if (out.sketch && setQuickDrawSketch(out.sketch)) return;
+            closeQuickDraw();
+            await say(out.say);
+        } catch (error) {
+            thinking.value = false;
+            closeQuickDraw();
+            push('assistant', isServiceRefusal(error) ? t(SERVICE_BUSY) : t(SERVICE_UNREACHABLE), null, true);
+        }
+        return;
+    }
+
     // 2. THE SELF-STUDY ML JSON MODEL: milliseconds, no network.
-    const local = localDecision(question);
+    const local = routed.followUp || routed.skill.subject ? { kind: 'ai', hits: [], reason: 'work' } as Decision : localDecision(question);
     if (local && local.kind !== 'ai') {
         await answerLocally(local, question);
         return;
@@ -1095,7 +1150,7 @@ async function ask(text: string, opts: { voiceId?: string } = {}) {
     // 3. WHAT IT HAS LEARNED: an online answer to this question given before.
     // Not for a drawing (a learned answer has none), and not for a question asked
     // again in this conversation - asking twice means the first answer did not land.
-    const learned = drawAsked || askedBefore(question, prior) ? null : recallLearned(question);
+    const learned = drawAsked || routed.followUp || askedBefore(question, prior) ? null : recallLearned(question);
     if (learned) {
         await deliver(learned.say, learned.action as ResolvedAction | null, learned.lesson);
         return;
