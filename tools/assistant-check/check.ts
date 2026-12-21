@@ -1271,5 +1271,16 @@ section('Every playground (matchPlayground / genericScript)');
     check('the package carries the skills and the formulas', (skillsPackage() as { skills: unknown[]; formulas: unknown[] }).skills.length === 50 && (skillsPackage() as { formulas: unknown[] }).formulas.length === FORMULA_LIST.length);
 }
 
+{
+    // 2026-12-21: the skills router was imported as `route` beside `const route = useRoute()`;
+    // the build said nothing and every message threw "a is not a function". No import may
+    // reuse a name the component declares.
+    const dock = readFileSync(resolve('src/components/assistant/AssistantDock.vue'), 'utf8');
+    const declared = new Set([...dock.matchAll(/^(?:const|let|function)\s+([A-Za-z_$][\w$]*)/gm)].map(m => m[1]));
+    const imported = [...dock.matchAll(/^import\s*\{([^}]*)\}/gm)].flatMap(m => m[1].split(',').map(x => x.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim())).filter(Boolean);
+    const clash = imported.filter(n => declared.has(n));
+    check('no import in the assistant reuses a name the component declares', clash.length === 0, clash);
+}
+
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');
 process.exit(failures ? 1 : 0);

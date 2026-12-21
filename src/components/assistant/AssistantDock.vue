@@ -268,7 +268,7 @@ import type { Lesson } from '@/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember, type LearnedAnswer } from '@/utils/assistantMemory';
 import { resultsSketch, wantsDrawing, wantsResultsChart, type Sketch } from '@/utils/assistantSketch';
 import { closeQuickDraw, openQuickDraw, setQuickDrawSketch } from '@/composables/useQuickDraw';
-import { formulaSketch, route, skillPrompt, type Route } from '@/utils/skills/router';
+import { formulaSketch, route as routeSkill, skillPrompt, type Route } from '@/utils/skills/router';
 import { ssmModel } from '@/services/ssmModel.service';
 import { decide, stem, summarise, tokens as ssmTokens, type Decision, type PageRef } from '@/utils/ssmModel';
 import { aiLanguage } from '@/i18n/runtime';
@@ -794,7 +794,7 @@ function prefetch(text: string) {
     const local = localDecision(q);
     if (local && local.kind !== 'ai') return;
     if (recallLearned(q)) return;
-    routed = route(q, lastResolved);
+    routed = routeSkill(q, lastResolved);
     if (routed.board || routed.followUp) return;
     void fetchAi(q, messages.value.slice(), local).catch(() => null);
 }
@@ -1055,7 +1055,7 @@ async function ask(raw: string, opts: { voiceId?: string } = {}) {
     const prior = messages.value.filter(m => m.id !== opts.voiceId);
     // THE SKILLS ROUTER: which of the 50 skills this is, any language, and whether it
     // continues the previous question ("use the draw tool" draws THAT, not a new topic).
-    routed = route(text, lastResolved);
+    routed = routeSkill(text, lastResolved);
     const question = routed.question;
     lastResolved = question;
     visualAsked = wantsVisual(question) || routed.board;
