@@ -82,6 +82,10 @@ import AnimatedBackground from '@/components/AnimatedBackground.vue';
 import TourGuide from '@/components/TourGuide.vue';
 import { useAssistant } from '@/composables/useAssistant';
 import { quickDraw } from '@/composables/useQuickDraw';
+import { installSceneHooks } from '@/utils/sceneHooks';
+
+// the Video Editor records this site's real tools for lesson videos (utils/sceneHooks.ts)
+installSceneHooks();
 const QuickDrawModal = defineAsyncComponent(
     () => import('@/components/draw/QuickDrawModal.vue'));
 /**
