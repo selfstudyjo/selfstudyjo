@@ -9,6 +9,7 @@
 // way), Head the rounded R6 head, Wedge and Brick their shapes. `mesh.scale` multiplies the size.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { registerStage } from '@/utils/sceneStage';
 import type { KitDesign, KitPart } from '@/services/robloxKit.service';
 
 const DEG = Math.PI / 180;
@@ -159,6 +160,7 @@ export interface Stage {
   setObject(obj: THREE.Object3D | null, frame?: boolean): void;
   frame(obj?: THREE.Object3D): void;
   setAutoRotate(on: boolean): void;
+  hasContent(): boolean;
   snapshot(): string;
   destroy(): void;
 }
@@ -283,6 +285,7 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
       controls.update();
     },
     setAutoRotate(on) { controls.autoRotate = on; },
+    hasContent() { return !!current; },
     snapshot() { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
     destroy() {
       cancelAnimationFrame(raf);
@@ -295,6 +298,7 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
       renderer.domElement.remove();
     },
   };
+  registerStage(stage, (speed: number) => { controls.autoRotateSpeed = speed; });
   return stage;
 }
 
