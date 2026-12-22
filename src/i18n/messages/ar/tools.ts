@@ -477,6 +477,12 @@ const tools: Catalogue = {
     // before «دقيقة»: those are what the app itself recognises in Arabic
     // (src/shared/highlights.mjs), so the example is one a student can type.
     "Highlighter": "قلم التظليل",
+    "Record any way": "سجّل بأي طريقة",
+    "Screen and camera, screen only, camera only, or your voice alone. With no screen shared, a board in your chosen theme is recorded instead, ready for the AI director to fill.": "الشاشة والكاميرا، أو الشاشة فقط، أو الكاميرا فقط، أو صوتك وحده. وإن لم تُشارك الشاشة تُسجَّل سبّورة بالسمة التي تختارها، جاهزة ليملأها المخرج الذكي.",
+    "AI director": "المخرج الذكي",
+    "Say what the video is and tick the tools: from your words, in any language, the director writes equations on paper, runs the SelfStudyJo playgrounds (AWS, Azure, Airflow, Snowflake, Databricks, terminal, network and hardware labs, self-driving) doing what you describe, draws your ideas, and plays your stories as Roblox-style scenes with sounds, each at the moment you say it.": "اختر نوع الفيديو والأدوات: من كلامك وبأي لغة، يكتب المخرج المعادلات على الورق، ويشغّل ساحات تدريب SelfStudyJo (AWS وAzure وAirflow وSnowflake وDatabricks والطرفية ومختبرات الشبكات والعتاد والقيادة الذاتية) لتنفّذ ما تصفه، ويرسم أفكارك، ويعرض قصصك بمشاهد على طراز Roblox مع المؤثرات الصوتية، كلٌّ في لحظة قوله.",
+    "Sound FX": "المؤثرات الصوتية",
+    "Put echo, hall, telephone, robot, deep voice and more on any part of your sound, hear it first, then apply. Add sounds from the library at the exact second you choose.": "أضف الصدى أو القاعة أو صوت الهاتف أو الروبوت أو الصوت العميق وغيرها على أي جزء من الصوت، واستمع إليه أولاً ثم طبّقه. وأضف أصواتاً من المكتبة في الثانية التي تختارها بالضبط.",
     "A Highlighter draw tool marks text on the screen: press H, and hold Shift for a straight band.": "أداة الرسم Highlighter تُبرز النص على الشاشة: اضغط H، واضغط Shift مع الاستمرار لرسم شريط مستقيم.",
     "Animate segments": "تحريك المقاطع",
     "Press Animate where a part starts and End animate where it ends: the picture between them becomes an animation of what you are saying - titles, steps, flowcharts, numbers - while your original sound keeps playing.": "اضغط «تحريك» حيث يبدأ الجزء و«إنهاء التحريك» حيث ينتهي: تتحول الصورة بينهما إلى رسوم متحركة لما تقوله - عناوين وخطوات ومخططات وأرقام - بينما يستمر صوتك الأصلي.",

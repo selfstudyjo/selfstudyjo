@@ -450,6 +450,12 @@ const tools: Catalogue = {
     // before 分钟: those are what the app itself recognises in Chinese
     // (src/shared/highlights.mjs), so the example is one a student can type.
     "Highlighter": "荧光笔",
+    "Record any way": "任意方式录制",
+    "Screen and camera, screen only, camera only, or your voice alone. With no screen shared, a board in your chosen theme is recorded instead, ready for the AI director to fill.": "屏幕加摄像头、仅屏幕、仅摄像头，或只录声音。不共享屏幕时，会录制一块所选主题的白板，供 AI 导演填充。",
+    "AI director": "AI 导演",
+    "Say what the video is and tick the tools: from your words, in any language, the director writes equations on paper, runs the SelfStudyJo playgrounds (AWS, Azure, Airflow, Snowflake, Databricks, terminal, network and hardware labs, self-driving) doing what you describe, draws your ideas, and plays your stories as Roblox-style scenes with sounds, each at the moment you say it.": "说明视频类型并勾选工具：根据你的话（任何语言），导演会在纸上写出算式，让 SelfStudyJo 练习场（AWS、Azure、Airflow、Snowflake、Databricks、终端、网络与硬件实验、自动驾驶）执行你描述的操作，画出你的想法，并以 Roblox 风格场景和音效演绎你的故事，每一项都在你说到的那一刻出现。",
+    "Sound FX": "音效",
+    "Put echo, hall, telephone, robot, deep voice and more on any part of your sound, hear it first, then apply. Add sounds from the library at the exact second you choose.": "为声音的任意片段加上回声、大厅混响、电话、机器人、低沉嗓音等效果，先试听再应用。还可以在你选定的那一秒加入音效库中的声音。",
     "A Highlighter draw tool marks text on the screen: press H, and hold Shift for a straight band.": "荧光笔（Highlighter）绘图工具可标记屏幕上的文字：按 H，按住 Shift 可画出笔直的色带。",
     "Animate segments": "动画片段",
     "Press Animate where a part starts and End animate where it ends: the picture between them becomes an animation of what you are saying - titles, steps, flowcharts, numbers - while your original sound keeps playing.": "在某段开始处按“动画”，在结束处按“结束动画”：两者之间的画面会变成你所讲内容的动画——标题、步骤、流程图、数字——而原声照常播放。",
