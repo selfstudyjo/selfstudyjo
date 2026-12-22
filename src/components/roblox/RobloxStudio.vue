@@ -623,14 +623,28 @@ function syncGutter(e: Event) { const g = (e.target as HTMLElement).previousElem
 // ── play (physics preview) ────────────────────────────────────────────────
 let playSnap = '';
 let raf = 0;
+// Play puts a player in the place: a blocky avatar on the SpawnLocation (or the ground), moved
+// with W A S D / arrows, Space to jump, Shift to run, the camera following it
+let avatar: { destroy(): void } | null = null;
+let playCam: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+async function spawnPlayer() {
+  if (!stage) return;
+  const { spawnAvatar } = await import('@/utils/robloxAvatar');
+  if (!playing.value || !stage) return;
+  playCam = { pos: stage.camera.position.clone(), target: stage.controls.target.clone() };
+  avatar = spawnAvatar(stage, { world });
+  viewEl.value?.focus();
+}
 function play() {
   if (playing.value) return;
   playSnap = snap();
   playing.value = true;
   gizmo?.detach();
+  sel.value = null;
+  void spawnPlayer();
   const solids = [...index.value.values()].filter((e) => e.part.anchored).map((e) => new THREE.Box3().setFromObject(meshes.get(e.part._id as string)!));
   const bodies = [...index.value.values()].filter((e) => !e.part.anchored).map((e) => ({ p: e.part, m: meshes.get(e.part._id as string)!, vy: 0 }));
-  say(`Play: ${bodies.length} unanchored part(s) simulated. Scripts run after export, in Roblox Studio.`, 'ok');
+  say(`Play: walk with W A S D or the arrows, Space to jump, Shift to run. ${bodies.length} unanchored part(s) simulated; scripts run after export, in Roblox Studio.`, 'ok');
   let last = performance.now();
   const step = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -654,6 +668,8 @@ function stop() {
   if (!playing.value) return;
   cancelAnimationFrame(raf);
   playing.value = false;
+  if (avatar) { avatar.destroy(); avatar = null; }
+  if (playCam && stage) { stage.camera.position.copy(playCam.pos); stage.controls.target.copy(playCam.target); stage.controls.update(); playCam = null; }
   restore(playSnap);
   say('Stopped - the scene is back to how it was before Play.');
 }
@@ -750,7 +766,7 @@ onMounted(async () => {
   searchLibrary(false);
 });
 watch(() => props.initial, (d) => { if (d) { addDesign(d); touch(); stage?.frame(world); say(`Opened ${d.name}`, 'ok'); } });
-onBeforeUnmount(() => { cancelAnimationFrame(raf); saveLocal(false); gizmo?.dispose(); stage?.destroy(); });
+onBeforeUnmount(() => { cancelAnimationFrame(raf); avatar?.destroy(); avatar = null; saveLocal(false); gizmo?.dispose(); stage?.destroy(); });
 </script>
 
 <style scoped>

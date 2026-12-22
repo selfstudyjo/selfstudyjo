@@ -7,6 +7,7 @@
       <span>{{ emptyText || $t('Your creation appears here') }}</span>
     </div>
     <div v-if="hasContent && webgl" class="rk-viewport__tools">
+      <button type="button" class="rk-iconbtn rk-iconbtn--play" :class="{ 'is-on': walking }" :aria-pressed="walking" :title="walking ? $t('Stop') : $t('Play: walk the world with W A S D')" @click="toggleWalk">{{ walking ? '■' : '▶' }}</button>
       <button type="button" class="rk-iconbtn" :title="$t('Fit to view')" @click="stage?.frame()">⤢</button>
       <button type="button" class="rk-iconbtn" :class="{ 'is-on': spin }" :title="$t('Turntable')" @click="spin = !spin">⟳</button>
       <button type="button" class="rk-iconbtn" :title="$t('Save a thumbnail PNG')" @click="thumb">📷</button>
@@ -15,6 +16,7 @@
     <div v-if="remastered && clips.length > 1" class="rk-viewport__clips" role="group" :aria-label="$t('Animation')">
       <button v-for="c in clips" :key="c" type="button" class="rk-clip" :class="{ 'is-on': c === clip }" :aria-pressed="c === clip" @click="pick(c)">{{ clipLabel(c) }}</button>
     </div>
+    <div v-if="walking" class="rk-viewport__walkhint">{{ $t('W A S D or arrows: walk · Space: jump · Shift: run · drag: look around') }}</div>
     <div v-if="busy" class="rk-viewport__busy"><span class="rk-spinner" />{{ busyText }}</div>
   </div>
 </template>
@@ -46,6 +48,20 @@ function clipLabel(c: string): string {
   };
   return L[c] || c;
 }
+// ── play: an avatar in the world, moved with the keyboard
+const walking = ref(false);
+let avatar: { destroy(): void } | null = null;
+async function toggleWalk() {
+  if (!stage.value) return;
+  if (avatar) { avatar.destroy(); avatar = null; walking.value = false; stage.value.frame(); return; }
+  spin.value = false;
+  const { spawnAvatar } = await import('@/utils/robloxAvatar');
+  if (!stage.value) return;
+  avatar = spawnAvatar(stage.value);
+  walking.value = true;
+  host.value?.focus();
+}
+function endWalk() { if (avatar) { avatar.destroy(); avatar = null; walking.value = false; } }
 function pick(name: string) { if (playClip(model, name)) clip.value = name; }
 let showSeq = 0;
 
@@ -93,13 +109,13 @@ function thumb() {
   a.click();
 }
 
-watch(() => [props.design, props.object], show);
+watch(() => [props.design, props.object], () => { endWalk(); show(); });
 watch(spin, (v) => stage.value?.setAutoRotate(v));
 onMounted(() => {
   if (!webgl || !host.value) return;
   stage.value = createStage(host.value, { autoRotate: spin.value, baseplate: props.baseplate ?? 220 });
   show();
 });
-onBeforeUnmount(() => stage.value?.destroy());
+onBeforeUnmount(() => { endWalk(); stage.value?.destroy(); });
 defineExpose({ stage });
 </script>

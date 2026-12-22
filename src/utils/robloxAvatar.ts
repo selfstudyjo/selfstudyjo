@@ -1,0 +1,435 @@
+/**
+ * src/utils/robloxAvatar.ts - a player you can walk around a Roblox Creator Studio world with:
+ * a blocky avatar spawned on the world's ground (or its SpawnLocation), moved with W A S D /
+ * the arrow keys, Space to jump, Shift to run, with gravity, steps and walls, and a camera that
+ * follows it. The same avatar is what the SelfStudyJo Video Editor films a story with (see
+ * sceneStage.ts): walkTo, enter a building, ride its elevator to a floor, and aerial / follow /
+ * interior shots.
+ *
+ * Collision is against the parts' axis-aligned boxes in a spatial grid (a 14,000-part world is
+ * one hash lookup per step, not 14,000 ray tests); a rotated part counts as its bounding box.
+ */
+import * as THREE from 'three';
+import type { Stage } from './robloxScene';
+
+export type CameraMode = 'follow' | 'aerial' | 'interior' | 'orbit';
+export interface Avatar {
+  readonly group: THREE.Group;
+  position(): THREE.Vector3;
+  teleport(x: number, z: number, y?: number): void;
+  walkTo(x: number, z: number, opts?: { run?: boolean; through?: boolean }): Promise<boolean>;
+  /** Walk to the nearest part whose name matches (a door, a car, a tree). */
+  walkToward(name: string | RegExp, opts?: { run?: boolean; through?: boolean }): Promise<boolean>;
+  /** Walk in through the nearest building's door. */
+  enterBuilding(): Promise<boolean>;
+  /** Ride the nearest building's elevator to a floor (1 = ground floor). */
+  elevator(floor: number): Promise<boolean>;
+  camera(mode: CameraMode): void;
+  setKeys(on: boolean): void;
+  /** Re-read the world's parts (after it changed). */
+  refresh(): void;
+  destroy(): void;
+}
+
+const HEIGHT = 5;          // studs, an R6 character
+const RADIUS = 0.9;
+const STEP = 2.2;          // what can be walked up without a jump
+const WALK = 16;           // studs/s, Roblox's WalkSpeed
+const RUN = 28;
+const GRAVITY = 196.2;     // Roblox's workspace gravity
+const JUMP = 50;
+const CELL = 8;
+const LIFT = 22;           // studs/s an elevator rises
+
+interface Solid { box: THREE.Box3; name: string; mesh: THREE.Mesh }
+
+/** Spatial grid over the world's part boxes. */
+class World {
+  solids: Solid[] = [];
+  big: number[] = [];
+  cells = new Map<string, number[]>();
+  constructor(roots: THREE.Object3D[], skip: THREE.Object3D) { this.build(roots, skip); }
+  build(roots: THREE.Object3D[], skip: THREE.Object3D) {
+    this.solids = []; this.big = []; this.cells.clear();
+    for (const root of roots) {
+      root.updateMatrixWorld(true);
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || !m.visible || o.name === '__grid') return;
+        for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === skip) return;
+        const mat = m.material as THREE.Material & { opacity?: number };
+        if (mat && !Array.isArray(mat) && mat.transparent && (mat.opacity ?? 1) < 0.05) return;   // an invisible zone
+        const box = new THREE.Box3().setFromObject(m);
+        if (box.isEmpty()) return;
+        this.add({ box, name: m.name || '', mesh: m });
+      });
+    }
+  }
+  add(s: Solid) {
+    const i = this.solids.push(s) - 1;
+    const x0 = Math.floor(s.box.min.x / CELL), x1 = Math.floor(s.box.max.x / CELL);
+    const z0 = Math.floor(s.box.min.z / CELL), z1 = Math.floor(s.box.max.z / CELL);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 256) { this.big.push(i); return; }
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+      const k = `${x},${z}`;
+      const c = this.cells.get(k);
+      if (c) c.push(i); else this.cells.set(k, [i]);
+    }
+  }
+  near(x: number, z: number, r: number): Solid[] {
+    const out = new Set<number>(this.big);
+    for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
+      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (const i of this.cells.get(`${cx},${cz}`) || []) out.add(i);
+    }
+    return [...out].map((i) => this.solids[i]);
+  }
+  /** The top the feet can stand on at (x, z), from a height (steps up to STEP). */
+  floorAt(x: number, z: number, y: number, r = RADIUS * 0.6): number {
+    let f = -Infinity;
+    for (const s of this.near(x, z, r)) {
+      const b = s.box;
+      if (x + r < b.min.x || x - r > b.max.x || z + r < b.min.z || z - r > b.max.z) continue;
+      if (b.max.y <= y + STEP && b.max.y > f) f = b.max.y;
+    }
+    return f;
+  }
+  /** Does a body standing at (x, y, z) overlap a wall? */
+  blocked(x: number, z: number, y: number): boolean {
+    for (const s of this.near(x, z, RADIUS)) {
+      const b = s.box;
+      if (x + RADIUS <= b.min.x || x - RADIUS >= b.max.x || z + RADIUS <= b.min.z || z - RADIUS >= b.max.z) continue;
+      if (b.max.y > y + STEP && b.min.y < y + HEIGHT - 0.3) return true;
+    }
+    return false;
+  }
+  /** Something just above the head (a ceiling)? */
+  ceiling(x: number, z: number, top: number, rise: number): number | null {
+    for (const s of this.near(x, z, RADIUS * 0.5)) {
+      const b = s.box;
+      if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z) continue;
+      if (b.min.y >= top - 0.05 && b.min.y <= top + rise) return b.min.y;
+    }
+    return null;
+  }
+}
+
+/** The blocky character: origin at the feet, facing +Z. */
+function buildFigure(): { group: THREE.Group; limbs: Record<'la' | 'ra' | 'll' | 'rl', THREE.Object3D> } {
+  const g = new THREE.Group();
+  g.name = '__avatar';
+  const mat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 });
+  const skin = mat(0xf2c38f), shirt = mat(0x1fa3a3), pants = mat(0x2b3550), shoe = mat(0x1c1c1c);
+  const box = (w: number, h: number, d: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.castShadow = true; return b; };
+  const torso = box(2, 2, 1, shirt); torso.position.y = 3; g.add(torso);
+  const head = box(1.25, 1.2, 1.25, skin); head.position.y = 4.62; g.add(head);
+  const eye = (x: number) => { const e = box(0.16, 0.24, 0.05, shoe); e.position.set(x, 4.72, 0.64); g.add(e); };
+  eye(-0.26); eye(0.26);
+  const smile = box(0.5, 0.08, 0.05, shoe); smile.position.set(0, 4.38, 0.64); g.add(smile);
+  const limb = (x: number, y: number, m: THREE.Material, foot?: THREE.Material) => {
+    const pivot = new THREE.Object3D(); pivot.position.set(x, y, 0);
+    const l = box(1, 2, 1, m); l.position.y = -1; pivot.add(l);
+    if (foot) { const f = box(1.02, 0.35, 1.08, foot); f.position.set(0, -1.83, 0.04); pivot.add(f); }
+    g.add(pivot); return pivot;
+  };
+  return { group: g, limbs: { la: limb(-1.5, 4, skin), ra: limb(1.5, 4, skin), ll: limb(-0.5, 2, pants, shoe), rl: limb(0.5, 2, pants, shoe) } };
+}
+
+const TYPING = (t: EventTarget | null) => { const el = t as HTMLElement | null; return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable); };
+
+export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null; keys?: boolean } = {}): Avatar {
+  const { scene, camera, controls } = stage;
+  const fig = buildFigure();
+  const group = fig.group;
+  const roots = () => [opts.world || stage.content(), scene.getObjectByName('__baseplate')].filter(Boolean) as THREE.Object3D[];
+  const world = new World(roots(), group);
+  scene.add(group);
+
+  // ---- spawn: the SpawnLocation, else the middle of the world, on its ground
+  const spawnAt = (): THREE.Vector3 => {
+    const sp = world.solids.find((s) => /spawn/i.test(s.name));
+    if (sp) return new THREE.Vector3((sp.box.min.x + sp.box.max.x) / 2, sp.box.max.y, (sp.box.min.z + sp.box.max.z) / 2);
+    const all = new THREE.Box3();
+    for (const s of world.solids) if (s.mesh.name !== '__baseplate') all.union(s.box);
+    const c = all.isEmpty() ? new THREE.Vector3() : all.getCenter(new THREE.Vector3());
+    // the open ground nearest the centre (not inside a building)
+    for (let r = 0; r < 200; r += 6) {
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+        const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+        const y = world.floorAt(x, z, 1);
+        if (y > -Infinity && !world.blocked(x, z, y) && world.floorAt(x, z, 999) <= y + STEP) return new THREE.Vector3(x, y, z);
+        if (r === 0) break;
+      }
+    }
+    return new THREE.Vector3(c.x, Math.max(0, world.floorAt(c.x, c.z, 999)), c.z);
+  };
+  const pos = spawnAt();
+  let vy = 0; let grounded = true; let yaw = 0; let phase = 0;
+  let riding = false;
+  group.position.copy(pos);
+
+  // ---- input
+  const keys = new Set<string>();
+  let keysOn = opts.keys !== false;
+  const down = (e: KeyboardEvent) => {
+    if (!keysOn || TYPING(e.target)) return;
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(k)) {
+      keys.add(k); auto = null;
+      if (k.startsWith('arrow') || k === ' ') e.preventDefault();
+    }
+  };
+  const up = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+  const blur = () => keys.clear();
+  window.addEventListener('keydown', down);
+  window.addEventListener('keyup', up);
+  window.addEventListener('blur', blur);
+
+  // ---- automatic walking (the video director)
+  let auto: null | { x: number; z: number; run: boolean; through: boolean; done: (ok: boolean) => void; best: number; since: number; detour?: { x: number; z: number; t: number } } = null;
+  /** A free direction around an obstacle: the first angle off the goal with 7 clear studs. */
+  const detourFrom = (gx: number, gz: number): { x: number; z: number } | null => {
+    const p = group.position;
+    const base = Math.atan2(gx - p.x, gz - p.z);
+    for (const a of [0.55, -0.55, 1.1, -1.1, 1.65, -1.65, 2.3, -2.3, 3.1]) {
+      const dx = Math.sin(base + a), dz = Math.cos(base + a);
+      let ok = true;
+      for (let k = 1; k <= 7 && ok; k++) ok = !world.blocked(p.x + dx * k, p.z + dz * k, p.y);
+      if (ok) return { x: p.x + dx * 7, z: p.z + dz * 7 };
+    }
+    return null;
+  };
+
+  // ---- camera
+  let mode: CameraMode = 'follow';
+  const saved = { min: controls.minDistance, max: controls.maxDistance, rot: controls.autoRotate, pan: controls.enablePan };
+  const head = () => new THREE.Vector3(group.position.x, group.position.y + 4.4, group.position.z);
+  const forward = () => new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  controls.minDistance = 4; controls.maxDistance = 220; controls.enablePan = false; controls.autoRotate = false;
+  let lastHead = head();
+  controls.target.copy(lastHead);
+  camera.position.copy(lastHead).add(forward().multiplyScalar(-15)).add(new THREE.Vector3(0, 6, 0));
+  camera.near = 0.1; camera.updateProjectionMatrix();
+
+  // whatever stands between the camera and the avatar (a wall, a lift shaft, a floor above)
+  // fades out while it is in the way, as in a game's camera
+  const faded = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const ghost = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, transparent: true, opacity: 0.14, depthWrite: false, roughness: 1 });
+  let fadeClock = 0;
+  const fadeOccluders = () => {
+    const from = camera.position.clone();
+    const to = head().add(new THREE.Vector3(0, -1.2, 0));
+    const len = from.distanceTo(to);
+    const ray = new THREE.Ray(from, to.clone().sub(from).normalize());
+    const hit = new Set<THREE.Mesh>();
+    const seen = new Set<Solid>();
+    const tmp = new THREE.Vector3();
+    for (let d = 0; d <= len; d += CELL / 2) {
+      const q = from.clone().add(ray.direction.clone().multiplyScalar(d));
+      for (const sd of world.near(q.x, q.z, 2)) {
+        if (seen.has(sd) || sd.mesh.name === '__baseplate') continue;
+        seen.add(sd);
+        if (ray.intersectBox(sd.box, tmp) && from.distanceTo(tmp) < len - 0.8 && !sd.box.containsPoint(to)) hit.add(sd.mesh);
+      }
+    }
+    for (const [m, mat] of faded) if (!hit.has(m)) { m.material = mat; faded.delete(m); }
+    for (const m of hit) if (!faded.has(m)) { faded.set(m, m.material); m.material = ghost; }
+  };
+  const cameraStep = (dt: number) => {
+    if ((fadeClock += dt) > 0.12) { fadeClock = 0; fadeOccluders(); }
+    const h = head();
+    if (mode === 'follow') {
+      camera.position.add(h.clone().sub(lastHead));   // keeps the angle the player chose
+      controls.target.copy(h);
+    } else {
+      const k = 1 - Math.exp(-dt * 3);
+      let want: THREE.Vector3; let look = h;
+      if (mode === 'aerial') want = h.clone().add(forward().multiplyScalar(-26)).add(new THREE.Vector3(14, 62, 0));
+      else if (mode === 'interior') { want = h.clone().add(forward().multiplyScalar(-9)).add(new THREE.Vector3(1.6, 2.6, 0)); look = h.clone().add(forward().multiplyScalar(8)).add(new THREE.Vector3(0, -1.2, 0)); }
+      else want = camera.position.clone();
+      if (mode !== 'orbit') camera.position.lerp(want, k);
+      controls.target.lerp(look, k);
+    }
+    lastHead = h;
+  };
+
+  // ---- physics
+  const tick = (dt: number) => {
+    if (riding) { cameraStep(dt); return; }
+    let mx = 0, mz = 0; let run = keys.has('shift');
+    if (auto) {
+      const dx = auto.x - group.position.x, dz = auto.z - group.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.8) { const a = auto; auto = null; a.done(true); }
+      else {
+        run = auto.run;
+        if (auto.detour) {
+          const ex = auto.detour.x - group.position.x, ez = auto.detour.z - group.position.z;
+          const e = Math.hypot(ex, ez);
+          if (e < 0.8 || (auto.detour.t -= dt) <= 0) auto.detour = undefined;
+          else { mx = ex / e; mz = ez / e; }
+        }
+        if (!auto.detour) { mx = dx / d; mz = dz / d; }
+        if (d < auto.best - 0.3) { auto.best = d; auto.since = 0; }
+        else if ((auto.since += dt) > 0.6 && !auto.detour && !auto.through) { const o = detourFrom(auto.x, auto.z); if (o) auto.detour = { ...o, t: 1.2 }; }
+        if (auto && auto.since > 5) { const a = auto; auto = null; a.done(false); mx = mz = 0; }
+      }
+    } else {
+      const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
+      const r = new THREE.Vector3(-f.z, 0, f.x);
+      const v = new THREE.Vector3();
+      if (keys.has('w') || keys.has('arrowup')) v.add(f);
+      if (keys.has('s') || keys.has('arrowdown')) v.sub(f);
+      if (keys.has('d') || keys.has('arrowright')) v.add(r);
+      if (keys.has('a') || keys.has('arrowleft')) v.sub(r);
+      if (v.lengthSq() > 0) { v.normalize(); mx = v.x; mz = v.z; }
+      if (keys.has(' ') && grounded) { vy = JUMP; grounded = false; }
+    }
+    const moving = mx !== 0 || mz !== 0;
+    const speed = (run ? RUN : WALK) * dt;
+    const p = group.position;
+    const through = !!(auto && auto.through);
+    if (moving) {
+      const tryMove = (nx: number, nz: number) => {
+        if (through || !world.blocked(nx, nz, p.y)) { p.x = nx; p.z = nz; return true; }
+        return false;
+      };
+      if (!tryMove(p.x + mx * speed, p.z + mz * speed)) {
+        // slide along the wall; the director walks round what is in the way
+        if (!tryMove(p.x + mx * speed, p.z) && !tryMove(p.x, p.z + mz * speed) && auto && !auto.detour) {
+          const o = detourFrom(auto.x, auto.z);
+          if (o) auto.detour = { ...o, t: 1.2 };
+        }
+      }
+      const target = Math.atan2(mx, mz);
+      let d = target - yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      yaw += d * Math.min(1, dt * 12);
+    }
+    // gravity, steps, ceilings
+    const floor = world.floorAt(p.x, p.z, p.y);
+    if (grounded && floor > p.y - STEP && floor <= p.y + STEP) { p.y = floor; vy = 0; }
+    else {
+      grounded = false;
+      vy -= GRAVITY * dt;
+      if (vy > 0) { const c = world.ceiling(p.x, p.z, p.y + HEIGHT, vy * dt); if (c != null) vy = 0; }
+      p.y += vy * dt;
+      if (p.y <= floor) { p.y = floor; vy = 0; grounded = true; }
+      if (p.y < -200) { group.position.copy(spawnAt()); vy = 0; grounded = true; }
+    }
+    group.rotation.y = yaw;
+    // walk cycle
+    const swing = moving && grounded ? Math.sin((phase += dt * (run ? 13 : 9))) * (run ? 1.0 : 0.75) : 0;
+    const ease = (o: THREE.Object3D, v: number) => { o.rotation.x += (v - o.rotation.x) * Math.min(1, dt * 14); };
+    ease(fig.limbs.la, grounded ? swing : -2.6); ease(fig.limbs.ra, grounded ? -swing : -2.6);
+    ease(fig.limbs.ll, -swing); ease(fig.limbs.rl, swing);
+    cameraStep(dt);
+  };
+  const stopTick = stage.onFrame(tick);
+
+  const nearest = (re: RegExp, filter: (s: Solid) => boolean = () => true): Solid | null => {
+    let best: Solid | null = null; let bd = Infinity;
+    const p = group.position;
+    for (const s of world.solids) {
+      if (!re.test(s.name) || !filter(s)) continue;
+      const c = s.box.getCenter(new THREE.Vector3());
+      const d = Math.hypot(c.x - p.x, c.z - p.z) + Math.abs(c.y - p.y) * 0.5;
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  };
+
+  const avatar: Avatar = {
+    group,
+    position: () => group.position.clone(),
+    teleport(x, z, y) { group.position.set(x, y ?? Math.max(world.floorAt(x, z, 999), 0), z); vy = 0; grounded = true; lastHead = head(); },
+    walkTo(x, z, o = {}) {
+      if (auto) auto.done(false);
+      return new Promise((done) => { auto = { x, z, run: !!o.run, through: !!o.through, done, best: Infinity, since: 0 }; });
+    },
+    async walkToward(name, o = {}) {
+      const re = typeof name === 'string' ? new RegExp(name, 'i') : name;
+      const s = nearest(re);
+      if (!s) return false;
+      const c = s.box.getCenter(new THREE.Vector3());
+      const p = group.position;
+      const d = Math.hypot(c.x - p.x, c.z - p.z) || 1;
+      const stopAt = Math.max(1.5, Math.max(s.box.max.x - s.box.min.x, s.box.max.z - s.box.min.z) / 2 + 1.5);
+      return avatar.walkTo(c.x - ((c.x - p.x) / d) * stopAt, c.z - ((c.z - p.z) / d) * stopAt, o);
+    },
+    async enterBuilding() {
+      const door = nearest(/^(SlideL|SlideR|Door|FrontDoor|Entrance)/i, (s) => s.box.min.y < group.position.y + STEP + 1);
+      const core = nearest(/^(ElevatorCar|ColumnCore|Lobby|Slab)/i);
+      if (!door) return core ? avatar.walkToward(/^(ElevatorCar|ColumnCore)/i, { through: true }) : false;
+      const dc = door.box.getCenter(new THREE.Vector3());
+      const inner = core ? core.box.getCenter(new THREE.Vector3()) : dc;
+      const out = new THREE.Vector3(dc.x - inner.x, 0, dc.z - inner.z);
+      if (out.lengthSq() < 1e-6) out.set(0, 0, 1);
+      out.normalize();
+      await avatar.walkTo(dc.x + out.x * 4, dc.z + out.z * 4);
+      await avatar.walkTo(dc.x - out.x * 3, dc.z - out.z * 3, { through: true });
+      return true;
+    },
+    async elevator(floor) {
+      const car = nearest(/^ElevatorCar/i);
+      const p = group.position;
+      const cx = car ? car.box.getCenter(new THREE.Vector3()) : p.clone();
+      // the floors are the building's slabs around the shaft
+      const levels = [Math.max(0, world.floorAt(cx.x, cx.z, p.y))];
+      for (const s of world.solids) {
+        if (!/^Slab/i.test(s.name)) continue;
+        if (cx.x < s.box.min.x - 30 || cx.x > s.box.max.x + 30 || cx.z < s.box.min.z - 30 || cx.z > s.box.max.z + 30) continue;
+        const t = Math.round(s.box.max.y * 10) / 10;
+        if (t > levels[0] + 1 && !levels.some((l) => Math.abs(l - t) < 1)) levels.push(t);
+      }
+      levels.sort((a, b) => a - b);
+      const to = levels[Math.max(0, Math.min(levels.length - 1, Math.round(floor) - 1))];
+      if (car) await avatar.walkTo(cx.x, cx.z, { through: true });
+      // the car and whoever is in it rise together
+      const carParts = car ? world.solids.filter((s) => /^(ElevatorCar|Car[A-Z])/.test(s.name) && Math.abs(s.box.getCenter(new THREE.Vector3()).x - cx.x) < 8 && Math.abs(s.box.getCenter(new THREE.Vector3()).z - cx.z) < 8) : [];
+      const from = group.position.y;
+      const secs = Math.max(1.2, Math.abs(to - from) / LIFT);
+      riding = true;
+      await new Promise<void>((resolve) => {
+        let t = 0;
+        const off = stage.onFrame((dt) => {
+          t = Math.min(secs, t + dt);
+          const k = t / secs; const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+          const y = from + (to - from) * e;
+          const dy = y - group.position.y;
+          group.position.y = y;
+          for (const s of carParts) { s.mesh.position.y += dy; s.box.min.y += dy; s.box.max.y += dy; }
+          for (const o of Object.values(fig.limbs)) o.rotation.x *= 0.9;
+          if (t >= secs) { off(); resolve(); }
+        });
+      });
+      riding = false; vy = 0; grounded = true;
+      // out through the landing door of that floor, else a few steps forward
+      const hall = nearest(/^HallDoor/i, (s) => Math.abs(s.box.min.y - group.position.y) < 3);
+      if (hall) {
+        const hc = hall.box.getCenter(new THREE.Vector3());
+        const dx = hc.x - group.position.x, dz = hc.z - group.position.z; const d = Math.hypot(dx, dz) || 1;
+        await avatar.walkTo(hc.x + (dx / d) * 4, hc.z + (dz / d) * 4, { through: true });
+      } else await avatar.walkTo(group.position.x + Math.sin(yaw) * 6, group.position.z + Math.cos(yaw) * 6, { through: true });
+      return true;
+    },
+    camera(m) {
+      mode = m;
+      controls.autoRotate = m === 'orbit';
+      if (m === 'orbit') { controls.autoRotateSpeed = 1.4; controls.target.copy(head()); }
+    },
+    setKeys(on) { keysOn = on; if (!on) keys.clear(); },
+    refresh() { world.build(roots(), group); },
+    destroy() {
+      stopTick();
+      if (auto) { const a = auto; auto = null; a.done(false); }
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+      for (const [m, mat] of faded) m.material = mat;
+      faded.clear(); ghost.dispose();
+      scene.remove(group);
+      group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+      Object.assign(controls, { minDistance: saved.min, maxDistance: saved.max, autoRotate: saved.rot, enablePan: saved.pan });
+    },
+  };
+  return avatar;
+}

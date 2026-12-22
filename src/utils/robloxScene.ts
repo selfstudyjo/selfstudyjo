@@ -161,6 +161,10 @@ export interface Stage {
   frame(obj?: THREE.Object3D): void;
   setAutoRotate(on: boolean): void;
   hasContent(): boolean;
+  /** The object shown (a world, a model), or null. */
+  content(): THREE.Object3D | null;
+  /** Run fn(dt) every frame (an avatar, a director shot) until the returned function is called. */
+  onFrame(fn: (dt: number) => void): () => void;
   snapshot(): string;
   destroy(): void;
 }
@@ -251,10 +255,12 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
   io.observe(host);
   resize();
   const clock = new THREE.Clock();
+  const ticks = new Set<(dt: number) => void>();
   const loop = () => {
     raf = requestAnimationFrame(loop);
     const dt = clock.getDelta();
     if (!visible || document.hidden) return;
+    for (const t of ticks) { try { t(Math.min(0.1, dt)); } catch (e) { console.warn('[stage] frame', e); } }
     (current?.userData?.mixer as THREE.AnimationMixer | undefined)?.update(Math.min(0.1, dt));   // a rigged Blender model's clip
     controls.update();
     renderer.render(scene, camera);
@@ -286,9 +292,12 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
     },
     setAutoRotate(on) { controls.autoRotate = on; },
     hasContent() { return !!current; },
+    content() { return current; },
+    onFrame(fn) { ticks.add(fn); return () => { ticks.delete(fn); }; },
     snapshot() { renderer.render(scene, camera); return renderer.domElement.toDataURL('image/png'); },
     destroy() {
       cancelAnimationFrame(raf);
+      ticks.clear();
       ro.disconnect(); io.disconnect();
       if (current) dispose(current);
       scene.environment?.dispose();
@@ -298,7 +307,7 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
       renderer.domElement.remove();
     },
   };
-  registerStage(stage, (speed: number) => { controls.autoRotateSpeed = speed; });
+  registerStage(stage, (speed: number) => { controls.autoRotateSpeed = speed; }, () => import('./robloxAvatar').then((m) => m.spawnAvatar(stage)));
   return stage;
 }
 

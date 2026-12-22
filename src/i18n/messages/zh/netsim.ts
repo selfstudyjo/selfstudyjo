@@ -44,6 +44,8 @@ const netsim: Catalogue = {
     'Build on canvas': '在画布上搭建',
     'Build': '搭建',
     'Fit': '适应',
+    'Play: walk the world with W A S D': '运行：用 W A S D 在世界中行走',
+    'W A S D or arrows: walk · Space: jump · Shift: run · drag: look around': 'W A S D 或方向键：行走 · 空格：跳跃 · Shift：奔跑 · 拖动：环顾四周',
     'Fit to view': '适应视图',
     'Browse…': '浏览……',
     'Browse the curriculum': '浏览课程大纲',

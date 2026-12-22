@@ -147,6 +147,10 @@
 .roblox-tool .rk-clip:hover { background: rgb(0 0 0 / 0.75); }
 .roblox-tool .rk-clip:active { transform: scale(0.96); }
 .roblox-tool .rk-clip.is-on { background: #fff; color: #111; border-color: #fff; }
+.roblox-tool .rk-iconbtn--play { color: #69f0ae; }
+.roblox-tool .rk-iconbtn--play.is-on { color: #fff; background: rgb(220 60 60 / 0.85); }
+.roblox-tool .rk-viewport__walkhint { position: absolute; inset-inline: 0.6rem; bottom: 0.6rem; margin-inline: auto; width: fit-content; max-width: calc(100% - 1.2rem); padding: 0.3rem 0.8rem; border-radius: 999px;
+  background: rgb(0 0 0 / 0.62); color: #fff; font-size: 0.78rem; text-align: center; pointer-events: none; }
 .roblox-tool .rk-viewport__busy { position: absolute; left: 50%; bottom: 0.8rem; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 0.5rem;
   padding: 0.4rem 0.9rem; border-radius: 999px; background: rgb(0 0 0 / 0.7); color: #fff; font-size: 0.85rem; }
 .roblox-tool .rk-spinner { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid rgb(255 255 255 / 0.3); border-top-color: #fff; animation: rk-spin 0.8s linear infinite; }

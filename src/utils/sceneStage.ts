@@ -1,27 +1,86 @@
 /**
  * src/utils/sceneStage.ts - lets the SelfStudyJo Video Editor film the Roblox Creator Studio's
  * 3D viewports (World Builder, library, Parts & Animations) for a story video: the newest stage
- * on the page is reachable as window.__sfsStage, to know when its world has loaded and to orbit
- * the camera slowly while it is recorded. Read-only for the page's data; see sceneHooks.ts.
+ * on the page is reachable as window.__sfsStage, to know when its world has loaded, to orbit the
+ * camera while it is recorded, and to act the story out with an avatar in that world (walk to a
+ * place, enter a building, ride its elevator to a floor; aerial, follow and interior shots).
+ * It changes nothing that is saved: the avatar exists only while the video is recorded.
  */
 interface StageLike { setAutoRotate(on: boolean): void; hasContent(): boolean; frame(): void; destroy(): void }
+type AvatarLike = {
+    walkTo(x: number, z: number, o?: { run?: boolean; through?: boolean }): Promise<boolean>;
+    walkToward(name: string | RegExp, o?: { run?: boolean; through?: boolean }): Promise<boolean>;
+    enterBuilding(): Promise<boolean>; elevator(floor: number): Promise<boolean>;
+    camera(mode: 'follow' | 'aerial' | 'interior' | 'orbit'): void;
+    position(): { x: number; y: number; z: number }; setKeys(on: boolean): void; destroy(): void;
+};
+/** One story action: what the avatar does, and how it is filmed. */
+export interface Shot { do: 'spawn' | 'walk' | 'run' | 'go' | 'enter' | 'elevator' | 'camera' | 'wander'; to?: string; floor?: number; mode?: 'follow' | 'aerial' | 'interior' | 'orbit'; seconds?: number }
 
 declare global {
-    interface Window { __sfsStage?: { ready(): boolean; orbit(on: boolean, speed?: number): void; fit(): void } }
+    interface Window {
+        __sfsStage?: {
+            ready(): boolean; orbit(on: boolean, speed?: number): void; fit(): void;
+            /** Act the shots out in order; resolves when done. busy() is true meanwhile. */
+            act(shots: Shot[]): Promise<void>; busy(): boolean; log(): string[];
+        };
+    }
 }
 
-const live: Array<{ stage: StageLike; speed: (s: number) => void }> = [];
+interface Entry { stage: StageLike; speed: (s: number) => void; spawn?: () => Promise<AvatarLike>; avatar?: Promise<AvatarLike> }
+const live: Entry[] = [];
+let busy = false;
+const log: string[] = [];
 
-export function registerStage(stage: StageLike, speed: (s: number) => void): void {
+const PLACES: Record<string, RegExp> = {
+    building: /^(SlideL|SlideR|FrontDoor|Entrance|Door)/i, door: /^(SlideL|SlideR|Door|FrontDoor)/i,
+    car: /^(Body|Chassis|Car|Hood|Seat|DriveSeat|VehicleSeat)/i, tree: /^(Trunk|Leaves|Crown|Canopy)/i,
+    road: /^(Road|Street|Lane)/i, park: /^(Grass|Bench|Fountain)/i, house: /^(Wall|Roof|Door)/i, water: /^(Water|Pier|Dock)/i,
+};
+
+async function act(e: Entry, shots: Shot[]): Promise<void> {
+    if (!e.spawn) return;
+    busy = true;
+    try {
+        if (!e.avatar) e.avatar = e.spawn();
+        const a = await e.avatar;
+        a.setKeys(false);
+        for (const s of shots) {
+            log.push(`${s.do}${s.to ? ' ' + s.to : ''}${s.floor ? ' ' + s.floor : ''}`);
+            if (s.do === 'camera' && s.mode) a.camera(s.mode);
+            else if (s.do === 'go' || s.do === 'walk' || s.do === 'run') {
+                const re = PLACES[s.to || ''] || (s.to ? new RegExp(s.to.replace(/[^\w ]/g, ''), 'i') : null);
+                if (re) await a.walkToward(re, { run: s.do === 'run' });
+                else { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 24, p.z + Math.sin(ang) * 24, { run: s.do === 'run' }); }
+            } else if (s.do === 'wander') {
+                const end = Date.now() + (s.seconds || 4) * 1000;
+                while (Date.now() < end) { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 14, p.z + Math.sin(ang) * 14); }
+            } else if (s.do === 'enter') await a.enterBuilding();
+            else if (s.do === 'elevator') await a.elevator(s.floor || 2);
+            { const p = a.position(); log.push(`  @ ${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`); }
+            if (s.seconds && s.do !== 'wander') await new Promise((r) => setTimeout(r, s.seconds! * 1000));
+        }
+    } finally { busy = false; }
+}
+
+export function registerStage(stage: StageLike, speed: (s: number) => void, spawn?: () => Promise<AvatarLike>): void {
     if (typeof window === 'undefined') return;
-    live.push({ stage, speed });
+    const entry: Entry = { stage, speed, spawn };
+    live.push(entry);
     const destroy = stage.destroy.bind(stage);
-    stage.destroy = () => { const i = live.findIndex((x) => x.stage === stage); if (i >= 0) live.splice(i, 1); destroy(); };
+    stage.destroy = () => {
+        const i = live.indexOf(entry); if (i >= 0) live.splice(i, 1);
+        entry.avatar?.then((a) => a.destroy()).catch(() => undefined);
+        destroy();
+    };
     // the newest stage with something in it is the one on screen
     const current = () => [...live].reverse().find((x) => x.stage.hasContent()) || live[live.length - 1];
     window.__sfsStage = {
         ready: () => !!current()?.stage.hasContent(),
         orbit(on: boolean, s = 1.6) { const c = current(); if (c) { c.speed(s); c.stage.setAutoRotate(on); } },
         fit() { const c = current(); if (c) c.stage.frame(); },
+        act(shots: Shot[]) { const c = current(); return c ? act(c, shots) : Promise.resolve(); },
+        busy: () => busy,
+        log: () => log.slice(-30),
     };
 }

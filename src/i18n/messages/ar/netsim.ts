@@ -52,6 +52,8 @@ const netsim: Catalogue = {
     'Build on canvas': 'ابنِ على اللوحة',
     'Build': 'بناء',
     'Fit': 'ملاءمة',
+    'Play: walk the world with W A S D': 'تشغيل: تجوّل في العالم بمفاتيح W A S D',
+    'W A S D or arrows: walk · Space: jump · Shift: run · drag: look around': 'W A S D أو الأسهم: مشي · المسافة: قفز · Shift: ركض · السحب: النظر حولك',
     'Fit to view': 'ملاءمة العرض',
     'Browse…': 'استعراض…',
     'Browse the curriculum': 'استعرض المنهج',
