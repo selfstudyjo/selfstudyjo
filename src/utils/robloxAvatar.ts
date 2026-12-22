@@ -19,7 +19,7 @@ export interface Avatar {
   teleport(x: number, z: number, y?: number): void;
   walkTo(x: number, z: number, opts?: { run?: boolean; through?: boolean }): Promise<boolean>;
   /** Walk to the nearest part whose name matches (a door, a car, a tree). */
-  walkToward(name: string | RegExp, opts?: { run?: boolean; through?: boolean }): Promise<boolean>;
+  walkToward(name: string | RegExp, opts?: { run?: boolean; through?: boolean; cut?: boolean }): Promise<boolean>;
   /** Walk in through the nearest building's door. */
   enterBuilding(): Promise<boolean>;
   /** Ride the nearest building's elevator to a floor (1 = ground floor). */
@@ -353,7 +353,11 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       const p = group.position;
       const d = Math.hypot(c.x - p.x, c.z - p.z) || 1;
       const stopAt = Math.max(1.5, Math.max(s.box.max.x - s.box.min.x, s.box.max.z - s.box.min.z) / 2 + 1.5);
-      return avatar.walkTo(c.x - ((c.x - p.x) / d) * stopAt, c.z - ((c.z - p.z) / d) * stopAt, o);
+      const x = c.x - ((c.x - p.x) / d) * stopAt, z = c.z - ((c.z - p.z) / d) * stopAt;
+      const ok = await avatar.walkTo(x, z, o);
+      // a film cannot wait for a walk that got stuck: cut to where it was going
+      if (!ok && o.cut) { avatar.teleport(x, z, Math.max(world.floorAt(x, z, p.y + 1), 0)); return true; }
+      return ok;
     },
     async enterBuilding() {
       const door = nearest(/^(SlideL|SlideR|Door|FrontDoor|Entrance)/i, (s) => s.box.min.y < group.position.y + STEP + 1);
@@ -364,8 +368,9 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       const out = new THREE.Vector3(dc.x - inner.x, 0, dc.z - inner.z);
       if (out.lengthSq() < 1e-6) out.set(0, 0, 1);
       out.normalize();
-      await avatar.walkTo(dc.x + out.x * 4, dc.z + out.z * 4);
-      await avatar.walkTo(dc.x - out.x * 3, dc.z - out.z * 3, { through: true });
+      if (!(await avatar.walkTo(dc.x + out.x * 4, dc.z + out.z * 4))) avatar.teleport(dc.x + out.x * 4, dc.z + out.z * 4);
+      const ix = dc.x - out.x * 3, iz = dc.z - out.z * 3;
+      if (!(await avatar.walkTo(ix, iz, { through: true })) || Math.hypot(group.position.x - ix, group.position.z - iz) > 2.5) avatar.teleport(ix, iz, Math.max(world.floorAt(ix, iz, group.position.y + 1), 0));
       return true;
     },
     async elevator(floor) {
@@ -382,7 +387,10 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       }
       levels.sort((a, b) => a - b);
       const to = levels[Math.max(0, Math.min(levels.length - 1, Math.round(floor) - 1))];
-      if (car) await avatar.walkTo(cx.x, cx.z, { through: true });
+      if (car) {
+        await avatar.walkTo(cx.x, cx.z, { through: true });
+        if (Math.hypot(group.position.x - cx.x, group.position.z - cx.z) > 2) avatar.teleport(cx.x, cx.z, levels[0]);
+      }
       // the car and whoever is in it rise together
       const carParts = car ? world.solids.filter((s) => /^(ElevatorCar|Car[A-Z])/.test(s.name) && Math.abs(s.box.getCenter(new THREE.Vector3()).x - cx.x) < 8 && Math.abs(s.box.getCenter(new THREE.Vector3()).z - cx.z) < 8) : [];
       const from = group.position.y;
@@ -402,13 +410,17 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
         });
       });
       riding = false; vy = 0; grounded = true;
-      // out through the landing door of that floor, else a few steps forward
-      const hall = nearest(/^HallDoor/i, (s) => Math.abs(s.box.min.y - group.position.y) < 3);
-      if (hall) {
-        const hc = hall.box.getCenter(new THREE.Vector3());
-        const dx = hc.x - group.position.x, dz = hc.z - group.position.z; const d = Math.hypot(dx, dz) || 1;
-        await avatar.walkTo(hc.x + (dx / d) * 4, hc.z + (dz / d) * 4, { through: true });
-      } else await avatar.walkTo(group.position.x + Math.sin(yaw) * 6, group.position.z + Math.cos(yaw) * 6, { through: true });
+      // out onto the landing: toward that floor's lift door, only where there is floor to stand on
+      // (the stairwell next to the shaft is a hole down to the lobby)
+      const y0 = group.position.y;
+      const hall = nearest(/^HallDoor/i, (s) => Math.abs(s.box.min.y - y0) < 3);
+      const first = hall ? Math.atan2(hall.box.getCenter(new THREE.Vector3()).x - group.position.x, hall.box.getCenter(new THREE.Vector3()).z - group.position.z) : yaw;
+      for (const a of [0, 0.5, -0.5, 1.2, -1.2, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+        const dx = Math.sin(first + a), dz = Math.cos(first + a);
+        let ok = true;
+        for (let k = 1; k <= 6 && ok; k++) ok = Math.abs(world.floorAt(group.position.x + dx * k, group.position.z + dz * k, y0 + 0.5) - y0) < 0.8;
+        if (ok) { yaw = first + a; await avatar.walkTo(group.position.x + dx * 6, group.position.z + dz * 6, { through: true }); break; }
+      }
       return true;
     },
     camera(m) {

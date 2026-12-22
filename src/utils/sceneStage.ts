@@ -9,7 +9,7 @@
 interface StageLike { setAutoRotate(on: boolean): void; hasContent(): boolean; frame(): void; destroy(): void }
 type AvatarLike = {
     walkTo(x: number, z: number, o?: { run?: boolean; through?: boolean }): Promise<boolean>;
-    walkToward(name: string | RegExp, o?: { run?: boolean; through?: boolean }): Promise<boolean>;
+    walkToward(name: string | RegExp, o?: { run?: boolean; through?: boolean; cut?: boolean }): Promise<boolean>;
     enterBuilding(): Promise<boolean>; elevator(floor: number): Promise<boolean>;
     camera(mode: 'follow' | 'aerial' | 'interior' | 'orbit'): void;
     position(): { x: number; y: number; z: number }; setKeys(on: boolean): void; destroy(): void;
@@ -30,6 +30,7 @@ declare global {
 interface Entry { stage: StageLike; speed: (s: number) => void; spawn?: () => Promise<AvatarLike>; avatar?: Promise<AvatarLike> }
 const live: Entry[] = [];
 let busy = false;
+let generation = 0;
 const log: string[] = [];
 
 const PLACES: Record<string, RegExp> = {
@@ -40,27 +41,30 @@ const PLACES: Record<string, RegExp> = {
 
 async function act(e: Entry, shots: Shot[]): Promise<void> {
     if (!e.spawn) return;
+    // a new beat takes the avatar over: the previous beat's remaining shots are dropped
+    const mine = ++generation;
     busy = true;
     try {
         if (!e.avatar) e.avatar = e.spawn();
         const a = await e.avatar;
         a.setKeys(false);
         for (const s of shots) {
+            if (mine !== generation) return;
             log.push(`${s.do}${s.to ? ' ' + s.to : ''}${s.floor ? ' ' + s.floor : ''}`);
             if (s.do === 'camera' && s.mode) a.camera(s.mode);
             else if (s.do === 'go' || s.do === 'walk' || s.do === 'run') {
                 const re = PLACES[s.to || ''] || (s.to ? new RegExp(s.to.replace(/[^\w ]/g, ''), 'i') : null);
-                if (re) await a.walkToward(re, { run: s.do === 'run' });
+                if (re) await a.walkToward(re, { run: s.do === 'run', cut: true });
                 else { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 24, p.z + Math.sin(ang) * 24, { run: s.do === 'run' }); }
             } else if (s.do === 'wander') {
                 const end = Date.now() + (s.seconds || 4) * 1000;
-                while (Date.now() < end) { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 14, p.z + Math.sin(ang) * 14); }
+                while (Date.now() < end && mine === generation) { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 14, p.z + Math.sin(ang) * 14); }
             } else if (s.do === 'enter') await a.enterBuilding();
             else if (s.do === 'elevator') await a.elevator(s.floor || 2);
             { const p = a.position(); log.push(`  @ ${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`); }
             if (s.seconds && s.do !== 'wander') await new Promise((r) => setTimeout(r, s.seconds! * 1000));
         }
-    } finally { busy = false; }
+    } finally { if (mine === generation) busy = false; }
 }
 
 export function registerStage(stage: StageLike, speed: (s: number) => void, spawn?: () => Promise<AvatarLike>): void {
