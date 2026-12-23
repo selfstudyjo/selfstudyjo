@@ -135,14 +135,18 @@ export function allParts(design: KitDesign, skip?: (m: KitDesign) => boolean): K
   return out;
 }
 
+let modelSeq = 0;
 export function designGroup(design: KitDesign, skip?: (m: KitDesign) => boolean): THREE.Group {
   const g = new THREE.Group();
   g.name = design.name || 'Model';
-  for (const p of allParts(design, skip)) {
-    const mesh = partMesh(p);
-    mesh.name = p.name;
-    g.add(mesh);
-  }
+  // every mesh knows the model it belongs to (a car's parts move together when it is driven)
+  const add = (d: KitDesign, key: string, name: string) => {
+    const walk = (ps: KitPart[]) => { for (const p of ps) { const mesh = partMesh(p); mesh.name = p.name; if (key) { mesh.userData.model = key; mesh.userData.modelName = name; } g.add(mesh); if (p.children?.length) walk(p.children); } };
+    walk(d.parts || []);
+    for (const m of d.models || []) if (!skip?.(m)) add(m, 'm' + (++modelSeq), m.name || '');
+  };
+  add(design, '', '');
+  if (Array.isArray(design.meta?.areas)) g.userData.areas = design.meta.areas;   // a World Builder world's sub-maps
   return g;
 }
 

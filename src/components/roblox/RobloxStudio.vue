@@ -28,6 +28,11 @@
     <div class="rs-ribbon">
       <template v-if="ribbon === 'HOME' || ribbon === 'MODEL'">
         <div class="rs-grp">
+          <button type="button" class="rs-rb rs-play" :disabled="playing" @click="play"><span>▶</span>Play</button>
+          <button type="button" class="rs-rb" :disabled="!playing" @click="stop"><span>■</span>Stop</button>
+          <span class="rs-grp__l">Test</span>
+        </div>
+        <div class="rs-grp">
           <button v-for="m in modes" :key="m.id" type="button" class="rs-rb" :class="{ on: mode === m.id }" :title="m.tip" @click="setMode(m.id)"><span>{{ m.icon }}</span>{{ m.label }}</button>
           <span class="rs-grp__l">Tools</span>
         </div>
@@ -74,7 +79,7 @@
           <button type="button" class="rs-rb" @click="validateNow"><span>✔</span>Check quality</button>
           <span class="rs-grp__l">Quality</span>
         </div>
-        <p class="rs-note">Play previews physics (unanchored parts fall and land). Lua scripts run in the real Roblox Studio after you export.</p>
+        <p class="rs-note">Play puts your avatar on the SpawnLocation: W A S D or arrows to walk, Space to jump, Shift to run, drag to look around, E to get in or out of a car, boat or plane. Unanchored parts fall and land; Lua scripts run in the real Roblox Studio after you export.</p>
       </template>
       <template v-else>
         <div class="rs-grp">
@@ -369,7 +374,12 @@ function flatten(d: KitDesign): KitDesign {
 }
 function addDesign(d: KitDesign, at?: THREE.Vector3) {
   const flat = flatten(d);
-  const subs = (d.models || []).map(flatten);
+  if (Array.isArray(d.meta?.areas)) world.userData.areas = d.meta.areas;   // a world's sub-maps: where Play can drive to
+  // every model inside it, however deep (a world's sub-maps hold its buildings, cars, trees...):
+  // each becomes a model of its own, so none is dropped and a car stays one thing to drive
+  const subs: KitDesign[] = [];
+  const visit = (m: KitDesign) => { subs.push(flatten(m)); for (const c of m.models || []) visit(c); };
+  for (const m of d.models || []) visit(m);
   if (at) {
     const box = new THREE.Box3();
     for (const p of [...flat.parts, ...subs.flatMap((s) => s.parts)]) box.expandByPoint(new THREE.Vector3(p.position.x, p.position.y, p.position.z));
@@ -426,7 +436,7 @@ function rebuild() {
   if (!stage) return;
   for (const m of meshes.values()) { world.remove(m); (m.material as THREE.Material).dispose(); }
   meshes.clear();
-  for (const { part } of index.value.values()) addMesh(part);
+  for (const { part, owner } of index.value.values()) { const m = addMesh(part); if (m && owner) { m.userData.model = owner._id; m.userData.modelName = owner.name; } }
   attachGizmo();
 }
 function addMesh(p: KitPart) {
@@ -434,8 +444,10 @@ function addMesh(p: KitPart) {
   m.visible = true;
   if ((Number(p.transparency) || 0) >= 1) { (m.material as THREE.MeshStandardMaterial).transparent = true; (m.material as THREE.MeshStandardMaterial).opacity = 0.12; }
   m.userData.id = p._id;
+  m.name = p.name || '';   // the avatar finds the SpawnLocation, doors and seats by name
   world.add(m);
   meshes.set(p._id as string, m);
+  return m;
 }
 function syncMesh(p: KitPart, full = false) {
   const m = meshes.get(p._id as string);
@@ -635,8 +647,22 @@ async function spawnPlayer() {
   avatar = spawnAvatar(stage, { world });
   viewEl.value?.focus();
 }
+/** A place needs somewhere to start: a SpawnLocation is added (and kept) when there is none. */
+function ensureSpawn() {
+  const has = (parts: KitPart[]): boolean => parts.some((p) => p.partType === 'SpawnLocation' || /spawn/i.test(p.name || '') || has(p.children || []));
+  if (has(project.parts) || project.models.some((m) => allParts(m).some((p) => p.partType === 'SpawnLocation' || /spawn/i.test(p.name || '')))) return;
+  const at = groundPoint();
+  const p = { name: 'SpawnLocation', partType: 'SpawnLocation', shape: 'Block', size: { x: 12, y: 1, z: 12 },
+    position: { x: Math.round(at.x), y: 0.5, z: Math.round(at.z) }, rotation: { x: 0, y: 0, z: 0 }, color: '#a3a2a5', material: 'SmoothPlastic',
+    transparency: 0, reflectance: 0, anchored: true, canCollide: true, effects: [], scripts: [], prompt: null, decal: null, folder: null, children: [], _id: newId() } as KitPart;
+  project.parts.push(p);
+  addMesh(p);
+  touch();
+  say('Added a SpawnLocation: Play starts there. Move it to start somewhere else.', 'ok');
+}
 function play() {
   if (playing.value) return;
+  ensureSpawn();
   playSnap = snap();
   playing.value = true;
   gizmo?.detach();

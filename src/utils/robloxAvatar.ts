@@ -25,6 +25,13 @@ export interface Avatar {
   /** Ride the nearest building's elevator to a floor (1 = ground floor). */
   elevator(floor: number): Promise<boolean>;
   camera(mode: CameraMode): void;
+  /** Get into the nearest vehicle (car, boat, plane, helicopter; or the kind named). */
+  getIn(kind?: string, opts?: { near?: number }): Promise<boolean>;
+  getOut(): void;
+  /** Drive (sail, fly) the vehicle being used to a point or to a sub-map of the world by its label. */
+  drive(to: { x: number; z: number } | string, opts?: { fast?: boolean }): Promise<boolean>;
+  /** The world's sub-maps (World Builder): label and centre. */
+  areas(): Array<{ label: string; x: number; z: number; w: number; l: number }>;
   setKeys(on: boolean): void;
   /** Re-read the world's parts (after it changed). */
   refresh(): void;
@@ -48,14 +55,15 @@ class World {
   solids: Solid[] = [];
   big: number[] = [];
   cells = new Map<string, number[]>();
-  constructor(roots: THREE.Object3D[], skip: THREE.Object3D) { this.build(roots, skip); }
+  ignore: (m: THREE.Mesh) => boolean = () => false;
+  constructor(roots: THREE.Object3D[], skip: THREE.Object3D, ignore?: (m: THREE.Mesh) => boolean) { if (ignore) this.ignore = ignore; this.build(roots, skip); }
   build(roots: THREE.Object3D[], skip: THREE.Object3D) {
     this.solids = []; this.big = []; this.cells.clear();
     for (const root of roots) {
       root.updateMatrixWorld(true);
       root.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (!m.isMesh || !m.visible || o.name === '__grid') return;
+        if (!m.isMesh || !m.visible || o.name === '__grid' || this.ignore(m)) return;
         for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === skip) return;
         const mat = m.material as THREE.Material & { opacity?: number };
         if (mat && !Array.isArray(mat) && mat.transparent && (mat.opacity ?? 1) < 0.05) return;   // an invisible zone
@@ -81,7 +89,7 @@ class World {
     for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
       for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (const i of this.cells.get(`${cx},${cz}`) || []) out.add(i);
     }
-    return [...out].map((i) => this.solids[i]);
+    return [...out].map((i) => this.solids[i]!);
   }
   /** The top the feet can stand on at (x, z), from a height (steps up to STEP). */
   floorAt(x: number, z: number, y: number, r = RADIUS * 0.6): number {
@@ -141,7 +149,103 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   const fig = buildFigure();
   const group = fig.group;
   const roots = () => [opts.world || stage.content(), scene.getObjectByName('__baseplate')].filter(Boolean) as THREE.Object3D[];
-  const world = new World(roots(), group);
+  // ---- vehicles: a model with a DriverSeat (the kit builds every car, boat, plane and helicopter so)
+  interface Vehicle { key: string; name: string; kind: 'car' | 'boat' | 'plane' | 'heli'; meshes: THREE.Mesh[]; orig: THREE.Matrix4[]; seat: THREE.Mesh;
+    pos0: THREE.Vector3; yaw0: number; pos: THREE.Vector3; yaw: number; speed: number; lift: number; len: number }
+  const vehicles: Vehicle[] = [];
+  {
+    const byKey = new Map<string, THREE.Mesh[]>();
+    for (const r of roots()) r.traverse((o) => { const m = o as THREE.Mesh; const k = m.isMesh && m.userData.model; if (k) { const l = byKey.get(k); if (l) l.push(m); else byKey.set(k, [m]); } });
+    for (const [key, meshes] of byKey) {
+      const seat = meshes.find((m) => /^(DriverSeat|VehicleSeat)$/i.test(m.name));
+      if (!seat) continue;
+      const name = String(meshes[0].userData.modelName || '');
+      const kind = /boat|ship|yacht|jet ?ski|warship|ferry|speedboat|canoe/i.test(name) ? 'boat' : /heli|chopper/i.test(name) ? 'heli' : /plane|jet|fighter|airliner|biplane|aircraft/i.test(name) ? 'plane' : 'car';
+      const root = meshes.find((m) => m.name === 'Root') || seat;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3(); for (const m of meshes) { m.updateMatrixWorld(true); box.expandByObject(m); }
+      const c = box.getCenter(new THREE.Vector3());
+      const yaw0 = new THREE.Euler().setFromQuaternion(root.getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y;
+      const size = box.getSize(new THREE.Vector3());
+      vehicles.push({ key, name, kind, meshes, orig: meshes.map((m) => m.matrixWorld.clone()), seat, pos0: new THREE.Vector3(c.x, box.min.y, c.z), yaw0,
+        pos: new THREE.Vector3(c.x, box.min.y, c.z), yaw: yaw0, speed: 0, lift: 0, len: Math.max(size.x, size.z) });
+    }
+  }
+  const vehicleKeys = new Set(vehicles.map((v) => v.key));
+  const world = new World(roots(), group, (m) => vehicleKeys.has(m.userData.model));
+  let driving: Vehicle | null = null;
+  // ---- roads: a 4-stud grid over the map's road parts (Road*, Link*, Bridge*, Ramp*, Runway*), and A* on it,
+  // so a car follows the streets and the roads that join one city to the next instead of driving through walls
+  const RC = 4;
+  let roads: null | { x0: number; z0: number; nx: number; nz: number; on: Uint8Array } = null;
+  const roadGrid = () => {
+    if (roads) return roads;
+    const boxes = world.solids.filter((sd) => /^(Road|Link|Bridge|Ramp|Runway|Taxi|Street|Lane|Highway|Crossing)/i.test(sd.name) && sd.box.max.y - sd.box.min.y < 4).map((sd) => sd.box);
+    const all = new THREE.Box3(); for (const b of boxes) all.union(b);
+    if (!boxes.length) { roads = { x0: 0, z0: 0, nx: 0, nz: 0, on: new Uint8Array(0) }; return roads; }
+    const x0 = all.min.x, z0 = all.min.z, nx = Math.ceil((all.max.x - x0) / RC) + 1, nz = Math.ceil((all.max.z - z0) / RC) + 1;
+    const on = new Uint8Array(nx * nz);
+    for (const b of boxes) {
+      for (let i = Math.ceil((b.min.x - x0) / RC); i <= Math.floor((b.max.x - x0) / RC); i++) for (let j = Math.ceil((b.min.z - z0) / RC); j <= Math.floor((b.max.z - z0) / RC); j++) if (i >= 0 && j >= 0 && i < nx && j < nz) on[j * nx + i] = 1;
+    }
+    roads = { x0, z0, nx, nz, on };
+    return roads;
+  };
+  const roadPath = (fx: number, fz: number, tx: number, tz: number): Array<{ x: number; z: number }> | null => {
+    const g = roadGrid();
+    if (!g.nx) return null;
+    const cell = (x: number, z: number) => [Math.round((x - g.x0) / RC), Math.round((z - g.z0) / RC)];
+    const snap = (x: number, z: number): number => {   // the nearest road cell
+      const [ci, cj] = cell(x, z);
+      for (let r = 0; r < 60; r++) for (let di = -r; di <= r; di++) for (const dj of [-r, r]) for (const [i, j] of [[ci + di, cj + dj], [ci + dj, cj + di]]) {
+        if (i! >= 0 && j! >= 0 && i! < g.nx && j! < g.nz && g.on[j! * g.nx + i!]) return j! * g.nx + i!;
+      }
+      return -1;
+    };
+    const a = snap(fx, fz), b = snap(tx, tz);
+    if (a < 0 || b < 0) return null;
+    const bx = b % g.nx, bz = Math.floor(b / g.nx);
+    const cost = new Float32Array(g.nx * g.nz).fill(Infinity); const from = new Int32Array(g.nx * g.nz).fill(-1);
+    const heap: Array<[number, number]> = [];
+    const push = (k: number, p: number) => { heap.push([p, k]); let i = heap.length - 1; while (i > 0) { const q = (i - 1) >> 1; if (heap[q]![0] <= heap[i]![0]) break; [heap[q], heap[i]] = [heap[i]!, heap[q]!]; i = q; } };
+    const pop = () => { const top = heap[0]!; const last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l; if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i]!, heap[m]!]; i = m; } } return top[1]; };
+    cost[a] = 0; push(a, 0);
+    let n = 0;
+    while (heap.length && n++ < 400000) {
+      const k = pop(); if (k === b) break;
+      const i = k % g.nx, j = Math.floor(k / g.nx);
+      for (const [di, dj, w] of [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.42], [1, -1, 1.42], [-1, 1, 1.42], [-1, -1, 1.42]] as const) {
+        const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= g.nx || nj >= g.nz) continue;
+        const nk = nj * g.nx + ni; if (!g.on[nk]) continue;
+        const c = cost[k]! + w;
+        if (c < cost[nk]!) { cost[nk] = c; from[nk] = k; push(nk, c + Math.hypot(bx - ni, bz - nj)); }
+      }
+    }
+    if (from[b] < 0 && a !== b) return null;
+    const cells: number[] = []; for (let k = b; k >= 0; k = from[k]!) { cells.push(k); if (k === a) break; }
+    cells.reverse();
+    // keep the corners (and a point every 10 cells): smooth driving between them
+    const pts: Array<{ x: number; z: number }> = [];
+    for (let q = 0; q < cells.length; q++) {
+      const k = cells[q]!, prev = cells[q - 1], next = cells[q + 1];
+      const turn = prev != null && next != null && (k - prev !== next - k);
+      if (q === cells.length - 1 || q % 10 === 0 || turn) pts.push({ x: g.x0 + (k % g.nx) * RC, z: g.z0 + Math.floor(k / g.nx) * RC });
+    }
+    pts.push({ x: tx, z: tz });
+    return pts;
+  };
+  const vForward = (v: Vehicle) => new THREE.Vector3(-Math.sin(v.yaw), 0, -Math.cos(v.yaw));   // the kit builds vehicles facing -Z
+  const placeVehicle = (v: Vehicle) => {
+    const M = new THREE.Matrix4().makeTranslation(v.pos.x, v.pos.y, v.pos.z)
+      .multiply(new THREE.Matrix4().makeRotationY(v.yaw - v.yaw0))
+      .multiply(new THREE.Matrix4().makeTranslation(-v.pos0.x, -v.pos0.y, -v.pos0.z));
+    v.meshes.forEach((m, i) => {
+      const w = M.clone().multiply(v.orig[i]);
+      const local = m.parent ? new THREE.Matrix4().copy(m.parent.matrixWorld).invert().multiply(w) : w;
+      local.decompose(m.position, m.quaternion, m.scale);
+    });
+  };
+  const seatPoint = (v: Vehicle) => { v.seat.updateMatrixWorld(true); return new THREE.Box3().setFromObject(v.seat).getCenter(new THREE.Vector3()); };
   scene.add(group);
 
   // ---- spawn: the SpawnLocation, else the middle of the world, on its ground
@@ -173,7 +277,8 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   const down = (e: KeyboardEvent) => {
     if (!keysOn || TYPING(e.target)) return;
     const k = e.key.toLowerCase();
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(k)) {
+    if (k === 'e' && !e.repeat) { if (driving) avatar.getOut(); else void avatar.getIn(undefined, { near: 14 }); return; }
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift', 'r', 'f'].includes(k)) {
       keys.add(k); auto = null;
       if (k.startsWith('arrow') || k === ' ') e.preventDefault();
     }
@@ -237,7 +342,13 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   const cameraStep = (dt: number) => {
     if ((fadeClock += dt) > 0.12) { fadeClock = 0; fadeOccluders(); }
     const h = head();
-    if (mode === 'follow') {
+    if (mode === 'follow' && driving && auto === null && (driveTo || !keysOn)) {
+      // a chase camera behind the vehicle being driven by the director
+      const v = driving; const fw = vForward(v);
+      const want = h.clone().add(fw.clone().multiplyScalar(-(v.len + 12))).add(new THREE.Vector3(0, v.kind === 'car' ? 6 : 10, 0));
+      camera.position.lerp(want, 1 - Math.exp(-dt * 2.5));
+      controls.target.lerp(h.clone().add(fw.multiplyScalar(8)), 1 - Math.exp(-dt * 4));
+    } else if (mode === 'follow') {
       camera.position.add(h.clone().sub(lastHead));   // keeps the angle the player chose
       controls.target.copy(h);
     } else {
@@ -253,8 +364,61 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   };
 
   // ---- physics
+  let driveTo: null | { x: number; z: number; fast: boolean; done: (ok: boolean) => void; best: number; since: number; route: Array<{ x: number; z: number }> } = null;
+  const driveStep = (dt: number) => {
+    const v = driving!;
+    const max = v.kind === 'plane' ? 110 : v.kind === 'heli' ? 55 : v.kind === 'boat' ? 45 : 60;
+    let throttle = 0; let steer = 0; let climb = 0;
+    if (driveTo) {
+      // the next waypoint of the route (the last one is the destination)
+      while (driveTo.route.length > 1 && Math.hypot(driveTo.route[0]!.x - v.pos.x, driveTo.route[0]!.z - v.pos.z) < Math.max(6, v.len * 0.6)) { driveTo.route.shift(); driveTo.best = Infinity; driveTo.since = 0; }
+      const wp = driveTo.route[0] || driveTo;
+      const dx = wp.x - v.pos.x, dz = wp.z - v.pos.z; const d = Math.hypot(dx, dz);
+      const left = driveTo.route.length <= 1 ? d : d + 50;
+      if (left < Math.max(8, v.len)) { const r = driveTo; driveTo = null; v.speed *= 0.3; r.done(true); }
+      else {
+        const want = Math.atan2(-dx, -dz);
+        let a = want - v.yaw; a = Math.atan2(Math.sin(a), Math.cos(a));
+        steer = Math.max(-1, Math.min(1, a * 2));
+        throttle = Math.abs(a) > 1.2 ? 0.35 : (driveTo.fast ? 1 : 0.75) * Math.min(1, left / 40 + 0.3) * (Math.abs(a) > 0.5 ? 0.6 : 1);
+        if ((v.kind === 'plane' || v.kind === 'heli')) climb = v.lift < Math.min(60, d * 0.3) ? 1 : d < 60 ? -1 : 0;
+        if (d < driveTo.best - 0.5) { driveTo.best = d; driveTo.since = 0; } else if ((driveTo.since += dt) > 6) { const r = driveTo; driveTo = null; r.done(false); }
+      }
+    } else {
+      if (keys.has('w') || keys.has('arrowup')) throttle = 1;
+      if (keys.has('s') || keys.has('arrowdown')) throttle = -0.5;
+      if (keys.has('a') || keys.has('arrowleft')) steer = 1;
+      if (keys.has('d') || keys.has('arrowright')) steer = -1;
+      if (keys.has('r') || keys.has(' ')) climb = 1;
+      if (keys.has('f')) climb = -1;
+    }
+    v.speed += (throttle * max - v.speed) * Math.min(1, dt * (throttle ? 0.9 : 1.6));
+    const turn = v.kind === 'heli' ? 1.4 : 1.6 * Math.min(1, Math.abs(v.speed) / 12);
+    v.yaw += steer * turn * dt * (v.speed < 0 ? -1 : 1);
+    const fw = vForward(v);
+    const nx = v.pos.x + fw.x * v.speed * dt, nz = v.pos.z + fw.z * v.speed * dt;
+    const airborne = v.kind === 'heli' || (v.kind === 'plane' && (v.lift > 0.5 || Math.abs(v.speed) > 40));
+    if (airborne) v.lift = Math.max(0, Math.min(180, v.lift + climb * 24 * dt));
+    else v.lift = 0;
+    const ground = v.kind === 'boat' ? v.pos0.y : Math.max(world.floorAt(nx, nz, v.pos.y + v.lift + 3, 1.5), v.kind === 'car' ? -Infinity : v.pos0.y);
+    // a car stops at a wall; aircraft fly over what is below them
+    const front = { x: nx + fw.x * v.len * 0.45, z: nz + fw.z * v.len * 0.45 };
+    if (!airborne && v.kind !== 'boat' && world.blocked(front.x, front.z, (ground > -Infinity ? ground : v.pos.y))) v.speed = 0;
+    else { v.pos.x = nx; v.pos.z = nz; }
+    const base = ground > -Infinity ? ground : v.pos.y;
+    v.pos.y += ((airborne ? Math.max(base, v.pos0.y) + v.lift : base) - v.pos.y) * Math.min(1, dt * 8);
+    placeVehicle(v);
+    const sp = seatPoint(v);
+    group.position.set(sp.x, sp.y - 2.1, sp.z);
+    yaw = v.yaw + Math.PI;
+    group.rotation.y = yaw;
+    fig.limbs.ll.rotation.x = fig.limbs.rl.rotation.x = -1.4;
+    fig.limbs.la.rotation.x = fig.limbs.ra.rotation.x = -0.9;
+    cameraStep(dt);
+  };
   const tick = (dt: number) => {
     if (riding) { cameraStep(dt); return; }
+    if (driving) { driveStep(dt); return; }
     let mx = 0, mz = 0; let run = keys.has('shift');
     if (auto) {
       const dx = auto.x - group.position.x, dz = auto.z - group.position.z;
@@ -383,10 +547,10 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
         if (!/^Slab/i.test(s.name)) continue;
         if (cx.x < s.box.min.x - 30 || cx.x > s.box.max.x + 30 || cx.z < s.box.min.z - 30 || cx.z > s.box.max.z + 30) continue;
         const t = Math.round(s.box.max.y * 10) / 10;
-        if (t > levels[0] + 1 && !levels.some((l) => Math.abs(l - t) < 1)) levels.push(t);
+        if (t > levels[0]! + 1 && !levels.some((l) => Math.abs(l - t) < 1)) levels.push(t);
       }
       levels.sort((a, b) => a - b);
-      const to = levels[Math.max(0, Math.min(levels.length - 1, Math.round(floor) - 1))];
+      const to = levels[Math.max(0, Math.min(levels.length - 1, Math.round(floor) - 1))] ?? levels[0]!;
       if (car) {
         await avatar.walkTo(cx.x, cx.z, { through: true });
         if (Math.hypot(group.position.x - cx.x, group.position.z - cx.z) > 2) avatar.teleport(cx.x, cx.z, levels[0]);
@@ -423,6 +587,51 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       }
       return true;
     },
+    async getIn(kind, o = {}) {
+      if (driving) return true;
+      const p = group.position;
+      const pool = vehicles.filter((v) => !kind || v.kind === kind || new RegExp(kind, 'i').test(v.name));
+      let v: Vehicle | null = null; let bd = Infinity;
+      for (const x of pool) { const d = x.pos.distanceTo(p); if (d < bd) { bd = d; v = x; } }
+      if (!v || (o.near && bd > Math.max(o.near, v.len * 0.7))) return false;
+      const sp = seatPoint(v);
+      const side = new THREE.Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw)).multiplyScalar(Math.max(3, v.len * 0.18));
+      if (bd > Math.max(10, v.len)) {   // walk up to the driver's door first (cut when it is far or blocked)
+        const ok = bd < 120 ? await avatar.walkTo(sp.x + side.x, sp.z + side.z) : false;
+        if (!ok) avatar.teleport(sp.x + side.x, sp.z + side.z);
+      }
+      driving = v; auto = null;
+      return true;
+    },
+    getOut() {
+      const v = driving; if (!v) return;
+      driving = null; driveTo = null;
+      const sp = seatPoint(v);
+      const side = new THREE.Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw)).multiplyScalar(Math.max(3, v.len * 0.25));
+      const x = sp.x + side.x, z = sp.z + side.z;
+      group.position.set(x, Math.max(world.floorAt(x, z, v.pos.y + 2), v.kind === 'boat' ? v.pos.y + 1 : -Infinity), z);
+      if (!Number.isFinite(group.position.y)) group.position.y = v.pos.y;
+      vy = 0; grounded = true;
+      for (const l of Object.values(fig.limbs)) l.rotation.x = 0;
+    },
+    async drive(to, o = {}) {
+      if (!driving && !(await avatar.getIn())) return false;
+      let x: number, z: number;
+      if (typeof to === 'string') {
+        const a = avatar.areas().find((r) => r.label.toLowerCase().includes(to.toLowerCase()) || to.toLowerCase().includes(r.label.toLowerCase()));
+        // not a sub-map by that name: the farthest sub-map (a journey), else straight on down the road
+        const far = a || avatar.areas().slice().sort((p, q) => Math.hypot(q.x - group.position.x, q.z - group.position.z) - Math.hypot(p.x - group.position.x, p.z - group.position.z))[0];
+        if (far) { x = far.x; z = far.z; } else { const fw = vForward(driving!); x = driving!.pos.x + fw.x * 160; z = driving!.pos.z + fw.z * 160; }
+      } else ({ x, z } = to);
+      if (driveTo) driveTo.done(false);
+      const v = driving!;
+      const route = v.kind === 'car' ? (roadPath(v.pos.x, v.pos.z, x, z) || [{ x, z }]) : [{ x, z }];
+      return new Promise((done) => { driveTo = { x, z, fast: !!o.fast, done, best: Infinity, since: 0, route }; });
+    },
+    areas() {
+      for (const r of roots()) { const a = r.userData && r.userData.areas; if (Array.isArray(a) && a.length) return a; }
+      return [];
+    },
     camera(m) {
       mode = m;
       controls.autoRotate = m === 'orbit';
@@ -430,8 +639,11 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
     },
     setKeys(on) { keysOn = on; if (!on) keys.clear(); },
     refresh() { world.build(roots(), group); },
+    // (vehicles keep where they were driven to until the world is rebuilt)
     destroy() {
       stopTick();
+      driving = null; if (driveTo) { const r = driveTo; driveTo = null; r.done(false); }
+      for (const v of vehicles) { v.pos.copy(v.pos0); v.yaw = v.yaw0; placeVehicle(v); }   // the world as it was before Play
       if (auto) { const a = auto; auto = null; a.done(false); }
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);

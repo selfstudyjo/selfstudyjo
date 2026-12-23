@@ -165,7 +165,8 @@
         <section class="rk-card">
           <h3 class="rk-h">{{ $t('Export and publish') }}</h3>
           <div class="rk-actions">
-            <button type="button" class="rk-btn rk-btn--primary" :disabled="!design || exporting" @click="exp('rbxmx')">⬇ {{ exporting ? $t('Preparing…') : $t('Export .rbxmx') }}</button>
+            <button type="button" class="rk-btn rk-btn--primary" :disabled="!design" @click="emit('studio', design!)">🛠 {{ $t('Open in Studio') }}</button>
+            <button type="button" class="rk-btn" :disabled="!design || exporting" @click="exp('rbxmx')">⬇ {{ exporting ? $t('Preparing…') : $t('Export .rbxmx') }}</button>
             <button type="button" class="rk-btn" :disabled="!design || exporting" @click="exp('zip')">🗜 {{ $t('Kit (.zip)') }}</button>
             <button type="button" class="rk-btn" :disabled="!design || exporting" @click="exp('json')">🧾 {{ $t('Project .json') }}</button>
           </div>
@@ -187,7 +188,7 @@ import KitReport from './KitReport.vue';
 import { robloxKit, type KitDesign, type KitReport as Report, type MapThemes, type MapCatalogueEntry, type WorldSection, type MapPlan, type WorldLink, type WorldLoadoutItem, type MapEffect } from '@/services/robloxKit.service';
 import { useI18n } from '@/i18n/runtime';
 
-const emit = defineEmits<{ (e: 'guide', d: KitDesign): void }>();
+const emit = defineEmits<{ (e: 'guide', d: KitDesign): void; (e: 'studio', d: KitDesign): void }>();
 const { t } = useI18n();
 
 const themes = shallowRef<MapThemes | null>(null);

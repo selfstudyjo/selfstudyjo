@@ -12,10 +12,11 @@ type AvatarLike = {
     walkToward(name: string | RegExp, o?: { run?: boolean; through?: boolean; cut?: boolean }): Promise<boolean>;
     enterBuilding(): Promise<boolean>; elevator(floor: number): Promise<boolean>;
     camera(mode: 'follow' | 'aerial' | 'interior' | 'orbit'): void;
+    getIn(kind?: string): Promise<boolean>; getOut(): void; drive(to: { x: number; z: number } | string, o?: { fast?: boolean }): Promise<boolean>;
     position(): { x: number; y: number; z: number }; setKeys(on: boolean): void; destroy(): void;
 };
 /** One story action: what the avatar does, and how it is filmed. */
-export interface Shot { do: 'spawn' | 'walk' | 'run' | 'go' | 'enter' | 'elevator' | 'camera' | 'wander'; to?: string; floor?: number; mode?: 'follow' | 'aerial' | 'interior' | 'orbit'; seconds?: number }
+export interface Shot { do: 'spawn' | 'walk' | 'run' | 'go' | 'enter' | 'elevator' | 'camera' | 'wander' | 'getin' | 'getout' | 'drive'; vehicle?: string; to?: string; floor?: number; mode?: 'follow' | 'aerial' | 'interior' | 'orbit'; seconds?: number }
 
 declare global {
     interface Window {
@@ -60,6 +61,9 @@ async function act(e: Entry, shots: Shot[]): Promise<void> {
                 const end = Date.now() + (s.seconds || 4) * 1000;
                 while (Date.now() < end && mine === generation) { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 14, p.z + Math.sin(ang) * 14); }
             } else if (s.do === 'enter') await a.enterBuilding();
+            else if (s.do === 'getin') await a.getIn(s.vehicle);
+            else if (s.do === 'getout') a.getOut();
+            else if (s.do === 'drive') { await a.getIn(s.vehicle); if (s.to) await a.drive(s.to, { fast: true }); }
             else if (s.do === 'elevator') await a.elevator(s.floor || 2);
             { const p = a.position(); log.push(`  @ ${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`); }
             if (s.seconds && s.do !== 'wander') await new Promise((r) => setTimeout(r, s.seconds! * 1000));

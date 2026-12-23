@@ -27,7 +27,7 @@
     <div v-if="opened.has('library')" v-show="activeTool==='library'" class="rk-tabpanel"><RobloxLibrary @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('create')" v-show="activeTool==='create'" class="rk-tabpanel"><RobloxCreateItem @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('maps')" v-show="activeTool==='maps'" class="rk-tabpanel"><RobloxMapBuilder @studio="openStudio" @guide="openGuide" /></div>
-    <div v-if="opened.has('world')" v-show="activeTool==='world'" class="rk-tabpanel"><RobloxWorldBuilder @guide="openGuide" /></div>
+    <div v-if="opened.has('world')" v-show="activeTool==='world'" class="rk-tabpanel"><RobloxWorldBuilder @studio="openStudio" @guide="openGuide" /></div>
     <div v-if="opened.has('guides')" v-show="activeTool==='guides'" class="rk-tabpanel"><RobloxGuides :design="guideDesign" :guide-id="guideId" /></div>
 
     <div v-if="opened.has('fx')" v-show="activeTool==='fx'" class="rk-tabpanel"><RobloxFxLibrary @guide="switchTool('guides')" /></div>

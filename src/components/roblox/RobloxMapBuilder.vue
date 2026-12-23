@@ -167,7 +167,7 @@
             <span>📂 {{ $t('Open a map (.rbxmx or .json)') }}</span>
           </label>
           <div class="rk-actions">
-            <button v-if="!isLibraryMap" type="button" class="rk-btn" :disabled="!design" @click="emit('studio', design!)">🛠 {{ $t('Open in Studio') }}</button>
+            <button type="button" class="rk-btn" :disabled="!design" @click="emit('studio', design!)">🛠 {{ $t('Open in Studio') }}</button>
             <button type="button" class="rk-btn rk-btn--accent" :disabled="!design" @click="emit('guide', design!)">🚀 {{ $t('Publish & earn guide') }}</button>
           </div>
         </section>
