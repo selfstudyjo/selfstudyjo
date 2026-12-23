@@ -1,5 +1,5 @@
 <template>
-  <div ref="rootEl" class="rs" dir="ltr" tabindex="-1" @keydown="onKey">
+  <div ref="rootEl" class="rs" :class="{ 'is-fs': fs.active.value, 'is-overlay': fs.active.value && !fs.native.value }" dir="ltr" tabindex="-1" @keydown="onKey">
     <!-- title + menu -->
     <div class="rs-top">
       <div class="rs-file">
@@ -22,6 +22,9 @@
       </nav>
       <span class="rs-title">{{ project.name }} — Self Study Studio</span>
       <span v-if="playing" class="rs-live">● {{ $t('Running') }}</span>
+      <button type="button" class="rs-topbtn rs-topbtn--play" :disabled="playing" :title="'Play (F5)'" @click="play">▶ Play</button>
+      <button type="button" class="rs-topbtn" :disabled="!playing" :title="'Stop (Shift+F5)'" @click="stop">■ Stop</button>
+      <button type="button" class="rs-topbtn" :aria-pressed="fs.active.value" :title="fs.active.value ? $t('Exit full screen') : $t('Full screen')" @click="fs.toggle()">{{ fs.active.value ? '✕' : '⛶' }}</button>
     </div>
 
     <!-- ribbon -->
@@ -132,6 +135,14 @@
         <div ref="viewEl" class="rs-canvas" @pointerdown="onDown" @pointerup="onUp" />
         <div v-if="!webgl" class="rs-nogl">3D needs WebGL, which this browser has turned off.</div>
         <div class="rs-hud">{{ hud }}</div>
+        <!-- Play: tell the player what to do (typed or spoken); the AI turns it into actions -->
+        <form v-if="playing" class="rs-cmd" @submit.prevent="runCommand()">
+          <input v-model="cmd" class="rs-cmd__in" type="text" maxlength="600" :disabled="cmdBusy"
+                 :placeholder="$t('Tell the player what to do: go to the skyscraper, take the elevator to the top floor, then go up to the roof')" />
+          <button type="button" class="rs-topbtn" :class="{ on: listening }" :title="listening ? $t('Stop and send') : $t('Speak a command')" @click="toggleMic">{{ listening ? '⏹' : '🎤' }}</button>
+          <button type="submit" class="rs-topbtn rs-topbtn--play" :disabled="cmdBusy || !cmd.trim()">{{ cmdBusy ? '…' : $t('Go') }}</button>
+          <span class="rs-cmd__note">{{ cmdNote }}</span>
+        </form>
         <div v-if="busy" class="rs-busy">Working…</div>
       </div>
 
@@ -256,6 +267,10 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, shallowRef,
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { createStage, partMesh, applyTransform, readTransform, hasWebGL, allParts, type Stage } from '@/utils/robloxScene';
+import { useFullscreen } from '@/composables/useFullscreen';
+import { assistantService } from '@/services/assistant.service';
+import { commandPrompt, cleanShots, ruleShots } from '@/utils/avatarCommands';
+import { runShots, type AvatarLike, type EventsLike } from '@/utils/sceneStage';
 import { robloxKit, type KitDesign, type KitPart, type KitScript, type ItemBlueprint, type KitLibraryEntry } from '@/services/robloxKit.service';
 
 const props = defineProps<{ initial?: KitDesign | null }>();
@@ -637,15 +652,75 @@ let playSnap = '';
 let raf = 0;
 // Play puts a player in the place: a blocky avatar on the SpawnLocation (or the ground), moved
 // with W A S D / arrows, Space to jump, Shift to run, the camera following it
-let avatar: { destroy(): void } | null = null;
+let avatar: (AvatarLike & { areas(): Array<{ label: string }> }) | null = null;
+let events: Promise<EventsLike> | null = null;
+const fs = useFullscreen(rootEl);
+// ── commands: "go to the skyscraper, take the elevator to the top floor, then to the roof"
+const cmd = ref('');
+const cmdBusy = ref(false);
+const cmdNote = ref('');
+let cmdGen = 0;
+async function runCommand(text?: string) {
+  const said = (text ?? cmd.value).trim();
+  if (!said || !avatar || !stage) return;
+  const mine = ++cmdGen;
+  cmdBusy.value = true; cmdNote.value = 'Thinking…';
+  const areas = avatar.areas().map((a) => a.label);
+  let shots: ReturnType<typeof cleanShots> = [];
+  try {
+    const ai = assistantService.ask(commandPrompt(said, areas), 700, true, 0.2);
+    const late = new Promise<string>((done) => setTimeout(() => done(''), 9000));
+    shots = cleanShots(await Promise.race([ai, late]));
+  } catch { shots = []; }
+  if (!shots.length) shots = ruleShots(said, areas);
+  cmdBusy.value = false;
+  if (mine !== cmdGen) return;
+  if (!shots.length) { cmdNote.value = 'I did not understand that. Try: go to the skyscraper, take the elevator to the top floor, then go up to the roof.'; return; }
+  cmdNote.value = shots.filter((x) => x.do !== 'camera').map((x) => x.do + (x.to ? ' ' + x.to : x.floor ? ' ' + (x.floor === 99 ? 'top' : x.floor) : x.event ? ' ' + x.event : x.vehicle ? ' ' + x.vehicle : '')).join(' → ');
+  say('Doing: ' + cmdNote.value, 'ok');
+  cmd.value = '';
+  const st = stage;
+  const ev = () => { if (!events) events = import('@/utils/robloxEvents').then((m) => m.worldEvents(st, { world })); return events; };
+  await runShots(avatar, ev, shots, () => mine === cmdGen && playing.value);
+  if (mine === cmdGen) cmdNote.value = 'Done. Keyboard still works: W A S D, Space, Shift, E.';
+}
+// a spoken command: the browser's own speech recognition where it works, else recorded and transcribed
+const listening = ref(false);
+let recorder: MediaRecorder | null = null;
+let speech: any = null;
+async function toggleMic() {
+  if (listening.value) { listening.value = false; speech?.stop(); recorder?.stop(); return; }
+  const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  if (SR && !/Electron/i.test(navigator.userAgent)) {
+    speech = new SR(); speech.lang = document.documentElement.lang || 'en'; speech.interimResults = false;
+    speech.onresult = (e: any) => { const t = e.results?.[0]?.[0]?.transcript || ''; cmd.value = t; void runCommand(t); };
+    speech.onend = () => { listening.value = false; };
+    speech.start(); listening.value = true; cmdNote.value = 'Listening… speak your command.';
+    return;
+  }
+  try {
+    const media = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks: Blob[] = [];
+    recorder = new MediaRecorder(media);
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.onstop = async () => {
+      media.getTracks().forEach((t) => t.stop());
+      cmdNote.value = 'Reading what you said…';
+      const t = await assistantService.transcribe(new Blob(chunks, { type: 'audio/webm' }));
+      if (t) { cmd.value = t; void runCommand(t); } else cmdNote.value = 'Could not hear a command (speech needs the online AI). Type it instead.';
+    };
+    recorder.start(); listening.value = true; cmdNote.value = 'Listening… press ⏹ when you finish.';
+  } catch { cmdNote.value = 'No microphone. Type the command instead.'; }
+}
 let playCam: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 async function spawnPlayer() {
   if (!stage) return;
   const { spawnAvatar } = await import('@/utils/robloxAvatar');
   if (!playing.value || !stage) return;
   playCam = { pos: stage.camera.position.clone(), target: stage.controls.target.clone() };
-  avatar = spawnAvatar(stage, { world });
+  avatar = spawnAvatar(stage, { world }) as unknown as typeof avatar;
   viewEl.value?.focus();
+  cmdNote.value = 'W A S D / arrows to walk, Space jump, Shift run, E get in a vehicle - or tell the player what to do.';
 }
 /** A place needs somewhere to start: a SpawnLocation is added (and kept) when there is none. */
 function ensureSpawn() {
@@ -694,7 +769,9 @@ function stop() {
   if (!playing.value) return;
   cancelAnimationFrame(raf);
   playing.value = false;
+  cmdGen++;
   if (avatar) { avatar.destroy(); avatar = null; }
+  if (events) { events.then((e) => e.destroy()).catch(() => undefined); events = null; }
   if (playCam && stage) { stage.camera.position.copy(playCam.pos); stage.controls.target.copy(playCam.target); stage.controls.update(); playCam = null; }
   restore(playSnap);
   say('Stopped - the scene is back to how it was before Play.');
@@ -791,7 +868,16 @@ onMounted(async () => {
   robloxKit.catalogue().then((c) => { blueprints.value = c.items; }).catch(() => say('Toolbox unavailable: the Roblox service did not answer.', 'warn'));
   searchLibrary(false);
 });
-watch(() => props.initial, (d) => { if (d) { addDesign(d); touch(); stage?.frame(world); say(`Opened ${d.name}`, 'ok'); } });
+// opening a map or world from Maps / World Builder REPLACES what Studio holds (a clean place to play)
+watch(() => props.initial, (d) => {
+  if (!d) return;
+  if (playing.value) stop();
+  project.name = (d.name || 'Place1').slice(0, 60); project.parts = []; project.models = []; project.scripts = [];
+  sel.value = null;
+  delete world.userData.areas;
+  addDesign(d); touch(); stage?.frame(world);
+  say(`Opened ${d.name}. Press ▶ Play to walk in it.`, 'ok');
+});
 onBeforeUnmount(() => { cancelAnimationFrame(raf); avatar?.destroy(); avatar = null; saveLocal(false); gizmo?.dispose(); stage?.destroy(); });
 </script>
 
@@ -839,6 +925,15 @@ onBeforeUnmount(() => { cancelAnimationFrame(raf); avatar?.destroy(); avatar = n
 .rs-body.no-side { grid-template-columns: clamp(150px, 16%, 220px) minmax(0, 1fr); }
 .rs-body.no-box.no-side { grid-template-columns: minmax(0, 1fr); }
 .rs-view { position: relative; min-width: 0; min-height: 0; }
+.rs-topbtn { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.9rem; padding: 0.15rem 0.7rem; border-radius: 6px; border: 1px solid var(--rs-line); background: #333337; color: var(--rs-ink); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.rs-topbtn:disabled { opacity: 0.45; cursor: default; }
+.rs-topbtn.on { background: #b71c1c; border-color: #e57373; }
+.rs-topbtn--play { background: #1b5e20; border-color: #43a047; color: #e8f5e9; }
+.rs-cmd { position: absolute; inset-inline: 8px; top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.4rem; border-radius: 8px; background: rgb(20 20 22 / 0.82); z-index: 3; }
+.rs-cmd__in { flex: 1 1 16rem; min-width: 0; min-height: 2rem; padding: 0.3rem 0.6rem; border-radius: 6px; border: 1px solid var(--rs-line); background: #1e1e1e; color: var(--rs-ink); }
+.rs-cmd__note { flex: 1 1 100%; color: var(--rs-dim); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.rs.is-fs { height: 100dvh; max-height: none; border-radius: 0; }
+.rs.is-overlay { position: fixed; inset: 0; z-index: 2147483000; }
 .rs-canvas { position: absolute; inset: 0; }
 .rs-hud { position: absolute; left: 8px; bottom: 8px; padding: 0.15rem 0.5rem; border-radius: 5px; background: rgb(0 0 0 / 0.55); pointer-events: none; }
 .rs-hud:empty { display: none; }

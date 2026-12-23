@@ -66,12 +66,15 @@
         <div v-if="readyLoading && !ready.length" class="rk-skel" />
         <p v-else class="rk-muted">{{ $t('{v0} maps', { v0: ready.length }) }}</p>
         <div class="rk-libgrid" role="listbox" :aria-label="$t('Ready-made maps')">
-          <button v-for="m in ready" :key="m.id" type="button" role="option" class="rk-libcard" :aria-selected="picked?.id === m.id"
-                  :class="{ 'is-on': picked?.id === m.id }" :title="m.description" @click="openReady(m)">
-            <span class="rk-libcard__icon">{{ m.icon }}</span>
-            <span class="rk-libcard__name">{{ m.name }}</span>
-            <span class="rk-libcard__meta">{{ m.theme_name }} · {{ $t(sizeLabel(m.size)) }} · {{ m.grid }}</span>
-          </button>
+          <div v-for="m in ready" :key="m.id" class="rk-libcardwrap">
+            <button type="button" role="option" class="rk-libcard" :aria-selected="picked?.id === m.id"
+                    :class="{ 'is-on': picked?.id === m.id }" :title="m.description" @click="openReady(m)">
+              <span class="rk-libcard__icon">{{ m.icon }}</span>
+              <span class="rk-libcard__name">{{ m.name }}</span>
+              <span class="rk-libcard__meta">{{ m.theme_name }} · {{ $t(sizeLabel(m.size)) }} · {{ m.grid }}</span>
+            </button>
+            <button type="button" class="rk-libcard__studio" :disabled="busy" :title="$t('Open in Studio')" @click="openReadyInStudio(m)">🛠 {{ $t('Open in Studio') }}</button>
+          </div>
         </div>
       </section>
 
@@ -127,6 +130,7 @@
             <h2 class="rk-title">{{ design?.name || $t('Map Builder') }}</h2>
             <p class="rk-muted">{{ design?.description }}</p>
           </div>
+          <button v-if="design" type="button" class="rk-btn rk-btn--primary rk-studiobtn" @click="emit('studio', design!)">🛠 {{ $t('Open in Studio') }}</button>
           <div class="rk-stats" v-if="design">
             <span class="rk-pill">{{ $t('{v0} parts', { v0: report?.parts ?? '…' }) }}</span>
             <span class="rk-pill">{{ $t('built in {v0} ms', { v0: design.meta.build_ms }) }}</span>
@@ -281,6 +285,12 @@ async function loadReady() {
 }
 let qTimer = 0;
 function queueReady() { clearTimeout(qTimer); qTimer = window.setTimeout(loadReady, 300); }
+/** A ready-made map straight into Studio (it replaces what Studio holds). */
+async function openReadyInStudio(m: MapCatalogueEntry) {
+  if (design.value && picked.value?.id === m.id) { emit('studio', design.value); return; }
+  await openReady(m);
+  if (design.value && picked.value?.id === m.id) emit('studio', design.value);
+}
 async function openReady(m: MapCatalogueEntry) {
   picked.value = m;
   const mine = ++ticket;

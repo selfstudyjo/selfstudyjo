@@ -69,12 +69,15 @@
           <input v-model="rq" class="rk-input" type="search" maxlength="80" :placeholder="$t('Search: fort, island, frost...')" @input="queueReady" />
           <p v-if="readyError" class="rk-error">{{ readyError }} <button class="rk-link" @click="loadReady">{{ $t('Retry') }}</button></p>
           <div class="rk-libgrid wb-lib" role="listbox" :aria-label="$t('Ready-made maps')">
-            <button v-for="m in ready" :key="m.id" type="button" role="option" :aria-selected="false" class="rk-libcard" :title="m.description"
-                    :disabled="full" @click="add({ map_id: m.id, label: m.name })">
-              <span class="rk-libcard__icon">{{ m.icon }}</span>
-              <span class="rk-libcard__name">{{ m.name }}</span>
-              <span class="rk-libcard__meta">{{ m.theme_name }} · {{ $t(sizeLabel(m.size)) }}</span>
-            </button>
+            <div v-for="m in ready" :key="m.id" class="rk-libcardwrap">
+              <button type="button" role="option" :aria-selected="false" class="rk-libcard" :title="m.description"
+                      :disabled="full" @click="add({ map_id: m.id, label: m.name })">
+                <span class="rk-libcard__icon">{{ m.icon }}</span>
+                <span class="rk-libcard__name">{{ m.name }}</span>
+                <span class="rk-libcard__meta">{{ m.theme_name }} · {{ $t(sizeLabel(m.size)) }}</span>
+              </button>
+              <button type="button" class="rk-libcard__studio" :disabled="busy" :title="$t('Open in Studio')" @click="mapInStudio(m)">🛠 {{ $t('Open in Studio') }}</button>
+            </div>
           </div>
         </template>
         <template v-else-if="addMode === 'custom'">
@@ -147,6 +150,7 @@
             <h2 class="rk-title">{{ design?.name || $t('World Builder') }}</h2>
             <p class="rk-muted">{{ design?.description }}</p>
           </div>
+          <button v-if="design" type="button" class="rk-btn rk-btn--primary rk-studiobtn" @click="emit('studio', design!)">🛠 {{ $t('Open in Studio') }}</button>
           <div v-if="design" class="rk-stats">
             <span class="rk-pill">{{ $t('{v0} sub-maps', { v0: design.meta.sections?.length || 0 }) }}</span>
             <span class="rk-pill">{{ $t('{v0} parts', { v0: design.meta.parts ?? report?.parts ?? '…' }) }}</span>
@@ -359,6 +363,13 @@ async function loadReady() {
   readyError.value = '';
   try { ready.value = (await robloxKit.mapLibrary(rq.value.trim())).maps; }
   catch (e: any) { readyError.value = t('Could not reach the Roblox service.') + ' ' + (e?.message || ''); }
+}
+/** One ready-made map on its own, straight into Studio. */
+async function mapInStudio(m: MapCatalogueEntry) {
+  busy.value = true; busyText.value = t('Building {v0}…', { v0: m.name });
+  try { const res = await robloxKit.mapLibraryItem(m.id); emit('studio', res.design); }
+  catch (e: any) { error.value = t('Could not open that map:') + ' ' + (e?.message || e); }
+  finally { busy.value = false; }
 }
 function ensureReady() { if (!ready.value.length) loadReady(); }
 let qTimer = 0;

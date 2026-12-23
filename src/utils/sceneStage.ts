@@ -7,7 +7,7 @@
  * It changes nothing that is saved: the avatar exists only while the video is recorded.
  */
 interface StageLike { setAutoRotate(on: boolean): void; hasContent(): boolean; frame(): void; destroy(): void }
-type AvatarLike = {
+export type AvatarLike = {
     walkTo(x: number, z: number, o?: { run?: boolean; through?: boolean }): Promise<boolean>;
     walkToward(name: string | RegExp, o?: { run?: boolean; through?: boolean; cut?: boolean }): Promise<boolean>;
     enterBuilding(): Promise<boolean>; elevator(floor: number): Promise<boolean>;
@@ -17,7 +17,7 @@ type AvatarLike = {
     position(): { x: number; y: number; z: number }; setKeys(on: boolean): void; destroy(): void;
 };
 type CamMode = 'follow' | 'aerial' | 'interior' | 'orbit' | 'side' | 'pov' | 'wide';
-type EventsLike = { play(kind: 'missile' | 'tornado' | 'earthquake' | 'storm' | 'fire', o?: { at?: { x: number; z: number }; seconds?: number; radius?: number }): Promise<void>; crowd(n: number, around: { x: number; z: number }, r?: number): void; destroy(): void };
+export type EventsLike = { play(kind: 'missile' | 'tornado' | 'earthquake' | 'storm' | 'fire', o?: { at?: { x: number; z: number }; seconds?: number; radius?: number }): Promise<void>; crowd(n: number, around: { x: number; z: number }, r?: number): void; destroy(): void };
 /** One story action: what the avatar does, and how it is filmed. */
 export interface Shot {
     do: 'spawn' | 'walk' | 'run' | 'go' | 'enter' | 'elevator' | 'camera' | 'wander' | 'getin' | 'getout' | 'drive' | 'start' | 'roof' | 'event' | 'crowd' | 'wait';
@@ -46,6 +46,51 @@ const PLACES: Record<string, RegExp> = {
     road: /^(Road|Street|Lane)/i, park: /^(Grass|Bench|Fountain)/i, house: /^(Wall|Roof|Door)/i, water: /^(Water|Pier|Dock)/i,
 };
 
+/**
+ * Act shots out with an avatar (the director's stories, and the commands typed or spoken in
+ * Studio's Play). alive() turns false when newer shots take the avatar over.
+ */
+export async function runShots(a: AvatarLike, events: () => Promise<EventsLike> | null, shots: Shot[], alive: () => boolean = () => true, note: (s: string) => void = () => undefined): Promise<void> {
+    a.finishTravel();   // a journey the last beat started has arrived by now
+    for (const s of shots) {
+        if (!alive()) return;
+        note(`${s.do}${s.to ? ' ' + s.to : ''}${s.floor ? ' ' + s.floor : ''}`);
+        if (s.do === 'camera' && s.mode) a.camera(s.mode);
+        else if (s.do === 'go' || s.do === 'walk' || s.do === 'run') {
+            const re = PLACES[s.to || ''] || (s.to ? new RegExp(s.to.replace(/[^\w ]/g, ''), 'i') : null);
+            if (re) await a.walkToward(re, { run: s.do === 'run', cut: true });
+            else { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 24, p.z + Math.sin(ang) * 24, { run: s.do === 'run' }); }
+        } else if (s.do === 'wander') {
+            const end = Date.now() + (s.seconds || 4) * 1000;
+            while (Date.now() < end && alive()) { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 14, p.z + Math.sin(ang) * 14); }
+        } else if (s.do === 'enter') await a.enterBuilding();
+        else if (s.do === 'getin') await a.getIn(s.vehicle);
+        else if (s.do === 'getout') a.getOut();
+        else if (s.do === 'drive') { await a.getIn(s.vehicle); if (s.to) await a.drive(s.to, { fast: true }); }
+        else if (s.do === 'elevator') await a.elevator(s.floor || 2);
+        else if (s.do === 'start') a.toArea(s.area || 0);
+        else if (s.do === 'roof') a.roof();
+        else if (s.do === 'wait') await new Promise((r) => setTimeout(r, (s.seconds || 1) * 1000));
+        else if (s.do === 'event' || s.do === 'crowd') {
+            const pe = events(); if (!pe) continue;
+            const ev = await pe;
+            const area = s.area != null ? a.areas()[s.area] : null;
+            const p = a.position();
+            const at = area ? { x: area.x, z: area.z } : { x: p.x + 50, z: p.z + 50 };
+            if (s.do === 'crowd') ev.crowd(s.n || 12, area ? at : { x: p.x, z: p.z }, 45);
+            else {
+                const radius = s.radius || (s.event === 'tornado' ? 60 : 120);
+                a.watch(at, radius);   // the camera looks at the event, not at the hero's back
+                const run = ev.play((s.event || 'missile') as 'missile', { at, seconds: s.seconds, radius });
+                if (s.wait) await run;
+                continue;   // its seconds are the event's own length, not a pause
+            }
+        }
+        { const p = a.position(); note(`  @ ${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`); }
+        if (s.seconds && s.do !== 'wander') await new Promise((r) => setTimeout(r, s.seconds! * 1000));
+    }
+}
+
 async function act(e: Entry, shots: Shot[]): Promise<void> {
     if (!e.spawn) return;
     // a new beat takes the avatar over: the previous beat's remaining shots are dropped
@@ -55,44 +100,8 @@ async function act(e: Entry, shots: Shot[]): Promise<void> {
         if (!e.avatar) e.avatar = e.spawn();
         const a = await e.avatar;
         a.setKeys(false);
-        a.finishTravel();   // a journey the last beat started has arrived by now
-        for (const s of shots) {
-            if (mine !== generation) return;
-            log.push(`${s.do}${s.to ? ' ' + s.to : ''}${s.floor ? ' ' + s.floor : ''}`);
-            if (s.do === 'camera' && s.mode) a.camera(s.mode);
-            else if (s.do === 'go' || s.do === 'walk' || s.do === 'run') {
-                const re = PLACES[s.to || ''] || (s.to ? new RegExp(s.to.replace(/[^\w ]/g, ''), 'i') : null);
-                if (re) await a.walkToward(re, { run: s.do === 'run', cut: true });
-                else { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 24, p.z + Math.sin(ang) * 24, { run: s.do === 'run' }); }
-            } else if (s.do === 'wander') {
-                const end = Date.now() + (s.seconds || 4) * 1000;
-                while (Date.now() < end && mine === generation) { const p = a.position(); const ang = Math.random() * Math.PI * 2; await a.walkTo(p.x + Math.cos(ang) * 14, p.z + Math.sin(ang) * 14); }
-            } else if (s.do === 'enter') await a.enterBuilding();
-            else if (s.do === 'getin') await a.getIn(s.vehicle);
-            else if (s.do === 'getout') a.getOut();
-            else if (s.do === 'drive') { await a.getIn(s.vehicle); if (s.to) await a.drive(s.to, { fast: true }); }
-            else if (s.do === 'elevator') await a.elevator(s.floor || 2);
-            else if (s.do === 'start') a.toArea(s.area || 0);
-            else if (s.do === 'roof') a.roof();
-            else if (s.do === 'wait') await new Promise((r) => setTimeout(r, (s.seconds || 1) * 1000));
-            else if ((s.do === 'event' || s.do === 'crowd') && e.makeEvents) {
-                if (!e.events) e.events = e.makeEvents();
-                const ev = await e.events;
-                const area = s.area != null ? a.areas()[s.area] : null;
-                const p = a.position();
-                const at = area ? { x: area.x, z: area.z } : { x: p.x + 50, z: p.z + 50 };
-                if (s.do === 'crowd') ev.crowd(s.n || 12, area ? at : { x: p.x, z: p.z }, 45);
-                else {
-                    const radius = s.radius || (s.event === 'tornado' ? 60 : 120);
-                    a.watch(at, radius);   // the camera looks at the event, not at the hero's back
-                    const run = ev.play((s.event || 'missile') as 'missile', { at, seconds: s.seconds, radius });
-                    if (s.wait) await run;
-                    continue;   // its seconds are the event's own length, not a pause
-                }
-            }
-            { const p = a.position(); log.push(`  @ ${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)}`); }
-            if (s.seconds && s.do !== 'wander') await new Promise((r) => setTimeout(r, s.seconds! * 1000));
-        }
+        const events = () => { if (!e.makeEvents) return null; if (!e.events) e.events = e.makeEvents(); return e.events; };
+        await runShots(a, events, shots, () => mine === generation, (x) => log.push(x));
     } finally { if (mine === generation) busy = false; }
 }
 
