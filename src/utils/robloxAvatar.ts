@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import type { Stage } from './robloxScene';
 
-export type CameraMode = 'follow' | 'aerial' | 'interior' | 'orbit';
+export type CameraMode = 'follow' | 'aerial' | 'interior' | 'orbit' | 'side' | 'pov' | 'wide';
 export interface Avatar {
   readonly group: THREE.Group;
   position(): THREE.Vector3;
@@ -32,6 +32,14 @@ export interface Avatar {
   drive(to: { x: number; z: number } | string, opts?: { fast?: boolean }): Promise<boolean>;
   /** The world's sub-maps (World Builder): label and centre. */
   areas(): Array<{ label: string; x: number; z: number; w: number; l: number }>;
+  /** Film an event at a point: the camera stands back and up, the hero in the foreground. */
+  watch(at: { x: number; z: number }, radius?: number): void;
+  /** A journey still under way ends at once at its destination (the next beat of a story starts there). */
+  finishTravel(): void;
+  /** Put the avatar on open ground in sub-map n (0 = the first place the story names). */
+  toArea(n: number): void;
+  /** Out onto the roof of the building the avatar is in. */
+  roof(): void;
   setKeys(on: boolean): void;
   /** Re-read the world's parts (after it changed). */
   refresh(): void;
@@ -122,7 +130,7 @@ class World {
 }
 
 /** The blocky character: origin at the feet, facing +Z. */
-function buildFigure(): { group: THREE.Group; limbs: Record<'la' | 'ra' | 'll' | 'rl', THREE.Object3D> } {
+export function buildFigure(): { group: THREE.Group; limbs: Record<'la' | 'ra' | 'll' | 'rl', THREE.Object3D> } {
   const g = new THREE.Group();
   g.name = '__avatar';
   const mat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 });
@@ -305,7 +313,8 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   };
 
   // ---- camera
-  let mode: CameraMode = 'follow';
+  let mode: CameraMode | 'watch' = 'follow';
+  let watching = { x: 0, z: 0, r: 60 };
   const saved = { min: controls.minDistance, max: controls.maxDistance, rot: controls.autoRotate, pan: controls.enablePan };
   const head = () => new THREE.Vector3(group.position.x, group.position.y + 4.4, group.position.z);
   const forward = () => new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
@@ -355,6 +364,15 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       const k = 1 - Math.exp(-dt * 3);
       let want: THREE.Vector3; let look = h;
       if (mode === 'aerial') want = h.clone().add(forward().multiplyScalar(-26)).add(new THREE.Vector3(14, 62, 0));
+      else if (mode === 'watch') {
+        // from behind the hero, up high, looking at what happens (the event fills the frame)
+        const away = new THREE.Vector3(h.x - watching.x, 0, h.z - watching.z); if (away.lengthSq() < 1) away.set(1, 0, 1); away.normalize();
+        want = new THREE.Vector3(watching.x, 0, watching.z).add(away.multiplyScalar(watching.r * 2.4)).add(new THREE.Vector3(0, Math.max(h.y, 0) + watching.r * 0.9 + 25, 0));
+        look = new THREE.Vector3(watching.x, watching.r * 0.35, watching.z);
+      }
+      else if (mode === 'side') { want = h.clone().add(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(driving ? driving.len + 10 : 14)).add(new THREE.Vector3(0, 2, 0)); }
+      else if (mode === 'pov') { want = h.clone().add(forward().multiplyScalar(0.8)); look = h.clone().add(forward().multiplyScalar(25)).add(new THREE.Vector3(0, -2, 0)); }
+      else if (mode === 'wide') { want = h.clone().add(forward().multiplyScalar(-70)).add(new THREE.Vector3(30, 45, 0)); }
       else if (mode === 'interior') { want = h.clone().add(forward().multiplyScalar(-9)).add(new THREE.Vector3(1.6, 2.6, 0)); look = h.clone().add(forward().multiplyScalar(8)).add(new THREE.Vector3(0, -1.2, 0)); }
       else want = camera.position.clone();
       if (mode !== 'orbit') camera.position.lerp(want, k);
@@ -617,6 +635,7 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
     async drive(to, o = {}) {
       if (!driving && !(await avatar.getIn())) return false;
       let x: number, z: number;
+      if (typeof to === 'string' && /^#\d+$/.test(to)) { const a = avatar.areas()[Number(to.slice(1))]; to = a ? { x: a.x, z: a.z } : to; }
       if (typeof to === 'string') {
         const a = avatar.areas().find((r) => r.label.toLowerCase().includes(to.toLowerCase()) || to.toLowerCase().includes(r.label.toLowerCase()));
         // not a sub-map by that name: the farthest sub-map (a journey), else straight on down the road
@@ -632,7 +651,41 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       for (const r of roots()) { const a = r.userData && r.userData.areas; if (Array.isArray(a) && a.length) return a; }
       return [];
     },
+    watch(at, radius = 60) { watching = { x: at.x, z: at.z, r: radius }; mode = 'watch'; controls.autoRotate = false; },
+    finishTravel() {
+      if (!driving || !driveTo) return;
+      const v = driving; const r = driveTo; driveTo = null;
+      const last = r.route[r.route.length - 2] || r.route[0] || r;
+      const dx = r.x - last.x, dz = r.z - last.z;
+      v.yaw = Math.abs(dx) + Math.abs(dz) > 0.1 ? Math.atan2(-dx, -dz) : v.yaw;
+      v.pos.x = last.x; v.pos.z = last.z; v.speed = 0;
+      const g = world.floorAt(v.pos.x, v.pos.z, 999, 1.5); if (g > -Infinity && v.kind !== 'boat') v.pos.y = g;
+      placeVehicle(v);
+      r.done(true);
+    },
+    toArea(n) {
+      const a = avatar.areas()[n];
+      if (!a) return;
+      for (let r = 0; r < 160; r += 5) for (let k = 0; k < 12; k++) {
+        const x = a.x + Math.cos(k * 0.52) * r, z = a.z + Math.sin(k * 0.52) * r;
+        const y = world.floorAt(x, z, 2);
+        if (y > -Infinity && !world.blocked(x, z, y) && world.floorAt(x, z, 999) <= y + STEP) { avatar.teleport(x, z, y); return; }
+      }
+      avatar.teleport(a.x, a.z);
+    },
+    roof() {
+      const p = group.position;
+      let top: Solid | null = null;
+      for (const sd of world.near(p.x, p.z, 16)) {
+        const b = sd.box;
+        if (p.x < b.min.x - 16 || p.x > b.max.x + 16 || p.z < b.min.z - 16 || p.z > b.max.z + 16 || b.max.y < p.y) continue;
+        if (b.max.x - b.min.x < 6 || b.max.z - b.min.z < 6) continue;   // a slab or a roof, not an antenna
+        if (!top || b.max.y > top.box.max.y) top = sd;
+      }
+      if (top) { const c = top.box.getCenter(new THREE.Vector3()); avatar.teleport(c.x, c.z, top.box.max.y); }
+    },
     camera(m) {
+      group.visible = m !== 'pov';
       mode = m;
       controls.autoRotate = m === 'orbit';
       if (m === 'orbit') { controls.autoRotateSpeed = 1.4; controls.target.copy(head()); }

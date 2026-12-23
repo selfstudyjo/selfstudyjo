@@ -311,7 +311,8 @@ export function createStage(host: HTMLElement, opts: { baseplate?: number; sky?:
       renderer.domElement.remove();
     },
   };
-  registerStage(stage, (speed: number) => { controls.autoRotateSpeed = speed; }, () => import('./robloxAvatar').then((m) => m.spawnAvatar(stage)));
+  registerStage(stage, (speed: number) => { controls.autoRotateSpeed = speed; }, () => import('./robloxAvatar').then((m) => m.spawnAvatar(stage)),
+    () => import('./robloxEvents').then((m) => m.worldEvents(stage)));
   return stage;
 }
 
