@@ -19,9 +19,11 @@ export interface Avatar {
   teleport(x: number, z: number, y?: number): void;
   walkTo(x: number, z: number, opts?: { run?: boolean; through?: boolean }): Promise<boolean>;
   /** Walk to the nearest part whose name matches (a door, a car, a tree). */
-  walkToward(name: string | RegExp, opts?: { run?: boolean; through?: boolean; cut?: boolean }): Promise<boolean>;
+  walkToward(name: string | RegExp, opts?: { run?: boolean; through?: boolean; cut?: boolean; tall?: boolean }): Promise<boolean>;
+  /** Closer (k < 1) or farther (k > 1) shots, 1 = normal. */
+  zoom(k: number): void;
   /** Walk in through the nearest building's door. */
-  enterBuilding(): Promise<boolean>;
+  enterBuilding(tall?: boolean): Promise<boolean>;
   /** Ride the nearest building's elevator to a floor (1 = ground floor). */
   elevator(floor: number): Promise<boolean>;
   camera(mode: CameraMode): void;
@@ -54,6 +56,8 @@ const RUN = 28;
 const GRAVITY = 196.2;     // Roblox's workspace gravity
 const JUMP = 50;
 const CELL = 8;
+const PASSABLE = /^(SlideL|SlideR|Door|FrontDoor|BackDoor|HallDoor|CarDoor|Entrance|Gate|DoorL|DoorR)/i;
+const NAV = 2.5;           // studs per cell of the walking map
 const LIFT = 22;           // studs/s an elevator rises
 
 interface Solid { box: THREE.Box3; name: string; mesh: THREE.Mesh }
@@ -109,9 +113,10 @@ class World {
     }
     return f;
   }
-  /** Does a body standing at (x, y, z) overlap a wall? */
+  /** Does a body standing at (x, y, z) overlap a wall? (A door is not a wall: it opens.) */
   blocked(x: number, z: number, y: number): boolean {
     for (const s of this.near(x, z, RADIUS)) {
+      if (PASSABLE.test(s.name)) continue;
       const b = s.box;
       if (x + RADIUS <= b.min.x || x - RADIUS >= b.max.x || z + RADIUS <= b.min.z || z - RADIUS >= b.max.z) continue;
       if (b.max.y > y + STEP && b.min.y < y + HEIGHT - 0.3) return true;
@@ -182,6 +187,82 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   const vehicleKeys = new Set(vehicles.map((v) => v.key));
   const world = new World(roots(), group, (m) => vehicleKeys.has(m.userData.model));
   let driving: Vehicle | null = null;
+  // ---- the walking map: a grid over the ground level (streets, sidewalks, squares, lobbies through
+  // their doors), each cell walkable or not and its height; A* on it, then the corners that a
+  // straight line can skip are dropped (string pulling). Built once per world, on the first walk.
+  let nav: null | { x0: number; z0: number; nx: number; nz: number; cell: number; ok: Uint8Array; h: Float32Array } = null;
+  const navGrid = () => {
+    if (nav) return nav;
+    const all = new THREE.Box3();
+    for (const sd of world.solids) { const b = sd.box; if (sd.mesh.name !== '__baseplate' && (b.max.x - b.min.x) < 1500 && (b.max.z - b.min.z) < 1500) all.union(b); }
+    if (all.isEmpty()) all.set(new THREE.Vector3(-100, 0, -100), new THREE.Vector3(100, 1, 100));
+    let cell = NAV;
+    const span = Math.max(all.max.x - all.min.x, all.max.z - all.min.z) + 40;
+    if (span / cell > 600) cell = span / 600;   // big worlds: a coarser map, same speed
+    const x0 = all.min.x - 20, z0 = all.min.z - 20;
+    const nx = Math.ceil((all.max.x - all.min.x + 40) / cell), nz = Math.ceil((all.max.z - all.min.z + 40) / cell);
+    const ok = new Uint8Array(nx * nz), h = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const x = x0 + i * cell, z = z0 + j * cell;
+      const y = world.floorAt(x, z, 4, 0.4);
+      if (y === -Infinity || y > 6.5) continue;
+      if (world.blocked(x, z, y)) continue;
+      ok[j * nx + i] = 1; h[j * nx + i] = y;
+    }
+    nav = { x0, z0, nx, nz, cell, ok, h };
+    return nav;
+  };
+  const navPath = (fx: number, fz: number, tx: number, tz: number): Array<{ x: number; z: number }> | null => {
+    const g = navGrid(); const { nx, nz, cell } = g;
+    const idx = (x: number, z: number) => [Math.round((x - g.x0) / cell), Math.round((z - g.z0) / cell)] as const;
+    const snap = (x: number, z: number): number => {
+      const [ci, cj] = idx(x, z);
+      for (let r = 0; r < 14; r++) for (let di = -r; di <= r; di++) for (const dj of r ? [-r, r] : [0]) for (const [i, j] of [[ci + di, cj + dj], [ci + dj, cj + di]] as const) {
+        if (i >= 0 && j >= 0 && i < nx && j < nz && g.ok[j * nx + i]) return j * nx + i;
+      }
+      return -1;
+    };
+    const a = snap(fx, fz), b = snap(tx, tz);
+    if (a < 0 || b < 0) return null;
+    const bx = b % nx, bz = (b / nx) | 0;
+    const cost = new Float32Array(nx * nz).fill(Infinity); const from = new Int32Array(nx * nz).fill(-1);
+    const heap: number[] = []; const pri: number[] = [];
+    const push = (k: number, p: number) => { heap.push(k); pri.push(p); let i = heap.length - 1; while (i > 0) { const q = (i - 1) >> 1; if (pri[q]! <= pri[i]!) break; [heap[q], heap[i]] = [heap[i]!, heap[q]!]; [pri[q], pri[i]] = [pri[i]!, pri[q]!]; i = q; } };
+    const pop = () => { const top = heap[0]!; const lk = heap.pop()!, lp = pri.pop()!; if (heap.length) { heap[0] = lk; pri[0] = lp; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && pri[l]! < pri[m]!) m = l; if (r < heap.length && pri[r]! < pri[m]!) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i]!, heap[m]!]; [pri[m], pri[i]] = [pri[i]!, pri[m]!]; i = m; } } return top; };
+    cost[a] = 0; push(a, 0);
+    let n = 0;
+    while (heap.length && n++ < 600000) {
+      const k = pop(); if (k === b) break;
+      const i = k % nx, j = (k / nx) | 0;
+      for (const [di, dj, w] of [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]] as const) {
+        const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue;
+        const nk = nj * nx + ni; if (!g.ok[nk]) continue;
+        if (di && dj && (!g.ok[j * nx + ni] || !g.ok[nj * nx + i])) continue;   // no corner cutting past a wall
+        if (Math.abs(g.h[nk]! - g.h[k]!) > STEP) continue;                     // a wall top, not a step
+        const c = cost[k]! + w;
+        if (c < cost[nk]!) { cost[nk] = c; from[nk] = k; const ddx = Math.abs(bx - ni), ddz = Math.abs(bz - nj); push(nk, c + Math.max(ddx, ddz) + 0.414 * Math.min(ddx, ddz)); }
+      }
+    }
+    if (a !== b && from[b]! < 0) return null;
+    const cells: number[] = []; for (let k = b; k >= 0; k = from[k]!) { cells.push(k); if (k === a) break; }
+    cells.reverse();
+    const pt = (k: number) => ({ x: g.x0 + (k % nx) * cell, z: g.z0 + ((k / nx) | 0) * cell });
+    // string pulling: from each kept point, the farthest point a straight walk reaches
+    const clear = (p: { x: number; z: number }, q: { x: number; z: number }) => {
+      const d = Math.hypot(q.x - p.x, q.z - p.z); const steps = Math.ceil(d / (cell * 0.5));
+      for (let t = 1; t < steps; t++) { const [i, j] = idx(p.x + (q.x - p.x) * t / steps, p.z + (q.z - p.z) * t / steps); if (i < 0 || j < 0 || i >= nx || j >= nz || !g.ok[j * nx + i]) return false; }
+      return true;
+    };
+    const out: Array<{ x: number; z: number }> = [];
+    let i = 0;
+    while (i < cells.length - 1) {
+      let j = cells.length - 1;
+      while (j > i + 1 && !clear(pt(cells[i]!), pt(cells[j]!))) j = Math.max(i + 1, Math.floor((i + j) / 2) === j ? j - 1 : j - Math.max(1, Math.floor((j - i) / 4)));
+      out.push(pt(cells[j]!)); i = j;
+    }
+    out.push({ x: tx, z: tz });
+    return out;
+  };
   // ---- roads: a 4-stud grid over the map's road parts (Road*, Link*, Bridge*, Ramp*, Runway*), and A* on it,
   // so a car follows the streets and the roads that join one city to the next instead of driving through walls
   const RC = 4;
@@ -239,7 +320,6 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       const turn = prev != null && next != null && (k - prev !== next - k);
       if (q === cells.length - 1 || q % 10 === 0 || turn) pts.push({ x: g.x0 + (k % g.nx) * RC, z: g.z0 + Math.floor(k / g.nx) * RC });
     }
-    pts.push({ x: tx, z: tz });
     return pts;
   };
   const vForward = (v: Vehicle) => new THREE.Vector3(-Math.sin(v.yaw), 0, -Math.cos(v.yaw));   // the kit builds vehicles facing -Z
@@ -298,7 +378,7 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   window.addEventListener('blur', blur);
 
   // ---- automatic walking (the video director)
-  let auto: null | { x: number; z: number; run: boolean; through: boolean; done: (ok: boolean) => void; best: number; since: number; detour?: { x: number; z: number; t: number } } = null;
+  let auto: null | { x: number; z: number; run: boolean; through: boolean; done: (ok: boolean) => void; best: number; since: number; detour?: { x: number; z: number; t: number }; route?: Array<{ x: number; z: number }> } = null;
   /** A free direction around an obstacle: the first angle off the goal with 7 clear studs. */
   const detourFrom = (gx: number, gz: number): { x: number; z: number } | null => {
     const p = group.position;
@@ -315,6 +395,7 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   // ---- camera
   let mode: CameraMode | 'watch' = 'follow';
   let watching = { x: 0, z: 0, r: 60 };
+  let zoomK = 1;
   const saved = { min: controls.minDistance, max: controls.maxDistance, rot: controls.autoRotate, pan: controls.enablePan };
   const head = () => new THREE.Vector3(group.position.x, group.position.y + 4.4, group.position.z);
   const forward = () => new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
@@ -354,7 +435,7 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
     if (mode === 'follow' && driving && auto === null && (driveTo || !keysOn)) {
       // a chase camera behind the vehicle being driven by the director
       const v = driving; const fw = vForward(v);
-      const want = h.clone().add(fw.clone().multiplyScalar(-(v.len + 12))).add(new THREE.Vector3(0, v.kind === 'car' ? 6 : 10, 0));
+      const want = h.clone().add(fw.clone().multiplyScalar(-(v.len + 12) * zoomK)).add(new THREE.Vector3(0, (v.kind === 'car' ? 6 : 10) * zoomK, 0));
       camera.position.lerp(want, 1 - Math.exp(-dt * 2.5));
       controls.target.lerp(h.clone().add(fw.multiplyScalar(8)), 1 - Math.exp(-dt * 4));
     } else if (mode === 'follow') {
@@ -367,7 +448,7 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       else if (mode === 'watch') {
         // from behind the hero, up high, looking at what happens (the event fills the frame)
         const away = new THREE.Vector3(h.x - watching.x, 0, h.z - watching.z); if (away.lengthSq() < 1) away.set(1, 0, 1); away.normalize();
-        want = new THREE.Vector3(watching.x, 0, watching.z).add(away.multiplyScalar(watching.r * 2.4)).add(new THREE.Vector3(0, Math.max(h.y, 0) + watching.r * 0.9 + 25, 0));
+        want = new THREE.Vector3(watching.x, 0, watching.z).add(away.multiplyScalar(watching.r * 3.4 + 40)).add(new THREE.Vector3(0, watching.r * 1.1 + 40, 0));   // outside the blast and the cloud
         look = new THREE.Vector3(watching.x, watching.r * 0.35, watching.z);
       }
       else if (mode === 'side') { want = h.clone().add(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(driving ? driving.len + 10 : 14)).add(new THREE.Vector3(0, 2, 0)); }
@@ -375,6 +456,8 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       else if (mode === 'wide') { want = h.clone().add(forward().multiplyScalar(-70)).add(new THREE.Vector3(30, 45, 0)); }
       else if (mode === 'interior') { want = h.clone().add(forward().multiplyScalar(-9)).add(new THREE.Vector3(1.6, 2.6, 0)); look = h.clone().add(forward().multiplyScalar(8)).add(new THREE.Vector3(0, -1.2, 0)); }
       else want = camera.position.clone();
+      if (mode !== 'pov' && mode !== 'watch') want = h.clone().add(want.clone().sub(h).multiplyScalar(zoomK));
+      else if (mode === 'watch') want = look.clone().add(want.clone().sub(look).multiplyScalar(zoomK));
       if (mode !== 'orbit') camera.position.lerp(want, k);
       controls.target.lerp(look, k);
     }
@@ -439,9 +522,13 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
     if (driving) { driveStep(dt); return; }
     let mx = 0, mz = 0; let run = keys.has('shift');
     if (auto) {
-      const dx = auto.x - group.position.x, dz = auto.z - group.position.z;
+      // the route's next point (the walking map's path), the goal itself at the end
+      while (auto.route && auto.route.length > 1 && Math.hypot(auto.route[0]!.x - group.position.x, auto.route[0]!.z - group.position.z) < 1.4) { auto.route.shift(); auto.best = Infinity; auto.since = 0; }
+      const goal = auto.route && auto.route.length ? auto.route[0]! : auto;
+      const last = !auto.route || auto.route.length <= 1;
+      const dx = goal.x - group.position.x, dz = goal.z - group.position.z;
       const d = Math.hypot(dx, dz);
-      if (d < 0.8) { const a = auto; auto = null; a.done(true); }
+      if (d < 0.8 && last) { const a = auto; auto = null; a.done(true); }
       else {
         run = auto.run;
         if (auto.detour) {
@@ -452,7 +539,7 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
         }
         if (!auto.detour) { mx = dx / d; mz = dz / d; }
         if (d < auto.best - 0.3) { auto.best = d; auto.since = 0; }
-        else if ((auto.since += dt) > 0.6 && !auto.detour && !auto.through) { const o = detourFrom(auto.x, auto.z); if (o) auto.detour = { ...o, t: 1.2 }; }
+        else if ((auto.since += dt) > 0.6 && !auto.detour && !auto.through) { const o = detourFrom(goal.x, goal.z); if (o) auto.detour = { ...o, t: 1.2 }; }
         if (auto && auto.since > 5) { const a = auto; auto = null; a.done(false); mx = mz = 0; }
       }
     } else {
@@ -507,6 +594,8 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
   };
   const stopTick = stage.onFrame(tick);
 
+  /** A door of a tall building (a skyscraper, a tower): something over 40 studs high stands next to it. */
+  const isTall = (sd: Solid) => { const c = sd.box.getCenter(new THREE.Vector3()); return world.near(c.x, c.z, 16).some((o) => o.box.max.y > 40 && Math.abs(o.box.getCenter(new THREE.Vector3()).x - c.x) < 30 && Math.abs(o.box.getCenter(new THREE.Vector3()).z - c.z) < 30); };
   const nearest = (re: RegExp, filter: (s: Solid) => boolean = () => true): Solid | null => {
     let best: Solid | null = null; let bd = Infinity;
     const p = group.position;
@@ -525,11 +614,20 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
     teleport(x, z, y) { group.position.set(x, y ?? Math.max(world.floorAt(x, z, 999), 0), z); vy = 0; grounded = true; lastHead = head(); },
     walkTo(x, z, o = {}) {
       if (auto) auto.done(false);
-      return new Promise((done) => { auto = { x, z, run: !!o.run, through: !!o.through, done, best: Infinity, since: 0 }; });
+      // on the ground: the walking map's route (streets, sidewalks, doorways), never through a wall
+      const p = group.position;
+      const route = !o.through && p.y < 6.5 && Math.hypot(x - p.x, z - p.z) > 3 ? navPath(p.x, p.z, x, z) : null;
+      return new Promise((done) => { auto = { x, z, run: !!o.run, through: !!o.through, done, best: Infinity, since: 0, ...(route ? { route } : {}) }; });
+    },
+    zoom(k) {
+      const nk = Math.max(0.3, Math.min(3, k));
+      const h = head();
+      if (mode === 'follow') camera.position.copy(h.clone().add(camera.position.clone().sub(h).multiplyScalar(nk / zoomK)));
+      zoomK = nk;
     },
     async walkToward(name, o = {}) {
       const re = typeof name === 'string' ? new RegExp(name, 'i') : name;
-      const s = nearest(re);
+      const s = nearest(re, o.tall ? isTall : undefined);
       if (!s) return false;
       const c = s.box.getCenter(new THREE.Vector3());
       const p = group.position;
@@ -541,8 +639,8 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       if (!ok && o.cut) { avatar.teleport(x, z, Math.max(world.floorAt(x, z, p.y + 1), 0)); return true; }
       return ok;
     },
-    async enterBuilding() {
-      const door = nearest(/^(SlideL|SlideR|Door|FrontDoor|Entrance)/i, (s) => s.box.min.y < group.position.y + STEP + 1);
+    async enterBuilding(tall = false) {
+      const door = nearest(/^(SlideL|SlideR|Door|FrontDoor|Entrance)/i, (s) => s.box.min.y < group.position.y + STEP + 1 && (!tall || isTall(s)));
       const core = nearest(/^(ElevatorCar|ColumnCore|Lobby|Slab)/i);
       if (!door) return core ? avatar.walkToward(/^(ElevatorCar|ColumnCore)/i, { through: true }) : false;
       const dc = door.box.getCenter(new THREE.Vector3());
@@ -552,7 +650,7 @@ export function spawnAvatar(stage: Stage, opts: { world?: THREE.Object3D | null;
       out.normalize();
       if (!(await avatar.walkTo(dc.x + out.x * 4, dc.z + out.z * 4))) avatar.teleport(dc.x + out.x * 4, dc.z + out.z * 4);
       const ix = dc.x - out.x * 3, iz = dc.z - out.z * 3;
-      if (!(await avatar.walkTo(ix, iz, { through: true })) || Math.hypot(group.position.x - ix, group.position.z - iz) > 2.5) avatar.teleport(ix, iz, Math.max(world.floorAt(ix, iz, group.position.y + 1), 0));
+      if (!(await avatar.walkTo(ix, iz)) || Math.hypot(group.position.x - ix, group.position.z - iz) > 2.5) avatar.teleport(ix, iz, Math.max(world.floorAt(ix, iz, group.position.y + 1), 0));
       return true;
     },
     async elevator(floor) {
