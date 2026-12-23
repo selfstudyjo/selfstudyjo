@@ -1,1 +1,0 @@
-import"./three.module-CdCSQc4S.js";import{n as e,t}from"./robloxAvatar-DQlEP91p.js";export{t as buildFigure,e as spawnAvatar};
