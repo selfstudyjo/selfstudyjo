@@ -1,1 +1,0 @@
-import{t as e}from"./shaderStore-C4weU6Tq.js";var t=`kernelBlurVaryingDeclaration`,n=`varying sampleCoord{X}: vec2f;`;e.IncludesShadersStoreWGSL[t]||(e.IncludesShadersStoreWGSL[t]=n);
