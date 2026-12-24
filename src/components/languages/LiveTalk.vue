@@ -334,8 +334,19 @@ async function scroll() { await nextTick(); logEl.value?.scrollTo({ top: logEl.v
 async function aiTurn() {
     busy.value = true; error.value = ''; pauseListening();
     try {
-        const r = await languagesService.live(props.target, props.native, props.level, topicTitle.value, props.mode,
-            messages.value.map(m => ({ role: m.role, content: m.content })));
+        const history = messages.value.map(m => ({ role: m.role, content: m.content }));
+        let r: Awaited<ReturnType<typeof languagesService.live>> | null = null;
+        for (let attempt = 0; ; attempt++) {
+            try {
+                r = await languagesService.live(props.target, props.native, props.level, topicTitle.value, props.mode, history);
+                break;
+            } catch (e) {
+                // A busy free AI tier answers 503 for a few seconds: wait and ask again.
+                if (attempt >= 2 || !alive) throw e;
+                await new Promise(res => setTimeout(res, 1500 + attempt * 2500));
+            }
+        }
+        if (!r) return;
         if (!alive) return;
         const last = [...messages.value].reverse().find(m => m.role === 'user');
         if (last && r.correction && r.correction !== last.content) last.correction = r.correction;

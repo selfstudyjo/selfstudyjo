@@ -288,6 +288,7 @@ export async function createPortraitStage(
     let clock = 0;
     let speaking: string | null = null;
     let energy = 0;
+    const quietNow = () => !speaking;
 
     ids.forEach((id, index) => {
         let spec: FigureSpec;
@@ -337,14 +338,16 @@ export async function createPortraitStage(
       motion here is a blink, a breath and a jaw, none of which is fast. On a
       desktop it runs at the display rate.
     */
-    const minFrameMs = quality === 'high' ? 0 : 1000 / 30;
+    // 30 fps while somebody speaks, 15 when the room is quiet: a blink and a breath
+    // need no more, and the CPU goes to speech recognition and the AI instead.
+    const frameMs = () => (quality === 'high' ? 1000 / 30 : 1000 / 24) * (quietNow() ? 2 : 1);
     let lastFrame = 0;
     let visible = true;
 
     engine.runRenderLoop(() => {
         const now = performance.now();
         if (!visible) return;
-        if (minFrameMs && now - lastFrame < minFrameMs) return;
+        if (now - lastFrame < frameMs() - 1) return;
         const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 0.016;
         lastFrame = now;
         clock += dt;

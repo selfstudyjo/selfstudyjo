@@ -500,7 +500,10 @@ export async function createStudioStage(
     let live = false;
     let visible = true;
 
-    const minFrameMs = quality === 'high' ? 0 : 1000 / 30;
+    const quietNow = () => false;
+    // 30 fps while somebody speaks, 15 when the room is quiet: a blink and a breath
+    // need no more, and the CPU goes to speech recognition and the AI instead.
+    const frameMs = () => (quality === 'high' ? 1000 / 30 : 1000 / 24) * (quietNow() ? 2 : 1);
     let lastFrame = 0;
 
     const tallyOff = B.Color3.FromHexString('#180608');
@@ -509,7 +512,7 @@ export async function createStudioStage(
     engine.runRenderLoop(() => {
         const now = performance.now();
         if (!visible) return;
-        if (minFrameMs && now - lastFrame < minFrameMs) return;
+        if (now - lastFrame < frameMs() - 1) return;
         const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 0.016;
         lastFrame = now;
         clock += dt;
