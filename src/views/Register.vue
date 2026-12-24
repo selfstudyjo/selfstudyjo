@@ -180,6 +180,11 @@ import { ref, reactive, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/store/auth';
 import { FREE_TRIAL_DAYS } from '@/services/subscription.service';
+import { detectNativeLanguage } from '@/utils/nativeLanguage';
+
+// Started as the page opens so it is ready by the time the form is submitted;
+// a failure is '' and the user picks a language on the Profile page later.
+const nativeLanguagePromise: Promise<string> = detectNativeLanguage().catch(() => '');
 
 const route = useRoute();
 const router = useRouter();
@@ -375,6 +380,7 @@ const handleRegister = async () => {
       ...form,
       username: form.username.toLowerCase(),
       email: form.email.toLowerCase(),
+      native_language: await nativeLanguagePromise,
     };
 
     const response = await authStore.register(userData);

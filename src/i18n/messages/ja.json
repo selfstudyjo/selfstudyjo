@@ -4320,5 +4320,17 @@
 "🤖 AI Part Generator": "🤖 AIパートジェネレーター",
 "🤖 My Animations": "🤖 私のアニメーション",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 自習アシスタント（自動応答）",
-"🤖 System": "🤖 システム"
+"🤖 System": "🤖 システム",
+"Translation": "翻訳",
+"Translate": "翻訳する",
+"Translating…": "翻訳中…",
+"Listen": "聞く",
+"Other meanings": "その他の意味",
+"Translated from {v0}": "{v0}から翻訳",
+"Open profile": "プロフィールを開く",
+"Native language": "母語",
+"Not set": "未設定",
+"Set your native language in your profile to translate highlighted text.": "選択したテキストを翻訳するには、プロフィールで母語を設定してください。",
+"Translation is unavailable right now. Please try again.": "現在翻訳を利用できません。もう一度お試しください。",
+"Highlighted words and passages are translated into this language.": "選択した単語や段落はこの言語に翻訳されます。"
 }

@@ -4364,5 +4364,17 @@
 "🤖 AI Part Generator": "🤖 Генератор частей ИИ",
 "🤖 My Animations": "🤖 Мои анимации",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 Ассистент самостоятельного обучения (автоматический ответ)",
-"🤖 System": "🤖 Система"
+"🤖 System": "🤖 Система",
+"Translation": "Перевод",
+"Translate": "Перевести",
+"Translating…": "Перевод…",
+"Listen": "Прослушать",
+"Other meanings": "Другие значения",
+"Translated from {v0}": "Переведено с {v0}",
+"Open profile": "Открыть профиль",
+"Native language": "Родной язык",
+"Not set": "Не указан",
+"Set your native language in your profile to translate highlighted text.": "Укажите родной язык в профиле, чтобы переводить выделенный текст.",
+"Translation is unavailable right now. Please try again.": "Перевод сейчас недоступен. Попробуйте ещё раз.",
+"Highlighted words and passages are translated into this language.": "Выделенные слова и абзацы переводятся на этот язык."
 }

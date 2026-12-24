@@ -4365,5 +4365,17 @@
 "🤖 AI Part Generator": "🤖 AI Parça Üreteci",
 "🤖 My Animations": "🤖 Benim Animasyonlarım",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 Kendi Kendine Çalışma Asistanı (otomatik yanıt)",
-"🤖 System": "🤖 Sistem"
+"🤖 System": "🤖 Sistem",
+"Translation": "Çeviri",
+"Translate": "Çevir",
+"Translating…": "Çevriliyor…",
+"Listen": "Dinle",
+"Other meanings": "Diğer anlamlar",
+"Translated from {v0}": "{v0} dilinden çevrildi",
+"Open profile": "Profili aç",
+"Native language": "Ana dil",
+"Not set": "Belirtilmedi",
+"Set your native language in your profile to translate highlighted text.": "Seçili metni çevirmek için profilinizde ana dilinizi belirleyin.",
+"Translation is unavailable right now. Please try again.": "Çeviri şu anda kullanılamıyor. Lütfen tekrar deneyin.",
+"Highlighted words and passages are translated into this language.": "Seçtiğiniz kelimeler ve paragraflar bu dile çevrilir."
 }

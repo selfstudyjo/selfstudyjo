@@ -4188,5 +4188,17 @@
 "🤖 AI Part Generator": "🤖 AI Generator Części",
 "🤖 My Animations": "🤖 Moje Animacje",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 Asystent Samokształcenia (odpowiedź automatyczna)",
-"🤖 System": "🤖 System"
+"🤖 System": "🤖 System",
+"Translation": "Tłumaczenie",
+"Translate": "Przetłumacz",
+"Translating…": "Tłumaczenie…",
+"Listen": "Posłuchaj",
+"Other meanings": "Inne znaczenia",
+"Translated from {v0}": "Przetłumaczono z: {v0}",
+"Open profile": "Otwórz profil",
+"Native language": "Język ojczysty",
+"Not set": "Nie ustawiono",
+"Set your native language in your profile to translate highlighted text.": "Ustaw język ojczysty w profilu, aby tłumaczyć zaznaczony tekst.",
+"Translation is unavailable right now. Please try again.": "Tłumaczenie jest teraz niedostępne. Spróbuj ponownie.",
+"Highlighted words and passages are translated into this language.": "Zaznaczone słowa i fragmenty są tłumaczone na ten język."
 }

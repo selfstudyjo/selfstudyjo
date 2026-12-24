@@ -4189,5 +4189,17 @@
 "🤖 AI Part Generator": "🤖 AI भाग जनरेटर",
 "🤖 My Animations": "🤖 मेरी एनिमेशन",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 स्व-अध्ययन सहायक (स्वचालित उत्तर)",
-"🤖 System": "🤖 सिस्टम"
+"🤖 System": "🤖 सिस्टम",
+"Translation": "अनुवाद",
+"Translate": "अनुवाद करें",
+"Translating…": "अनुवाद हो रहा है…",
+"Listen": "सुनें",
+"Other meanings": "अन्य अर्थ",
+"Translated from {v0}": "{v0} से अनुवादित",
+"Open profile": "प्रोफ़ाइल खोलें",
+"Native language": "मातृभाषा",
+"Not set": "सेट नहीं",
+"Set your native language in your profile to translate highlighted text.": "चुने गए पाठ का अनुवाद करने के लिए अपनी प्रोफ़ाइल में मातृभाषा सेट करें।",
+"Translation is unavailable right now. Please try again.": "अनुवाद अभी उपलब्ध नहीं है। कृपया फिर से प्रयास करें।",
+"Highlighted words and passages are translated into this language.": "चुने गए शब्दों और अनुच्छेदों का अनुवाद इस भाषा में होता है।"
 }

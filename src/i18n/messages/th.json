@@ -4082,5 +4082,17 @@
 "🤖 AI Part Generator": "🤖 AI สร้างส่วน",
 "🤖 My Animations": "🤖 การ์ตูนของฉัน",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 ผู้ช่วยการเรียนด้วยตนเอง (คำตอบอัตโนมัติ)",
-"🤖 System": "🤖 ระบบ"
+"🤖 System": "🤖 ระบบ",
+"Translation": "คำแปล",
+"Translate": "แปล",
+"Translating…": "กำลังแปล…",
+"Listen": "ฟัง",
+"Other meanings": "ความหมายอื่น",
+"Translated from {v0}": "แปลจาก{v0}",
+"Open profile": "เปิดโปรไฟล์",
+"Native language": "ภาษาแม่",
+"Not set": "ยังไม่ได้ตั้งค่า",
+"Set your native language in your profile to translate highlighted text.": "ตั้งค่าภาษาแม่ในโปรไฟล์เพื่อแปลข้อความที่เลือก",
+"Translation is unavailable right now. Please try again.": "ขณะนี้ไม่สามารถแปลได้ โปรดลองอีกครั้ง",
+"Highlighted words and passages are translated into this language.": "คำและย่อหน้าที่เลือกจะถูกแปลเป็นภาษานี้"
 }

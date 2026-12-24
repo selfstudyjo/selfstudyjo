@@ -55,6 +55,9 @@
     -->
     <TourGuide />
 
+    <!-- Highlight any text -> translate it into the learner's native language, or hear it. -->
+    <SelectionTranslator />
+
     <!--
       Noor, mounted ONCE and outside SideNav's slot, for the same two reasons
       the tour is: she teleports herself to <body> anyway, and she must survive
@@ -80,6 +83,7 @@ import TopBar from '@/components/TopBar.vue';
 import ChatBox from '@/components/ChatBox.vue';
 import AnimatedBackground from '@/components/AnimatedBackground.vue';
 import TourGuide from '@/components/TourGuide.vue';
+import SelectionTranslator from '@/components/SelectionTranslator.vue';
 import { useAssistant } from '@/composables/useAssistant';
 import { quickDraw } from '@/composables/useQuickDraw';
 import { installSceneHooks } from '@/utils/sceneHooks';

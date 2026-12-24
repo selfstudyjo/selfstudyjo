@@ -4276,5 +4276,17 @@
 "🤖 AI Part Generator": "🤖 AI 파트 생성기",
 "🤖 My Animations": "🤖 내 애니메이션",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 자체 학습 도우미 (자동 응답)",
-"🤖 System": "🤖 시스템"
+"🤖 System": "🤖 시스템",
+"Translation": "번역",
+"Translate": "번역",
+"Translating…": "번역 중…",
+"Listen": "듣기",
+"Other meanings": "다른 의미",
+"Translated from {v0}": "{v0}에서 번역됨",
+"Open profile": "프로필 열기",
+"Native language": "모국어",
+"Not set": "설정 안 됨",
+"Set your native language in your profile to translate highlighted text.": "선택한 텍스트를 번역하려면 프로필에서 모국어를 설정하세요.",
+"Translation is unavailable right now. Please try again.": "지금은 번역을 사용할 수 없습니다. 다시 시도해 주세요.",
+"Highlighted words and passages are translated into this language.": "선택한 단어와 문단이 이 언어로 번역됩니다."
 }

@@ -484,6 +484,17 @@ const common: Catalogue = {
 
     /* A paper that has never been edited, on the Drawing Papers page. */
     'never': 'مطلقًا',
+    /* The selection translator (SelectionTranslator.vue) and the profile field. */
+    'Translation': 'الترجمة',
+    'Translating…': 'جارٍ الترجمة…',
+    'Other meanings': 'معانٍ أخرى',
+    'Translated from {v0}': 'مترجم من {v0}',
+    'Open profile': 'فتح الملف الشخصي',
+    'Native language': 'اللغة الأم',
+    'Not set': 'غير محددة',
+    'Set your native language in your profile to translate highlighted text.': 'حدّد لغتك الأم في ملفك الشخصي لترجمة النص المحدد.',
+    'Translation is unavailable right now. Please try again.': 'الترجمة غير متاحة الآن. يُرجى المحاولة مرة أخرى.',
+    'Highlighted words and passages are translated into this language.': 'تُترجم الكلمات والفقرات التي تحددها إلى هذه اللغة.',
 };
 
 export default common;

@@ -4910,5 +4910,17 @@
 "🤖 AI Part Generator": "🤖 Générateur de parties IA",
 "🤖 My Animations": "🤖 Mes animations",
 "🤖 Self-Study Assistant (automatic answer)": "🤖 Assistant d’auto‑apprentissage (réponse automatique)",
-"🤖 System": "🤖 Système"
+"🤖 System": "🤖 Système",
+"Translation": "Traduction",
+"Translate": "Traduire",
+"Translating…": "Traduction…",
+"Listen": "Écouter",
+"Other meanings": "Autres sens",
+"Translated from {v0}": "Traduit depuis : {v0}",
+"Open profile": "Ouvrir le profil",
+"Native language": "Langue maternelle",
+"Not set": "Non définie",
+"Set your native language in your profile to translate highlighted text.": "Définissez votre langue maternelle dans votre profil pour traduire le texte sélectionné.",
+"Translation is unavailable right now. Please try again.": "La traduction est indisponible pour le moment. Veuillez réessayer.",
+"Highlighted words and passages are translated into this language.": "Les mots et passages sélectionnés sont traduits dans cette langue."
 }

@@ -167,6 +167,14 @@
                     <option value="F">{{ $t('Female') }}</option>
                   </select>
                 </div>
+                <div class="profile-form-group">
+                  <label for="native-language">{{ $t('Native language') }}</label>
+                  <select id="native-language" v-model="editData.native_language">
+                    <option value="">{{ $t('Not set') }}</option>
+                    <option v-for="loc in LOCALES" :key="loc.id" :value="loc.id">{{ loc.nativeName }} ({{ loc.name }})</option>
+                  </select>
+                  <small class="profile-hint">{{ $t('Highlighted words and passages are translated into this language.') }}</small>
+                </div>
               </div>
 
               <div class="profile-form-actions">
@@ -221,6 +229,10 @@
                     {{ profileData.gender === 'M' ? 'Male' :
                        profileData.gender === 'F' ? 'Female' : 'Not set' }}
                   </div>
+                </div>
+                <div class="profile-detail-item">
+                  <div class="profile-detail-label">{{ $t('Native language') }}</div>
+                  <div class="profile-detail-value">{{ nativeLanguageLabel || $t('Not set') }}</div>
                 </div>
                 <div class="profile-detail-item">
                   <div class="profile-detail-label">{{ $t('User ID') }}</div>
@@ -369,6 +381,12 @@ import { mediaService } from '@/services/media.service';
 import { notificationService } from '@/services/notification.service';
 import ProfileAvatar from '@/components/ProfileAvatar.vue';
 import '@/assets/css/profile.css';
+import { LOCALES } from '@/i18n/locales';
+
+const nativeLanguageLabel = computed(() => {
+  const loc = LOCALES.find((l) => l.id === profileData.native_language);
+  return loc ? loc.nativeName + ' (' + loc.name + ')' : '';
+});
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -381,6 +399,7 @@ const profileData = reactive({
   first_name: '',
   last_name: '',
   gender: '' as 'M' | 'F' | '',
+  native_language: '',
   image_url: '',
   is_email_verified: false,
   date_joined: '',
@@ -399,7 +418,8 @@ const editData = reactive({
   email: '',
   first_name: '',
   last_name: '',
-  gender: '' as 'M' | 'F' | ''
+  gender: '' as 'M' | 'F' | '',
+  native_language: ''
 });
 
 // Password form data
@@ -468,7 +488,8 @@ const loadProfileData = async () => {
       email: userProfile.email,
       first_name: userProfile.first_name || '',
       last_name: userProfile.last_name || '',
-      gender: userProfile.gender || ''
+      gender: userProfile.gender || '',
+      native_language: userProfile.native_language || ''
     });
   } catch (error) {
     console.error('Failed to load profile:', error);
@@ -492,7 +513,8 @@ const cancelEditing = () => {
     email: profileData.email,
     first_name: profileData.first_name || '',
     last_name: profileData.last_name || '',
-    gender: profileData.gender || ''
+    gender: profileData.gender || '',
+    native_language: profileData.native_language || ''
   });
 };
 
@@ -509,7 +531,8 @@ const updateProfile = async () => {
       email: editData.email.toLowerCase(),
       first_name: editData.first_name,
       last_name: editData.last_name,
-      gender: editData.gender || undefined
+      gender: editData.gender || undefined,
+      native_language: editData.native_language
     };
 
     await authStore.updateProfile(profileData.user_id, updateData);

@@ -450,6 +450,17 @@ const common: Catalogue = {
 
     /* A paper that has never been edited, on the Drawing Papers page. */
     'never': '从未',
+    /* The selection translator (SelectionTranslator.vue) and the profile field. */
+    'Translation': '翻译',
+    'Translating…': '正在翻译…',
+    'Other meanings': '其他含义',
+    'Translated from {v0}': '译自{v0}',
+    'Open profile': '打开个人资料',
+    'Native language': '母语',
+    'Not set': '未设置',
+    'Set your native language in your profile to translate highlighted text.': '请在个人资料中设置母语，以翻译选中的文本。',
+    'Translation is unavailable right now. Please try again.': '翻译服务暂时不可用，请稍后重试。',
+    'Highlighted words and passages are translated into this language.': '选中的单词和段落将被翻译成这种语言。',
 };
 
 export default common;

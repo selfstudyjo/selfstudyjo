@@ -21,6 +21,7 @@ export interface LoginResponse {
     first_name?: string;
     last_name?: string;
     image_url?: string;
+    native_language?: string;
     is_email_verified?: boolean;
     is_admin?: boolean;
 }
@@ -320,6 +321,7 @@ class AuthService {
         first_name?: string;
         last_name?: string;
         image_url?: string;
+        native_language?: string;
         is_email_verified?: boolean;
         is_admin?: boolean;
     }): void {
@@ -335,6 +337,7 @@ class AuthService {
         first_name?: string;
         last_name?: string;
         image_url?: string;
+        native_language?: string;
         is_email_verified?: boolean;
         is_admin?: boolean;
     } | null {
