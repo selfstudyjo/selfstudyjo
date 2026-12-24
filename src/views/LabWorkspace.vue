@@ -268,6 +268,10 @@
                 </button>
               </div>
             </div>
+            <!-- A narrated, animated walk through this lab: its brief (commands typed into the lab's
+                 own tools), what it teaches, and its tasks - with the matching playground offered. -->
+            <ExplainStory :id="'lab-story-' + lab.id" :key="'lab-story-' + lab.id" :title="$td(lab)"
+                          :blocks="labStoryBlocks" :heading="$t('Listen and watch: this lab explained')" />
             <LabBrief :text="$td(lab, 'brief')" />
             <div v-if="objectives.length" class="sl-objectives">
               <h4>{{ $t('By the end of this lab') }}</h4>
@@ -650,7 +654,7 @@ import {
   Maximize2, Minimize2, MonitorSmartphone, PanelRightOpen, RotateCcw, RotateCw, X,
   ChevronLeft, ChevronRight, ClipboardCheck,
 } from 'lucide-vue-next';
-import { t, tdl, tdn } from '@/i18n/runtime';
+import { t, td, tdl, tdn } from '@/i18n/runtime';
 import { useAuthStore } from '@/store/auth';
 import { labService } from '@/services/lab.service';
 import { labsService } from '@/services/labs.service';
@@ -662,6 +666,8 @@ import {
   type ToolPane, type LabSummary, labNeighbours,
 } from '@/utils/labCatalogue';
 import LabBrief from '@/components/labs/LabBrief.vue';
+import ExplainStory from '@/components/labs/docs/ExplainStory.vue';
+import { blocks as parseBlocks } from '@/utils/lessonContent';
 import LabLessonModal from '@/components/labs/LabLessonModal.vue';
 import LabResetConfirm from '@/components/labs/LabResetConfirm.vue';
 // The Definitions window is the largest lab component most visits never open:
@@ -752,6 +758,15 @@ const grade = ref<LabGrade>({
  * re-renders them without a refetch -- the lab already carries all three.
  */
 const objectives = computed<string[]>(() => tdl(lab.value, 'objectives'));
+/** The lab explained: the brief's own blocks, then the objectives and the tasks on the whiteboard. */
+const labStoryBlocks = computed(() => {
+  if (!lab.value) return [];
+  const out: Array<{ kind: string; text?: string; items?: string[]; language?: string }> = [...(parseBlocks(td(lab.value, 'brief')) as any[])];
+  if (objectives.value.length) out.push({ kind: 'heading', text: t('By the end of this lab') }, { kind: 'list', items: objectives.value });
+  const tasks = ((lab.value.tasks || []) as any[]).map((x) => tdn(lab.value, 'tasks', x.id, 'title', x.title)).filter(Boolean);
+  if (tasks.length) out.push({ kind: 'heading', text: t('Tasks') }, { kind: 'list', items: tasks });
+  return out;
+});
 
 /**
  * What "Interview on this topic" may ask about: this lab's brief, objectives and

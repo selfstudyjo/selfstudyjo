@@ -162,7 +162,8 @@
               <DocText v-for="(para, at) in term.explain" :key="at" tag="p" :text="para" />
               <!-- Narrated, animated explanation built from this definition (teaching objects). -->
               <ExplainStory :id="'term-' + term.id" :key="'story-' + term.id" :title="term.term"
-                            :text="[term.short, ...term.explain, term.example || ''].join(' ')" translate />
+                            :text="[term.short, ...term.explain].join(' ')" :example="term.example || term.analogy || ''"
+                            :ask="$t('How does {v0} work in practice?', { v0: term.term })" translate />
               <FlowDiagram v-if="term.diagram" :diagram="term.diagram" />
               <div v-if="term.example" class="sld__box">
                 <h4>{{ $t('Example') }}</h4>

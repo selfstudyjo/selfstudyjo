@@ -723,6 +723,9 @@ const learning: Catalogue = {
     'Watch': 'شاهد',
     'Animated lesson summary': 'ملخص الدرس المتحرك',
     'Animated walkthrough': 'شرح متحرك للخطوات',
+    'Try it in the {v0} playground': 'جرّبه في ساحة تدريب {v0}',
+    'How does {v0} work in practice?': 'كيف يعمل {v0} عمليًا؟',
+    'Listen and watch: this lab explained': 'استمع وشاهد: شرح هذا المختبر',
 };
 
 export default learning;

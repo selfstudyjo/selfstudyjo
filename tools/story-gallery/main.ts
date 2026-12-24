@@ -17,12 +17,16 @@ if (params.get('sheet')) {
   root.append(c);
 } else {
   const samples = [
-    { title: 'Kubernetes Pod', text: 'A pod is the smallest deployable unit in Kubernetes. It wraps one or more containers that share a network namespace and storage volumes. The scheduler places each pod on a node. A Deployment keeps the right number of pod replicas running and replaces a pod that fails.' },
-    { title: 'Terraform state', text: 'Terraform records what it created in a state file. The plan compares your configuration with the state and the real resources in AWS. Apply makes the changes and writes the new state, so the next plan knows what already exists.' },
-    { title: 'Deploy a Django app', steps: ['Create the virtual environment: python -m venv env keeps the packages apart.', 'Run the migrations: the ORM turns each model into a SQL table.', 'Start the web server: Nginx forwards each HTTP request to the Django app.'], text: '' },
+    { title: "Runbook: Orchestration - repairing a dbt incremental model", blocks: [
+      { kind: "heading", text: "What this runbook is for" }, { kind: "paragraph", text: "Use this runbook when an incremental dbt model such as fct_orders has wrong or duplicated rows. It shows how to measure, fix and rebuild safely." },
+      { kind: "heading", text: "Step 1 - Measure the damage" }, { kind: "paragraph", text: "Check the unique key and compare the model with its source for the affected dates before changing anything." },
+      { kind: "heading", text: "Find duplicate keys in the model" }, { kind: "code", text: "select order_id, count(*) as copies\nfrom ANALYTICS.MARTS.fct_orders\ngroup by order_id having count(*) > 1" },
+      { kind: "heading", text: "Run a targeted full refresh with tests" }, { kind: "code", text: "dbt build --select fct_orders+ --full-refresh --target prod" },
+      { kind: "heading", text: "Never full-refresh a snapshot" }, { kind: "list", items: ["A snapshot holds history the source has overwritten", "Rebuilding it destroys that history", "Restore from a backup instead"] } ] },
+    { title: "Terraform state", text: "Terraform records what it created in a state file. The plan compares your configuration with the state and the real resources in AWS.", example: "You add a second EC2 instance to main.tf; terraform plan shows one to add, and apply creates only that one.", ask: "How does Terraform state work in practice?" },
   ];
   for (const s of samples) {
-    const ex = buildStory(s as any);
+    const ex = buildStory(s as any); console.log(ex.beats.map((b) => b.scene).join(","));
     ex.beats.forEach((b, i) => {
       const wrap = document.createElement('div');
       const c = document.createElement('canvas'); c.width = 960; c.height = 440;

@@ -30,6 +30,9 @@
         </ol>
         <span class="exs__count">{{ beat + 1 }} / {{ story.beats.length }}</span>
       </div>
+      <router-link v-if="tryTool" class="exs__try" :to="'/playground/' + tryTool.playground">
+        {{ $t('Try it in the {v0} playground', { v0: tryTool.name }) }} →
+      </router-link>
       <p v-if="note" class="exs__note">{{ note }}</p>
     </div>
   </section>
@@ -50,14 +53,16 @@
  */
 import { computed, onBeforeUnmount, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
 import { Gfx, H, W, locate, beatStart } from '@/utils/labDocs2d/explainers';
-import { buildStory } from '@/utils/labDocs2d/story';
+import { buildStory, type StoryBlock } from '@/utils/labDocs2d/story';
 import { themePalette } from './themePalette';
 import { useReader } from '@/composables/useReader';
 import { plain, detectLang, emptyPlan, type ReadingPlan, type ReaderLang } from '@/utils/reader';
 import { localeId } from '@/i18n/runtime';
 import { languagesService } from '@/services/languages.service';
 
-const props = defineProps<{ id: string; title: string; text?: string; steps?: string[]; heading?: string; translate?: boolean }>();
+const props = defineProps<{ id: string; title: string; text?: string; steps?: string[]; blocks?: StoryBlock[];
+  example?: string; ask?: string; heading?: string; translate?: boolean }>();
+const source = () => ({ title: props.title, text: props.text || '', steps: props.steps, blocks: props.blocks, example: props.example, ask: props.ask });
 
 const reader = useReader();
 const open = ref(false);
@@ -66,12 +71,18 @@ const beat = ref(0);
 const note = ref('');
 const canvas = ref<HTMLCanvasElement | null>(null);
 const captions = ref<string[] | null>(null);
-const story = shallowRef(buildStory({ title: props.title, text: props.text || '', steps: props.steps }));
+const story = shallowRef(buildStory(source()));
+/** The real tool behind the step on screen: offered as "Try it in the playground". */
+const tryTool = computed(() => {
+  const tool = story.value.tool;
+  const scene = story.value.beats[beat.value]?.scene;
+  return tool && scene && ['portal', 'terminal', 'sql', 'editor'].includes(scene) ? tool : null;
+});
 const caption = computed(() => (captions.value?.[beat.value]) || story.value.beats[beat.value]?.caption || '');
 const voiceOn = computed(() => reader.isReading(props.id) && reader.state.value !== 'idle');
 
-vwatch(() => [props.title, props.text, props.steps], () => {
-  story.value = buildStory({ title: props.title, text: props.text || '', steps: props.steps });
+vwatch(() => [props.title, props.text, props.steps, props.blocks, props.example], () => {
+  story.value = buildStory(source());
   captions.value = null; beat.value = 0; time = 0;
 });
 
@@ -226,6 +237,7 @@ onBeforeUnmount(() => { stopLoop(); ro?.disconnect(); if (voiceOn.value) reader.
 .exs__dot.is-done { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.55); }
 .exs__dot.is-on { background: var(--sfs-accent, #667eea); }
 .exs__count { font-variant-numeric: tabular-nums; color: var(--sfs-text-muted, inherit); direction: ltr; unicode-bidi: isolate; }
+.exs__try { display: inline-block; margin-top: 0.5rem; font-weight: 700; color: var(--sfs-accent-text, #667eea); }
 .exs__note { margin: 0.4rem 0 0; font-size: 0.85rem; color: var(--sfs-text-muted, inherit); }
 @media (max-width: 560px) { .exs__caption { font-size: 0.95rem; } }
 </style>
