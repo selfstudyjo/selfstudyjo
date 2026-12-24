@@ -452,6 +452,8 @@ const tools: Catalogue = {
     "Highlighter": "荧光笔",
     "Record any way": "任意方式录制",
     "Screen and camera, screen only, camera only, or your voice alone. With no screen shared, a board in your chosen theme is recorded instead, ready for the AI director to fill.": "屏幕加摄像头、仅屏幕、仅摄像头，或只录声音。不共享屏幕时，会录制一块所选主题的白板，供 AI 导演填充。",
+    "Scene Studio": "场景工作室",
+    "Plan scenes BEFORE you record: describe what to show in the chat (an EC2 instance, an Airflow DAG, a Jenkins pipeline, an equation, a drawing, a Roblox story), online or offline. The AI writes the steps, you edit them, the scenes are built from the real SelfStudyJo tools, and you record your voice while they play. Export gives the narrated video.": "在录制之前规划场景：在对话中描述要展示的内容（EC2 实例、Airflow DAG、Jenkins 流水线、方程、绘图或 Roblox 故事），在线或离线均可。AI 写出步骤，由你编辑，场景用真实的 SelfStudyJo 工具生成，播放时录下你的讲解。导出即得到带旁白的视频。",
     "AI director": "AI 导演",
     "Say what the video is and tick the tools: from your words, in any language, the director writes equations on paper, runs the SelfStudyJo playgrounds (AWS, Azure, Airflow, Snowflake, Databricks, terminal, network and hardware labs, self-driving) doing what you describe, draws your ideas, and plays your stories as Roblox-style scenes with sounds, each at the moment you say it.": "说明视频类型并勾选工具：根据你的话（任何语言），导演会在纸上写出算式，让 SelfStudyJo 练习场（AWS、Azure、Airflow、Snowflake、Databricks、终端、网络与硬件实验、自动驾驶）执行你描述的操作，画出你的想法，并以 Roblox 风格场景和音效演绎你的故事，每一项都在你说到的那一刻出现。",
     "Sound FX": "音效",
