@@ -51,6 +51,8 @@ export interface StageSeat {
     figure: string;
     /** Caption, used for the accessible name and the no-WebGL fallback. */
     label?: string;
+    /** Which office this person sits in (see stage3d/offices.ts). Optional: each figure has its own default room. */
+    office?: string;
 }
 
 const props = withDefaults(defineProps<{
@@ -120,7 +122,7 @@ onMounted(async () => {
     stage.value = await createPortraitStage(
         canvasEl.value,
         resolved.value.filter(s => s.ok).map(s => s.figure),
-        { hostEl: hostEl.value },
+        { hostEl: hostEl.value, offices: Object.fromEntries(resolved.value.filter(s => s.ok && s.office).map(s => [s.figure, s.office!])) },
     );
     ready.value = true;
     /*

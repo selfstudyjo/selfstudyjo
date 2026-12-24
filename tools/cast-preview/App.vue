@@ -18,7 +18,7 @@
 import { computed, ref } from 'vue';
 import PersonStage from '@/components/stage3d/PersonStage.vue';
 import StudioPreview from './StudioPreview.vue';
-import { ANCHOR_FIGURES, FIGURES } from '@/stage3d/figures';
+import { ANCHOR_FIGURES, ASSISTANT_FIGURES, FIGURES } from '@/stage3d/figures';
 
 const params = new URLSearchParams(location.search);
 
@@ -37,7 +37,8 @@ const headline = ref(params.get('headline')
     ?? 'Ministers agree emergency funding for the northern water network');
 const rtl = ref(params.get('rtl') === '1');
 
-const ALL = [...FIGURES, ...ANCHOR_FIGURES];
+const ALL = [...FIGURES, ...ANCHOR_FIGURES, ...ASSISTANT_FIGURES];
+const office = params.get('office') || undefined;
 
 const who = ref(params.get('who') || 'all');
 const zoom = ref(params.get('zoom') || 'tile');
@@ -45,7 +46,7 @@ const speaking = ref(params.get('speaking') === '1');
 const energy = ref(Number(params.get('energy') ?? 0.75));
 
 const seats = computed(() => (who.value === 'all' ? ALL : ALL.filter(f => f.id === who.value))
-    .map(f => ({ key: f.id, figure: f.id, label: `${f.name} · ${f.hairStyle}` })));
+    .map(f => ({ key: f.id, figure: f.id, office, label: `${f.name} · ${f.hairStyle}` })));
 
 /** Which seat is talking. `all` speaks through the first, so a handover shows. */
 const speaker = computed(() => (speaking.value ? seats.value[0]?.key ?? null : null));

@@ -945,6 +945,7 @@ const stageSeats = computed(() => [{
   key: 'interviewer',
   figure: interviewer.id,
   label: interviewerTag,
+  office: 'corporate',
 }]);
 
 /**

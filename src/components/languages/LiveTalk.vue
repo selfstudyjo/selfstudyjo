@@ -30,10 +30,10 @@
     <!-- ===== live ===== -->
     <section v-else-if="phase === 'live'" class="lt-live">
       <div class="lt-stage" :class="{ 'is-speaking': aiSpeaking, 'is-thinking': busy, 'is-hearing': hearing }">
-        <div class="lt-ai" aria-hidden="true">
-          <span class="lt-ai__ring lt-ai__ring--1" /><span class="lt-ai__ring lt-ai__ring--2" />
-          <span class="lt-ai__core"><span class="lt-ai__eye" /><span class="lt-ai__eye" /><span class="lt-ai__mouth" /></span>
-        </div>
+        <!-- The tutor: a Roblox-style teacher in a language-school classroom,
+             built from Self-Study Roblox library models (stage3d/offices.ts). -->
+        <PersonStage class="lt-teacher" :seats="teacherSeats" :speaking="aiSpeaking ? 'tutor' : null"
+                     :energy="aiSpeaking ? 0.72 : 0" grid-class="lt-teacher__grid" tile-class="lt-teacher__tile" />
         <p class="lt-status" role="status" aria-live="polite">{{ statusText }}</p>
         <div class="lt-top">
           <span class="lt-pill">⏱ {{ clock }}</span>
@@ -92,6 +92,7 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { t } from '@/i18n/runtime';
 import TalkReport from './TalkReport.vue';
+import PersonStage from '@/components/stage3d/PersonStage.vue';
 import { languagesService, errorText } from '@/services/languages.service';
 import { newsService } from '@/services/news.service';
 import { platformCaster, warmPlatformVoices } from '@/services/platformVoices.service';
@@ -268,6 +269,9 @@ function toggleMic() {
     if (!micOn.value) { pendingText.value = ''; finals = ''; pauseListening(); }
     else resumeListening();
 }
+
+/** One seat: the tutor, in the classroom. Noor is the platform's guide. */
+const teacherSeats = [{ key: 'tutor', figure: 'noor', label: t('Your tutor'), office: 'classroom' }];
 
 // ---------------------------------------------------------------- audio out
 let voices: SpeechSynthesisVoice[] = [];
@@ -448,6 +452,11 @@ onBeforeRouteLeave(() => { stopAll(); });
 .lt-stage { position: relative; display: grid; justify-items: center; gap: 0.6rem; padding: 1.4rem 1rem 1rem; border-radius: 1.2rem; overflow: hidden;
   background: radial-gradient(ellipse at 50% 0%, rgb(var(--sfs-accent-rgb, 102 126 234) / 0.28), transparent 70%), rgb(var(--sfs-sink-rgb, 0 0 0) / 0.22);
   border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.12); }
+.lt-teacher { inline-size: min(100%, 40rem); }
+.lt-teacher :deep(.lt-teacher__grid) { display: block; }
+.lt-teacher :deep(.lt-teacher__tile) { aspect-ratio: 16 / 10; border-radius: 1rem; overflow: hidden; position: relative;
+  border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.14); }
+.lt-stage.is-speaking .lt-teacher :deep(.lt-teacher__tile) { box-shadow: 0 0 0 2px var(--sfs-accent, #667eea); }
 .lt-ai { position: relative; inline-size: 7.5rem; block-size: 7.5rem; display: grid; place-items: center; }
 .lt-ai__core { position: relative; z-index: 1; inline-size: 5.4rem; block-size: 5.4rem; border-radius: 50%; display: grid; grid-template-columns: 1fr 1fr;
   place-items: center; padding: 1.4rem 1.1rem 1.1rem; gap: 0 0.2rem; box-shadow: 0 0 2.4rem rgb(var(--sfs-accent-rgb, 102 126 234) / 0.5);

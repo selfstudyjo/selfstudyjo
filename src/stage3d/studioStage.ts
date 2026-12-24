@@ -44,7 +44,9 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { Engine } from '@babylonjs/core/Engines/engine';
 
 import type * as BJS from './babylon';
-import { buildFigure, type FigureRig } from './human';
+import { type FigureRig } from './human';
+import { buildBlockyFigure } from './blocky';
+import { loadLibrary, PartBatcher } from './library/kit';
 import { ANCHOR_FIGURES, scriptGlance, type FigureSpec } from './figures';
 import { buildSet } from './setPieces';
 import {
@@ -300,7 +302,7 @@ export async function createStudioStage(
     canvas: HTMLCanvasElement,
     options: { hostEl: HTMLElement },
 ): Promise<StudioStage> {
-    const B = await loadBabylon();
+    const [B, lib] = await Promise.all([loadBabylon(), loadLibrary()]);
     const quality = pickQuality();
     const motion = reducedMotion() ? 0.35 : 1;
 
@@ -433,7 +435,7 @@ export async function createStudioStage(
           distance from the anchor plane to the script, and the sign works out
           because the whole figure is turned by PI.
         */
-        const rig = buildFigure(B, scene, spec, quality, {
+        const rig = buildBlockyFigure(B, scene, spec, lib, quality, {
             pose: 'desk',
             // A little above the slab: hands rest ON paper, not inside it.
             handY: DESK_TOP_Y + 0.105,
@@ -445,8 +447,21 @@ export async function createStudioStage(
         // sharing a desk rather than as two portraits side by side.
         rig.root.rotation.y = Math.PI + (which === 'male' ? 0.19 : -0.19);
         if (shadows) for (const mesh of rig.meshes) shadows.addShadowCaster(mesh, false);
+        /* A Roblox head is a quarter of the avatar's height, so at true size the
+           anchors fill the frame. Scale them to the desk and keep the eyes at
+           the height the set was composed for; the legs are behind the desk. */
+        const S = 0.64;
+        const eyeY = rig.proportions.headY;
+        rig.root.scaling.setAll(S);
+        rig.root.position.y = eyeY * (1 - S) - 0.06;
         seats[which] = { rig, spec };
     }
+
+    /* ---- set dressing from the Self-Study Roblox library ---- */
+    const dress = new PartBatcher(B, scene, lib, 'studio-lib');
+    dress.add('plant_pot', { x: -2.25, y: 0, z: 0.7, scale: 1.5 });
+    dress.add('plant_pot', { x: 2.25, y: 0, z: 0.7, scale: 1.5 });
+    dress.finish();
 
     /* ---- camera ------------------------------------------------------------
        Eye height and a moderate lens, framed the way a gallery frames a

@@ -130,6 +130,7 @@ const languages: Catalogue = {
     'Keep practising - you will get there': '继续练习，你一定能做到',
     'Level shown': '表现出的水平',
     'Listen again': '再听一遍',
+    'Your tutor': '你的老师',
     'Listening - tap to mute': '正在聆听 - 点击静音',
     'Listening to you…': '正在听你说…',
     'Live conversation with AI': '与 AI 实时对话',

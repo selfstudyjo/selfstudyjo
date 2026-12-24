@@ -50,7 +50,10 @@ import type { Engine } from '@babylonjs/core/Engines/engine';
 import type { UniversalCamera } from '@babylonjs/core/Cameras/universalCamera';
 
 import type * as BJS from './babylon';
-import { buildFigure, surface, type FigureRig } from './human';
+import { type FigureRig } from './human';
+import { buildBlockyFigure } from './blocky';
+import { buildOffice, officeFor } from './offices';
+import { loadLibrary } from './library/kit';
 import { figureById, type FigureSpec } from './figures';
 import { loadBabylon, pickQuality, pixelRatio, reducedMotion } from './loader';
 
@@ -80,44 +83,6 @@ export interface PortraitStage {
     dispose(): void;
 }
 
-/**
- * A gradient card behind one person.
- *
- * Not decoration: without something behind them a figure is cut out against the
- * page, which reads as a sticker. A soft pool of light behind the shoulders is
- * what a real studio flat does and it is what separates the head from the
- * background at the top of the silhouette, where the hair is darkest.
- *
- * Drawn into a canvas rather than assembled from meshes because a gradient is
- * one texture and would otherwise be a hundred triangles that still band.
- */
-function backdropTexture(
-    B: typeof BJS, scene: Scene, accent: string, name: string,
-): BJS.DynamicTexture {
-    const size = 256;
-    const texture = new B.DynamicTexture(name, { width: size, height: size }, scene, true);
-    const ctx = texture.getContext() as unknown as CanvasRenderingContext2D;
-    /*
-      Lighter at every stop than it was, and it is the second half of the
-      darkness report.
-
-      A figure is separated from its background by CONTRAST, and the old stops
-      (`#2b3554` to `#0b1020`) put a dark suit and dark hair against a
-      near-black flat — so the silhouette disappeared at the top, where the hair
-      is, and the tile read as a face floating in a void. A real studio flat is
-      lit to about a stop under the subject, not four.
-    */
-    const glow = ctx.createRadialGradient(
-        size * 0.5, size * 0.40, size * 0.04,
-        size * 0.5, size * 0.46, size * 0.66);
-    glow.addColorStop(0, accent);
-    glow.addColorStop(0.42, '#5d6a90');
-    glow.addColorStop(1, '#232d4c');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, size, size);
-    texture.update(false);
-    return texture;
-}
 
 interface Pod {
     id: string;
@@ -130,9 +95,9 @@ interface Pod {
 export async function createPortraitStage(
     canvas: HTMLCanvasElement,
     ids: string[],
-    options: { hostEl: HTMLElement } ,
+    options: { hostEl: HTMLElement; offices?: Record<string, string> },
 ): Promise<PortraitStage> {
-    const B = await loadBabylon();
+    const [B, lib] = await Promise.all([loadBabylon(), loadLibrary()]);
     const quality = pickQuality();
     const motion = reducedMotion() ? 0.35 : 1;
 
@@ -333,93 +298,35 @@ export async function createPortraitStage(
         }
         const x = index * POD_SPACING;
 
-        const rig = buildFigure(B, scene, spec, quality);
+        const rig = buildBlockyFigure(B, scene, spec, lib, quality);
         rig.root.position.x = x;
-        /*
-          Turned a few degrees off square. A person photographed dead-on is a
-          passport photo; a turn of even seven degrees reads as somebody sitting
-          at a table.
+        // A few degrees off square: a person at a desk, not a passport photo.
+        rig.root.rotation.y = (index % 2 === 0 ? 1 : -1) * 0.10;
 
-          It is the BODY that turns, and the head then comes back to the lens —
-          which is what a person at a table does and what makes eye contact read
-          as deliberate rather than as a stare. That only started working once
-          `human.ts` measured the look-at angle in the head's own space; before
-          it, this line was the whole of why nobody in the meeting was looking at
-          the camera. Reduced from 0.16 for the same reason a portrait
-          photographer would: at 180px a bigger turn is just a partial profile.
-        */
-        rig.root.rotation.y = (index % 2 === 0 ? 1 : -1) * 0.12;
-
-        const eyeY = rig.proportions.headY + rig.proportions.headRadius * 0.03;
-
-        /* The flat behind them, and the pool of light on it. */
-        const wall = B.CreatePlane(`wall-${id}`, { width: 3.4, height: 3.4 }, scene);
-        wall.position.set(x, eyeY - 0.15, -1.55);
-        const wallMat = surface(B, scene, `wallmat-${id}`, '#ffffff', { roughness: 0.95, flat: true });
-        wallMat.albedoTexture = backdropTexture(B, scene, spec.outfit.accent, `bd-${id}`);
-        // Emissive as well as lit: the backdrop is a lightbox, and a purely lit
-        // flat goes muddy under the same exposure that makes the skin right.
-        wallMat.emissiveTexture = wallMat.albedoTexture;
-        /*
-          The flat is a LIGHTBOX, and this number is why the tiles are legible.
-
-          At 0.16 the backdrop rendered near-black and every tile was a face
-          floating in a void — which is worse than a plain colour, because the
-          silhouette then has nothing to read against and the hair disappears
-          into the background entirely. A studio flat is lit; 0.40 is what makes
-          it look lit rather than merely painted.
-        */
-        wallMat.emissiveColor = new B.Color3(1.15, 1.15, 1.24);
-        wall.material = wallMat;
-
-        /* A desk edge across the bottom. It is barely in frame and it is what
-           stops the figure looking like a bust floating in a box. */
-        const desk = B.CreateBox(`desk-${id}`, { width: 2.2, height: 0.5, depth: 0.7 }, scene);
-        desk.position.set(x, rig.proportions.waistY - 0.22, 0.42);
-        desk.material = surface(B, scene, `deskmat-${id}`, '#171d2c', { roughness: 0.42 });
+        /* Their own office, built from Self-Study Roblox library models. */
+        buildOffice(B, scene, lib, officeFor(id, options.offices?.[id]), x, `office-${id}`, quality);
 
         /*
-          Head and shoulders on a long lens.
-
-          The focal length is the realism decision here. A wide lens close to a
-          face enlarges the nose and shrinks the ears — the "selfie" distortion
-          — and it is instantly readable as wrong even by somebody who could not
-          say why. 24° vertical is roughly an 85mm portrait lens, which is what a
-          real camera would be doing this job on.
-
-          The DISTANCE is a composition decision and separate from it. At 1.42 m
-          the visible height is 0.60 m, so a 0.20 m head is a third of the frame
-          and two thirds of every tile is jacket — which reads as a photograph of
-          somebody's chest. At 1.08 m the head is nearer 45%, which is where a
-          video call frames a person, and the body is cropped at the bottom as a
-          video call crops it.
+          A medium shot: head to desk. Blocky avatars carry their character in
+          the whole silhouette (and the room behind them is the point), so the
+          frame is waist-up on a moderate lens rather than a tight portrait.
         */
-        /*
-          The camera sits BELOW the eye line and looks slightly up-ish at the
-          head, which puts the subject high in the frame.
-
-          Aimed level at the eyes, a third of every tile was empty sky above the
-          hair: the visible box is 0.46 m tall and a head is 0.20 m of it, so
-          wherever the frame is centred somebody gets the slack — and slack
-          above a head reads as a badly framed photograph, where slack below is
-          just a chest. Dropping the camera 6 cm moves the head up without
-          changing the lens.
-        */
-        /* 1.10 m rather than 0.98: at the closer distance the visible box was
-           0.42 m against a 0.23 m head, so a tall figure's hair touched the top
-           edge of the tile and the shoulders ran off both sides with nothing
-           between them and the frame. A video call leaves a little air. */
-        const camera = new B.UniversalCamera(`cam-${id}`, new B.Vector3(x, eyeY - 0.05, 1.10), scene);
-        camera.setTarget(new B.Vector3(x, eyeY - 0.075, 0));
-        camera.fov = 0.42;
-        camera.minZ = 0.15;
-        camera.maxZ = 12;
+        const P = rig.proportions;
+        // Head in the upper third, the desk and the room filling the rest.
+        const frameH = 1.55;
+        const centreY = P.headY - 0.22;
+        const fov = 0.66;
+        const dist = (frameH / 2) / Math.tan(fov / 2);
+        const camera = new B.UniversalCamera(`cam-${id}`, new B.Vector3(x, centreY + 0.12, dist + 0.2), scene);
+        camera.setTarget(new B.Vector3(x, centreY, 0));
+        camera.fov = fov;
+        camera.minZ = 0.1;
+        camera.maxZ = 700;
         // No input at all: this is a picture, not a viewer.
         camera.inputs.clear();
 
         pods.push({ id, rig, camera, startedAt: -999 });
         scene.activeCameras = [...(scene.activeCameras || []), camera];
-        void wall; void desk;
     });
 
     /*
