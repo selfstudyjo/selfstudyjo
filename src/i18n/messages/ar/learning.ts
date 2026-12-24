@@ -717,6 +717,12 @@ const learning: Catalogue = {
     'Open in a new tab': 'فتح في علامة تبويب جديدة',
     'Exam paper': 'ورقة الاختبار',
     'Close this window to follow the solution steps one by one.': 'أغلق هذه النافذة لتتبع خطوات الحل واحدة تلو الأخرى.',
+    'Animated explanation': 'شرح متحرك',
+    'Stop voice': 'إيقاف الصوت',
+    'Listen and watch': 'استمع وشاهد',
+    'Watch': 'شاهد',
+    'Animated lesson summary': 'ملخص الدرس المتحرك',
+    'Animated walkthrough': 'شرح متحرك للخطوات',
 };
 
 export default learning;

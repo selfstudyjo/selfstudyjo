@@ -67,6 +67,10 @@
                          :url="runbook.document_url" :title="runbook.document_title"
                          :text="runbook.document_text" />
 
+        <!-- A narrated, animated walk through the procedure, drawn with the teaching objects. -->
+        <ExplainStory v-if="runbook.sections?.length" :id="'runbook-story-' + runbookId" :title="$td(runbook)"
+                      :steps="storySteps" :heading="$t('Animated walkthrough')" />
+
         <!-- Sections -->
         <div class="sections-container">
           <div
@@ -150,6 +154,7 @@
 import { computed, ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ReadAloud from '@/components/ReadAloud.vue';
+import ExplainStory from '@/components/labs/docs/ExplainStory.vue';
 import LessonTrail from '@/components/LessonTrail.vue';
 import RunbookDocument from '@/components/runbook/RunbookDocument.vue';
 import { td } from '@/i18n/runtime';
@@ -186,6 +191,12 @@ const runbookId = Number(route.params.id);
 /** Every step's spoken half, in order, for the whole-runbook control. */
 const spokenParts = computed(() =>
     (runbook.value?.sections || []).flatMap(stepParts));
+/** The animated walkthrough: each prose step's heading and its first sentence (code is never narrated). */
+const storySteps = computed(() => (runbook.value?.sections || []).filter((s) => !s.is_code_block).slice(0, 6).map((s) => {
+    const body = (td(s, 'content') || '').replace(/\s+/g, ' ').trim();
+    const lead = (body.match(/[^.!?。！？؟]+[.!?。！？؟]?/) || [''])[0].trim();
+    return lead ? `${td(s)}: ${lead}` : td(s);
+}).filter(Boolean));
 
 const fetchRunbook = async () => {
   if (isNaN(runbookId) || runbookId <= 0) {

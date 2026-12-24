@@ -160,6 +160,9 @@
               <p v-if="term.aka.length" class="sld__muted">{{ $t('Also called') }}: {{ term.aka.join(', ') }}</p>
               <DocText tag="p" class="sld__lead" :text="term.short" />
               <DocText v-for="(para, at) in term.explain" :key="at" tag="p" :text="para" />
+              <!-- Narrated, animated explanation built from this definition (teaching objects). -->
+              <ExplainStory :id="'term-' + term.id" :key="'story-' + term.id" :title="term.term"
+                            :text="[term.short, ...term.explain, term.example || ''].join(' ')" translate />
               <FlowDiagram v-if="term.diagram" :diagram="term.diagram" />
               <div v-if="term.example" class="sld__box">
                 <h4>{{ $t('Example') }}</h4>
@@ -216,6 +219,7 @@ import {
 } from 'lucide-vue-next';
 import FlowDiagram from './FlowDiagram.vue';
 import ConceptScene from './ConceptScene.vue';
+import ExplainStory from './ExplainStory.vue';
 import DocText from './DocText.vue';
 import { t, td, tdl } from '@/i18n/runtime';
 import { labsService } from '@/services/labs.service';

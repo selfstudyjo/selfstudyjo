@@ -691,6 +691,12 @@ const learning: Catalogue = {
     'Open in a new tab': '在新标签页中打开',
     'Exam paper': '试卷',
     'Close this window to follow the solution steps one by one.': '关闭此窗口，逐步按照解答步骤操作。',
+    'Animated explanation': '动画讲解',
+    'Stop voice': '停止语音',
+    'Listen and watch': '边听边看',
+    'Watch': '观看',
+    'Animated lesson summary': '课程动画摘要',
+    'Animated walkthrough': '步骤动画讲解',
 };
 
 export default learning;

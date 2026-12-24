@@ -183,6 +183,14 @@ export function partCF(st: FxState, c: any, spec: any, e: FxPartState, M: M4, t:
     const k = nameIdx(e.part.name);
     return mul(T(Math.sin(t * 0.21 + k) * 0.6 * c.Scale, Math.sin(t * 0.33 + k * 2) * 0.36 * c.Scale, Math.cos(t * 0.17 + k) * 0.6 * c.Scale), M, e.off);
   }
+  if (r === 'sway') {
+    // a plant bending in the wind (mirrors core.lua): turns about the base, more the higher the part
+    const hgt = Math.max(posOf(e.off).y, 0);
+    const f = Math.pow(Math.min(hgt / Math.max(num(spec.swayHeight, 20) * c.Scale, 0.5), 1.4), 1.5);
+    const amp = (num(spec.swayDeg, 4) * Math.PI / 180) * c.Intensity * f, w = num(spec.swayRate, 0.9) * c.Speed;
+    const gust = 0.65 + 0.35 * Math.sin(t * w * 0.23 + c.Phase);
+    return mul(M, A(amp * gust * Math.sin(t * w + c.Phase), 0, amp * 0.6 * gust * Math.sin(t * w * 0.77 + 1.3 + c.Phase)), e.off);
+  }
   if (r === 'armL' || r === 'armR' || r === 'legL' || r === 'legR') {
     let swing = Math.sin(t * num(spec.stride, 6) * c.Speed) * 0.7;
     if (r === 'armR' || r === 'legL') swing = -swing;

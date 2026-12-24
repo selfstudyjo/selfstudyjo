@@ -184,6 +184,9 @@
               inserts the anchors it builds itself. The parser is a plain module
               so it can be driven in node - `npm run check:lessoncontent`.
             -->
+            <!-- A narrated, animated walk through this lesson, drawn with the teaching objects. -->
+            <ExplainStory v-if="contentBlocks.length" id="lesson-story" :key="'story-' + lessonId" :title="$td(lesson)"
+                          :steps="storyStepsOf" :text="storyTextOf" :heading="$t('Animated lesson summary')" />
             <div v-if="contentBlocks.length" class="lesson-body">
               <template v-for="(block, index) in contentBlocks" :key="index">
                 <h3 v-if="block.kind === 'heading'" class="lesson-h3">
@@ -484,6 +487,8 @@ import { userService, type UserProfile } from '@/services/user.service';
 import { useAuthStore } from '@/store/auth';
 import { paint } from '@/theme/contrast';
 import { blocks, mediaKind, outline, readingMinutes } from '@/utils/lessonContent';
+import ExplainStory from '@/components/labs/docs/ExplainStory.vue';
+import { stepsFromBlocks } from '@/utils/labDocs2d/story';
 import { getSecureMediaUrl } from '@/utils/mediaUtils';
 import { browserStore, labPath, rememberOrigins } from '@/utils/learningTrail';
 
@@ -554,6 +559,9 @@ const contentBlocks = computed(() =>
     lesson.value ? blocks(td(lesson.value, 'content')) : []);
 const headings = computed(() =>
     lesson.value ? outline(td(lesson.value, 'content')) : []);
+/** The animated summary: the write-up's own headings with their first sentences, else its paragraphs. */
+const storyStepsOf = computed(() => stepsFromBlocks(contentBlocks.value as any));
+const storyTextOf = computed(() => contentBlocks.value.filter((b: any) => b.kind === 'paragraph').slice(0, 6).map((b: any) => b.text).join(' '));
 const minutes = computed(() =>
     lesson.value ? readingMinutes(td(lesson.value, 'content')) : 0);
 
