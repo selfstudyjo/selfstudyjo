@@ -120,8 +120,13 @@
                 <small v-else-if="stageState[i] === 'current'" class="ll-node__now">{{ $t('You are here') }} · +{{ s.xp }} XP</small>
               </span>
             </button>
+            <button v-if="s.kind === 'words' || s.kind === 'grammar' || s.kind === 'dialogue'" class="ll-node__film"
+                    :disabled="episodeBusy" :aria-label="$t('Watch the episode') + ': ' + stageLabel(s)" @click="watchStage(s)">
+              🎬 <span>{{ $t('Watch the episode') }}</span>
+            </button>
           </li>
         </ol>
+        <p v-if="episodeBusy" class="ll-state" role="status">🎬 {{ $t('Preparing your episode…') }}</p>
 
         <h2 class="ll-h2">{{ $t('Practice tools') }}</h2>
         <div class="ll-tools">
@@ -220,6 +225,7 @@
 
         <!-- OBJECT RECOGNITION -->
         <div v-else-if="tool === 'objects'" class="ll-objects">
+          <button class="ll-btn ll-btn--primary ll-film-cta" :disabled="episodeBusy" @click="watchTopic(topicId)">🎬 {{ $t('Watch the episode') }}</button>
           <div class="ll-chips" role="tablist">
             <button v-for="t in pack.manifest.topics" :key="t.id" class="ll-chip" :class="{ 'is-on': topicId === t.id }"
                     role="tab" :aria-selected="topicId === t.id" @click="topicId = t.id; wordIndex = 0; revealed = false">{{ t.icon }} {{ t.title }}</button>
@@ -295,7 +301,10 @@
           <p v-if="lessonBusy" class="ll-state" role="status">✍️ {{ $t('Your AI teacher is writing this lesson…') }}</p>
           <p v-if="lessonError" class="ll-warn" role="alert">{{ lessonError }}</p>
           <article v-if="lesson" class="ll-lesson">
-            <button class="ll-btn ll-btn--ghost" @click="lesson = null">← {{ $t('All lessons') }}</button>
+            <div class="ll-row">
+              <button class="ll-btn ll-btn--ghost" @click="lesson = null">← {{ $t('All lessons') }}</button>
+              <button class="ll-btn ll-btn--primary" @click="watchLesson">🎬 {{ $t('Watch the episode') }}</button>
+            </div>
             <h3 :dir="dirOf(native)">{{ lesson.title }}</h3>
             <p v-if="lesson.explanation" class="ll-explain" :dir="dirOf(native)" :lang="native">{{ lesson.explanation }}</p>
             <ul v-if="lesson.lines.length" class="ll-dialogue">
@@ -483,6 +492,9 @@
     </Transition>
     <p v-if="pack" class="ll-foot ll-muted">{{ $t('Content version') }} {{ pack.version }}<span v-if="offline"> · {{ $t('offline copy') }}</span> · {{ $t('Pictures: Microsoft Fluent Emoji (MIT)') }}</p>
   </div>
+  <EpisodePlayer v-if="episode" :episode="episode" :target="target" :native="native"
+                 :dir-target="dirOf(target)" :dir-native="dirOf(native)" :speech-tag="langInfo(target)?.speech"
+                 @close="episode = null" @done="onEpisodeDone" />
 </template>
 
 <script setup lang="ts">
@@ -497,6 +509,8 @@ import {
     Newspaper, Play, Quote, Shapes, Trophy,
 } from 'lucide-vue-next';
 import LiveTalk from '@/components/languages/LiveTalk.vue';
+import EpisodePlayer from '@/components/languages/EpisodePlayer.vue';
+import { fromDialogue, fromGrammar, fromWords, type Episode } from '@/utils/episode';
 import TalkReport from '@/components/languages/TalkReport.vue';
 import {
     isStageDone, languageLog, levelComplete, levelPercent, levelThemes, milestones, scoreBand, stagesFor, stageStates,
@@ -797,6 +811,43 @@ async function loadLesson(kind: 'grammar' | 'dialogue', unit: string, topic = ''
     finally { lessonBusy.value = false; }
 }
 const openGrammar = (unit: string) => loadLesson('grammar', unit);
+
+// ---- episodes: every lesson as a short voiced film (utils/episode.ts)
+const episode = ref<Episode | null>(null);
+const episodeBusy = ref(false);
+function topicWordsOf(topic: string) { return pack.value?.topics[topic] || []; }
+function levelWordList() { return levelTopics.value.flatMap(tp => topicWordsOf(tp.id)); }
+function topicTitle(topic: string) { return pack.value?.manifest.topics.find(x => x.id === topic)?.title || topic; }
+function episodeFor(l: Lesson, topic: string, key: string): Episode {
+    const words = topic ? topicWordsOf(topic) : levelWordList();
+    if (l.kind === 'dialogue' && l.lines.length) return fromDialogue(l.title, topic, key, l.lines, words, target.value);
+    if (l.examples.length) return fromGrammar(l.title, key, l.examples, words, target.value);
+    return fromWords(l.title, topic, key, words, target.value, native.value);
+}
+/** The AI writes the script (online, or the local model on the desktop); with no AI the topic's own words play. */
+async function watchTopic(topic: string, kind: 'dialogue' | 'grammar' = 'dialogue', unit = topic, title = topicTitle(topic)) {
+    if (!progress.value || episodeBusy.value) return;
+    episodeBusy.value = true;
+    const key = `${target.value}:${kind}:${unit}`;
+    try {
+        const l = await languagesService.lesson(kind, target.value, native.value, progress.value.level, unit, title);
+        episode.value = episodeFor(l, kind === 'grammar' ? '' : topic, key);
+        if (!episode.value.lines.length) throw new Error('empty');
+    } catch {
+        const t0 = topic || levelTopics.value[0]?.id || '';
+        episode.value = fromWords(title, t0, key, topicWordsOf(t0), target.value, native.value);
+    } finally { episodeBusy.value = false; }
+}
+function watchStage(s: Stage) {
+    if (s.kind === 'grammar') watchTopic('', 'grammar', s.ref, s.title);
+    else watchTopic(s.ref, 'dialogue', s.ref, s.title);
+}
+function watchLesson() {
+    if (!lesson.value) return;
+    const [kind, unit] = lessonKey.value.split(':');
+    episode.value = episodeFor(lesson.value, kind === 'dialogue' ? unit || '' : '', `${target.value}:${lessonKey.value}`);
+}
+function onEpisodeDone() { award(5); }
 const openDialogue = (topic: string, title: string) => loadLesson('dialogue', topic, title);
 function answerExercise(i: number, option: string) {
     exAnswers.value = { ...exAnswers.value, [i]: option };
@@ -1216,6 +1267,11 @@ onMounted(async () => {
   background: linear-gradient(145deg, hsl(var(--kh, 230) 70% 55%), hsl(calc(var(--kh, 230) + 40) 70% 42%)); box-shadow: 0 0.3rem 0.8rem rgb(0 0 0 / 0.22); }
 .k-words { --kh: 150; } .k-grammar { --kh: 255; } .k-dialogue { --kh: 195; } .k-talk { --kh: 320; } .k-quiz { --kh: 38; } .k-test { --kh: 5; }
 .ll-node.is-done .ll-node__icon { background: var(--sfs-success, #10b981); }
+.ll-node__film { margin-block-start: 0.35rem; margin-inline-start: 3.4rem; display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.3rem 0.75rem; border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.85rem; color: inherit;
+  border: 1px solid rgb(var(--sfs-accent-rgb, 102 126 234) / 0.45); background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.12); }
+.ll-node__film:disabled { opacity: 0.5; cursor: default; }
+.ll-film-cta { margin-block-end: 0.6rem; }
 .ll-node.is-done .ll-node__btn { border-color: rgb(var(--sfs-success-rgb, 16 185 129) / 0.4); }
 .ll-node.is-current .ll-node__btn { border-color: var(--sfs-accent, #667eea); box-shadow: 0 0 0 4px rgb(var(--sfs-accent-rgb, 102 126 234) / 0.2); }
 .ll-node.is-locked .ll-node__btn { opacity: 0.55; }

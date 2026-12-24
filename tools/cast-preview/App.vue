@@ -18,6 +18,7 @@
 import { computed, ref } from 'vue';
 import PersonStage from '@/components/stage3d/PersonStage.vue';
 import StudioPreview from './StudioPreview.vue';
+import EpisodePreview from './EpisodePreview.vue';
 import { ANCHOR_FIGURES, ASSISTANT_FIGURES, FIGURES } from '@/stage3d/figures';
 
 const params = new URLSearchParams(location.search);
@@ -81,8 +82,9 @@ const speaker = computed(() => (speaking.value ? seats.value[0]?.key ?? null : n
             </label>
         </header>
 
+        <EpisodePreview v-if="stageKind === 'episode'" />
         <StudioPreview
-            v-if="stageKind === 'studio'"
+            v-else-if="stageKind === 'studio'"
             :speaking="speaking ? 'male' : (params.get('reading') === 'female' ? 'female' : null)"
             :energy="energy"
             :live="live"
