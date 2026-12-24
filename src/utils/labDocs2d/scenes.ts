@@ -15,10 +15,33 @@
  */
 import { Gfx, W, H, ease, withAlpha, fit } from './explainers';
 
-export interface Tool { id: string; name: string; playground: string; color: string; words: string[] }
+export interface Tool { id: string; name: string; playground: string; color: string; words: string[]; route?: string; netsim?: boolean }
 
 /** Most specific first: "dbt" before "sql", "Airflow" before "python". */
 export const TOOLS: Tool[] = [
+    { id: 'netsim', name: 'Network Simulator', playground: '', route: '/network-simulator/studio', netsim: true, color: '#00a3a3', words: ['vlan', 'subnet', 'router', 'switch', 'ospf', 'routing', 'dhcp', 'spanning tree', 'cisco', 'packet tracer', 'ping'] },
+    { id: 'wireshark', name: 'Wireshark', playground: 'play-wireshark', color: '#1679a7', words: ['wireshark', 'pcap', 'packet capture', 'tcpdump'] },
+    { id: 'selfdriving', name: 'Self-Driving Studio', playground: '', route: '/simulator', color: '#ff7043', words: ['carla', 'self-driving', 'self driving', 'autonomous', 'lidar', 'waypoint'] },
+    { id: 'hwstudio', name: 'Hardware Studio', playground: '', route: '/hardware-studio', color: '#607d8b', words: ['hardware studio'] },
+    { id: 'hardware', name: 'Hardware Workbench', playground: 'play-hardware', color: '#607d8b', words: ['motherboard', 'cpu', 'ram', 'bios', 'power supply', 'hardware', 'gpu'] },
+    { id: 'roblox', name: 'Roblox Studio', playground: 'play-roblox', color: '#e2231a', words: ['roblox', 'luau', 'lua'] },
+    { id: 'cloudops', name: 'Cloud operations & ServiceNow', playground: 'play-cloudops', color: '#62d84e', words: ['servicenow', 'incident ticket', 'change request', 'itsm'] },
+    { id: 'lakehouse', name: 'Data lakehouse', playground: 'play-lakehouse', color: '#00add4', words: ['lakehouse', 'delta lake', 'iceberg', 'data lake'] },
+    { id: 'dataquality', name: 'Data quality, DataHub & Feast', playground: 'play-dataquality', color: '#ff6b6b', words: ['great expectations', 'datahub', 'feast', 'data quality', 'lineage'] },
+    { id: 'fabric', name: 'Microsoft Fabric', playground: 'play-fabric', color: '#117865', words: ['fabric', 'onelake', 'power bi'] },
+    { id: 'puppet', name: 'Puppet', playground: 'play-puppet', color: '#ffae1a', words: ['puppet'] },
+    { id: 'chef', name: 'Chef', playground: 'play-chef', color: '#f09820', words: ['chef', 'cookbook'] },
+    { id: 'qa', name: 'QA toolchain', playground: 'play-qa', color: '#43a047', words: ['test case', 'selenium', 'playwright', 'postman', 'bug report', 'testrail'] },
+    { id: 'sre', name: 'SRE production estate', playground: 'play-sre', color: '#00897b', words: ['sre', 'slo', 'error budget', 'prometheus', 'grafana', 'on-call', 'postmortem'] },
+    { id: 'mcp', name: 'Model Context Protocol', playground: 'play-mcp', color: '#d97757', words: ['mcp', 'model context protocol'] },
+    { id: 'claudecode', name: 'Claude Code', playground: 'play-claude-code', color: '#d97757', words: ['claude code', 'claude.md', 'hooks', 'subagent'] },
+    { id: 'cowork', name: 'Claude Cowork', playground: 'play-cowork', color: '#d97757', words: ['cowork'] },
+    { id: 'claudeapi', name: 'Claude API', playground: 'play-claude-api', color: '#d97757', words: ['claude api', 'messages api', 'anthropic', 'tool use', 'prompt caching', 'bedrock', 'vertex'] },
+    { id: 'agents', name: 'LLM agents', playground: 'play-agents', color: '#d97757', words: ['agent', 'agents', 'langgraph', 'crewai'] },
+    { id: 'mlops', name: 'MLOps & MLflow', playground: 'play-mlops', color: '#0194e2', words: ['mlflow', 'mlops', 'model registry', 'experiment'] },
+    { id: 'manage', name: 'Jira & team management', playground: 'play-manage', color: '#0052cc', words: ['jira', 'sprint', 'backlog', 'scrum', 'kanban'] },
+    { id: 'ionic', name: 'Ionic (mobile)', playground: 'play-ionic', color: '#3880ff', words: ['ionic', 'capacitor', 'mobile app'] },
+    { id: 'webdev', name: 'Web developer workstation', playground: 'play-webdev', color: '#e34c26', words: ['vs code', 'npm', 'node.js', 'webpack', 'vite'] },
     { id: 'airflow', name: 'Apache Airflow', playground: 'play-airflow-dbt', color: '#017cee', words: ['airflow', 'dag', 'dags'] },
     { id: 'dbt', name: 'dbt', playground: 'play-airflow-dbt', color: '#ff694b', words: ['dbt'] },
     { id: 'terraform', name: 'Terraform', playground: 'play-terraform', color: '#7b42bc', words: ['terraform', 'tfstate', 'hcl'] },

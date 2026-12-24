@@ -726,6 +726,11 @@ const learning: Catalogue = {
     'Try it in the {v0} playground': 'جرّبه في ساحة تدريب {v0}',
     'How does {v0} work in practice?': 'كيف يعمل {v0} عمليًا؟',
     'Listen and watch: this lab explained': 'استمع وشاهد: شرح هذا المختبر',
+    'Show it in the real {v0}': 'اعرضه في {v0} الحقيقي',
+    'Draw it on Drawing Papers': 'ارسمه على أوراق الرسم',
+    'Now the same steps in the real {v0}.': 'والآن الخطوات نفسها في {v0} الحقيقي.',
+    'And here it is in the {v0}.': 'وهنا هو في {v0}.',
+    'This page has no live demo yet.': 'لا يوجد عرض مباشر لهذه الصفحة بعد.',
 };
 
 export default learning;

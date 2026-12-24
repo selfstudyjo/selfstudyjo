@@ -700,6 +700,11 @@ const learning: Catalogue = {
     'Try it in the {v0} playground': '在 {v0} 练习场中试一试',
     'How does {v0} work in practice?': '{v0} 在实际中如何运作？',
     'Listen and watch: this lab explained': '边听边看：本实验讲解',
+    'Show it in the real {v0}': '在真实的 {v0} 中演示',
+    'Draw it on Drawing Papers': '在绘图纸上画出来',
+    'Now the same steps in the real {v0}.': '现在在真实的 {v0} 中执行相同的步骤。',
+    'And here it is in the {v0}.': '这就是它在 {v0} 中的样子。',
+    'This page has no live demo yet.': '此页面暂时没有现场演示。',
 };
 
 export default learning;

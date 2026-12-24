@@ -30,9 +30,20 @@
         </ol>
         <span class="exs__count">{{ beat + 1 }} / {{ story.beats.length }}</span>
       </div>
-      <router-link v-if="tryTool" class="exs__try" :to="'/playground/' + tryTool.playground">
-        {{ $t('Try it in the {v0} playground', { v0: tryTool.name }) }} →
-      </router-link>
+      <div class="exs__live">
+        <button v-if="liveTool && (liveTool.playground || liveTool.netsim)" type="button" class="exs__btn exs__btn--voice" @click="startDemo">
+          ▶ {{ $t('Show it in the real {v0}', { v0: liveTool.name }) }}
+        </button>
+        <router-link v-if="liveTool" class="exs__try" :to="liveTool.route || '/playground/' + liveTool.playground">
+          {{ $t('Try it in the {v0} playground', { v0: liveTool.name }) }} →
+        </router-link>
+        <router-link class="exs__try" to="/draw">{{ $t('Draw it on Drawing Papers') }} →</router-link>
+      </div>
+      <!-- THE LIVE DEMO: the page's own commands running in the student's real playground
+           (or the real Network Simulator), with the assistant's visible cursor. -->
+      <div v-if="demo" class="exs__demo">
+        <AssistantStage :show="demo" :speak="speakOnce" :autoplay="true" @close="demo = null" @done="onDemoDone" />
+      </div>
       <p v-if="note" class="exs__note">{{ note }}</p>
     </div>
   </section>
@@ -51,7 +62,13 @@
  * cached; a failure keeps the English (an English sentence in an English voice,
  * never English words in another language's voice).
  */
-import { computed, onBeforeUnmount, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
+import { demoScript } from '@/utils/labDocs2d/storyDemo';
+import { labsService } from '@/services/labs.service';
+import { familyLabel } from '@/utils/labCatalogue';
+import { t } from '@/i18n/runtime';
+import type { PgRow, PgTool } from '@/utils/realDemos';
+import type { StageShow } from '@/components/assistant/AssistantStage.vue';
 import { Gfx, H, W, locate, beatStart } from '@/utils/labDocs2d/explainers';
 import { buildStory, type StoryBlock } from '@/utils/labDocs2d/story';
 import { themePalette } from './themePalette';
@@ -60,6 +77,7 @@ import { plain, detectLang, emptyPlan, type ReadingPlan, type ReaderLang } from 
 import { localeId } from '@/i18n/runtime';
 import { languagesService } from '@/services/languages.service';
 
+const AssistantStage = defineAsyncComponent(() => import('@/components/assistant/AssistantStage.vue'));
 const props = defineProps<{ id: string; title: string; text?: string; steps?: string[]; blocks?: StoryBlock[];
   example?: string; ask?: string; heading?: string; translate?: boolean }>();
 const source = () => ({ title: props.title, text: props.text || '', steps: props.steps, blocks: props.blocks, example: props.example, ask: props.ask });
@@ -72,6 +90,44 @@ const note = ref('');
 const canvas = ref<HTMLCanvasElement | null>(null);
 const captions = ref<string[] | null>(null);
 const story = shallowRef(buildStory(source()));
+/** The tool this page is about: its real playground runs the live demo. */
+const liveTool = computed(() => story.value.tool);
+const demo = shallowRef<StageShow | null>(null);
+let rowsP: Promise<PgRow[]> | null = null;
+let toolsP: Promise<Record<string, PgTool>> | null = null;
+async function startDemo() {
+  const tool = liveTool.value;
+  if (!tool) return;
+  if (voiceOn.value) reader.stop();
+  void reader.read(props.id + '-demo', emptyPlan());   // prime audio inside the click
+  rowsP = rowsP || labsService.getPlaygrounds().then((r) => r as unknown as PgRow[]).catch(() => { rowsP = null; return []; });
+  toolsP = toolsP || labsService.getTools().then((l) => Object.fromEntries(l.map((x) => [x.id, { id: x.id, label: x.label, kind: x.kind, family: x.family } as PgTool])))
+    .catch(() => { toolsP = null; return {}; });
+  const [rows, catalogue] = await Promise.all([rowsP, toolsP]);
+  const row = rows.find((r) => r.id === tool.playground) || null;
+  const script = demoScript(story.value, row, catalogue, (f) => t(familyLabel(f)), {
+    intro: t('Now the same steps in the real {v0}.', { v0: tool.name }),
+    run: '', write: '', portal: t('And here it is in the {v0}.'),
+  });
+  if (!script) { note.value = t('This page has no live demo yet.'); return; }
+  demo.value = { kind: script.target === 'netsim' ? 'netsim' : 'playground', title: tool.name, script } as StageShow;
+}
+function onDemoDone() { /* the stage stays open with Replay, so the student can watch it again */ }
+/** One sentence through the one reader; resolves when it has been spoken. */
+function speakOnce(text: string): Promise<void> {
+  if (!text) return Promise.resolve();
+  const lang = (localeId.value || 'en') as ReaderLang;
+  const plan: ReadingPlan = { passages: [{ text: plain(text), lang: detectLang(text, lang) }], skippedCode: 0, languages: [lang], chars: text.length };
+  const id = props.id + '-demo';
+  return new Promise((resolve) => {
+    void reader.read(id, plan).then(() => {
+      const stop = vwatch(() => [reader.state.value, reader.section.value], ([st, sec]) => {
+        if (st === 'idle' || sec !== id) { stop(); resolve(); }
+      }, { immediate: true });
+      setTimeout(() => { stop(); resolve(); }, 30000);
+    });
+  });
+}
 /** The real tool behind the step on screen: offered as "Try it in the playground". */
 const tryTool = computed(() => {
   const tool = story.value.tool;
@@ -210,7 +266,13 @@ vwatch(() => reader.index.value, (i) => {
   if (!voiceOn.value) return;
   if (i !== beat.value) { beat.value = Math.min(i, story.value.beats.length - 1); time = beatStart(story.value.beats, beat.value) + 0.01; }
 });
-vwatch(voiceOn, (on, was) => { if (was && !on && open.value) { playing.value = !reduced; start(); } });
+vwatch(voiceOn, (on, was) => {
+  if (was && !on && open.value) {
+    playing.value = !reduced; start();
+    // the narration finished on its last step: continue straight into the live demo
+    if (beat.value >= story.value.beats.length - 1 && liveTool.value && !demo.value) void startDemo();
+  }
+});
 
 onBeforeUnmount(() => { stopLoop(); ro?.disconnect(); if (voiceOn.value) reader.stop(); });
 </script>
@@ -237,6 +299,9 @@ onBeforeUnmount(() => { stopLoop(); ro?.disconnect(); if (voiceOn.value) reader.
 .exs__dot.is-done { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.55); }
 .exs__dot.is-on { background: var(--sfs-accent, #667eea); }
 .exs__count { font-variant-numeric: tabular-nums; color: var(--sfs-text-muted, inherit); direction: ltr; unicode-bidi: isolate; }
+.exs__live { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.6rem; }
+.exs__demo { margin-top: 0.8rem; min-height: min(70vh, 640px); display: grid; border-radius: 12px; overflow: hidden; border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.25)); }
+.exs__demo :deep(.sfs-bot-stage) { position: relative; inset: auto; width: 100%; height: min(70vh, 640px); }
 .exs__try { display: inline-block; margin-top: 0.5rem; font-weight: 700; color: var(--sfs-accent-text, #667eea); }
 .exs__note { margin: 0.4rem 0 0; font-size: 0.85rem; color: var(--sfs-text-muted, inherit); }
 @media (max-width: 560px) { .exs__caption { font-size: 0.95rem; } }
