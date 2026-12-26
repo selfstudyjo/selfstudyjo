@@ -25,7 +25,7 @@ import type * as BJS from './babylon';
 import { buildBlockyFigure, type BlockyRig } from './blocky';
 import { figureById } from './figures';
 import { loadBabylon, pickQuality, pixelRatio, reducedMotion } from './loader';
-import { loadLibrary, PartBatcher, type Library } from './library/kit';
+import { loadLibrary, PartBatcher, STUD, type Library, type PartRow } from './library/kit';
 import type { Beat, EpisodeSet, Shot } from '@/utils/episode';
 
 export interface EpisodeStage {
@@ -239,7 +239,7 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     const emojiCache = new Map<string, StandardMaterial>();
 
     /* ---- actors ---- */
-    interface Actor { rig: BlockyRig; startedAt: number; prop: Mesh | null; hidden: boolean }
+    interface Actor { rig: BlockyRig; startedAt: number; prop: TransformNode | null; hidden: boolean }
     const actors: Actor[] = opts.cast.map((id, i) => {
         const rig = buildBlockyFigure(B, scene, figureById(id), lib, quality);
         rig.root.position.set(HOME[i]![0], 0, HOME[i]![1]);
@@ -318,15 +318,69 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     /** The resting arm: forward a little when holding something, else free. */
     const restArm = (a: Actor) => { a.rig.controls.armR = a.prop ? -0.75 : null; a.rig.controls.armL = null; };
 
-    function giveProp(a: Actor, emoji: string) {
+    /*
+      HAND PROPS ARE 3D OBJECTS, in Roblox proportions to match the avatars:
+      drinks are served in the library's drinking glass or mug with the right
+      liquid in it (water blue, juice orange, milk white, coffee, tea); a laptop
+      or a ball is the library model; a sandwich, bread, cake, phone, book or
+      paper is modelled; any other object (a vocabulary word) is its Fluent 3D
+      picture, the same art the lessons use. Built in the hand's own space
+      (studs), so it moves with the arm.
+    */
+    const LIQUID: Record<string, string> = { water: '#4fa3e8', juice: '#f5a623', milk: '#f6f4ec', coffee: '#4e342e', tea: '#a9672e' };
+    const FLUENT: Record<string, string> = { key: 'Key', ticket: 'Ticket', map: 'World map', medicine: 'Pill', card: 'Credit card', pen: 'Pen' };
+    const fluentUrl = (name: string) => `https://cdn.jsdelivr.net/gh/microsoft/fluentui-emoji@main/assets/${encodeURIComponent(name)}/3D/${name.toLowerCase().replace(/ /g, '_')}_3d.png`;
+    const propMats = new Map<string, BJS.PBRMaterial>();
+    const pmat = (hex: string, emissive = 0) => {
+        const k2 = hex + emissive;
+        let m = propMats.get(k2);
+        if (!m) { m = new B.PBRMaterial('ep-pm', scene); m.albedoColor = B.Color3.FromHexString(hex); m.metallic = 0; m.roughness = 0.55;
+            if (emissive) m.emissiveColor = B.Color3.FromHexString(hex).scale(emissive); propMats.set(k2, m); }
+        return m;
+    };
+    function giveProp(a: Actor, emoji: string, id = '', image = '') {
         dropProp(a);
-        const m = B.CreatePlane('ep-prop', { size: 0.3 / k }, scene);
-        m.material = emojiMaterial(B, scene, emojiCache, emoji);
-        m.billboardMode = 7;
-        m.parent = a.rig.controls.handR;
-        m.position.set(0, -0.45, 0.35);
-        m.isPickable = false;
-        a.prop = m;
+        const root = new B.TransformNode('ep-prop', scene);
+        root.parent = a.rig.controls.handR;
+        root.position.set(0, -0.55, 0.42);
+        root.rotation.x = 0.75;               // upright in the usual holding pose
+        const blk = (w: number, h: number, d: number, x: number, y: number, z: number, hex: string, emissive = 0) => {
+            const m = B.CreateBox('ep-pp', { width: w, height: h, depth: d }, scene);
+            m.parent = root; m.position.set(x, y, z); m.material = pmat(hex, emissive); m.isPickable = false;
+        };
+        const lib3d = (key: string, tint?: (r: PartRow) => string | null) => {
+            const mb = new PartBatcher(B, scene, lib, 'ep-prop');
+            mb.add(key, { x: 0, y: -0.35, z: 0, scale: 1 / STUD }, tint);
+            mb.finish(root);
+        };
+        if (id === 'water' || id === 'juice' || id === 'milk') lib3d('glass', r => (lib.colors[r[10]] === '#1e88e5' ? LIQUID[id]! : null));
+        else if (id === 'coffee' || id === 'tea') lib3d('mug', r => (lib.colors[r[10]] === '#4e342e' ? LIQUID[id]! : null));
+        else if (id === 'laptop') lib3d('laptop');
+        else if (id === 'ball') lib3d('ball');
+        else if (id === 'sandwich') {
+            blk(1.0, 0.16, 0.8, 0, -0.1, 0, '#e3b778'); blk(1.04, 0.07, 0.84, 0, 0.02, 0, '#5cb85c');
+            blk(0.96, 0.08, 0.76, 0, 0.1, 0, '#d9534f'); blk(1.0, 0.16, 0.8, 0, 0.22, 0, '#e3b778');
+        } else if (id === 'bread') { blk(1.1, 0.5, 0.6, 0, 0, 0, '#d39a5b'); blk(1.0, 0.08, 0.5, 0, 0.28, 0, '#a86a2c'); }
+        else if (id === 'cake') { blk(0.7, 0.42, 0.6, 0, 0, 0, '#f5deb3'); blk(0.72, 0.08, 0.62, 0, 0.25, 0, '#f48fb1'); blk(0.16, 0.16, 0.16, 0, 0.37, 0, '#d32f2f'); }
+        else if (id === 'phone') { blk(0.45, 0.85, 0.06, 0, 0.1, 0, '#1f2328'); blk(0.38, 0.7, 0.01, 0, 0.12, 0.035, '#4fc3f7', 0.9); }
+        else if (id === 'book') { blk(0.72, 0.95, 0.2, 0, 0.1, 0, '#1565c0'); blk(0.66, 0.9, 0.17, 0.04, 0.1, 0, '#fafafa'); }
+        else if (id === 'paper') { blk(0.75, 1.0, 0.02, 0, 0.15, 0, '#fdfdfd'); blk(0.55, 0.04, 0.025, 0, 0.4, 0, '#9e9e9e'); blk(0.55, 0.04, 0.025, 0, 0.28, 0, '#9e9e9e'); }
+        else {
+            // A vocabulary object: its Fluent 3D picture (the lesson's own art), else its emoji.
+            const plane = B.CreatePlane('ep-pic', { size: 1.0 }, scene);
+            plane.parent = root; plane.position.y = 0.2; plane.billboardMode = 7; plane.isPickable = false;
+            const url = image || (FLUENT[id] ? fluentUrl(FLUENT[id]!) : '');
+            plane.material = emojiMaterial(B, scene, emojiCache, emoji);
+            if (url) {
+                const tex = new B.Texture(url, scene, true, true, undefined, () => {
+                    const m = new B.StandardMaterial('ep-pic-m', scene);
+                    m.diffuseTexture = tex; m.emissiveTexture = tex; tex.hasAlpha = true; m.useAlphaFromDiffuseTexture = true;
+                    m.disableLighting = true; m.backFaceCulling = false;
+                    if (!plane.isDisposed()) plane.material = m;
+                }, () => { /* keep the emoji */ });
+            }
+        }
+        a.prop = root;
     }
     function dropProp(a: Actor) { a.prop?.dispose(false, false); a.prop = null; }
     function moveProp(from: Actor, to: Actor) {
@@ -397,7 +451,7 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
                 await walkTo(a, st.x, st.z); await turnTo(a, st.face);
                 await armTo(a, 'R', -1.35, 0.45);
                 if (bt.kind === 'use') { await armTo(a, 'R', -1.1, 0.3); await armTo(a, 'R', -1.4, 0.4); }
-                giveProp(a, bt.prop?.emoji || '📦');
+                giveProp(a, bt.prop?.emoji || '📦', bt.prop?.id, bt.prop?.image);
                 await armTo(a, 'R', -0.75, 0.2);
                 await goHome(a);
                 await armTo(a, 'R', -1.55, 0.2);   // show it
@@ -415,9 +469,9 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
                 await goHome(a);
                 break;
             }
-            case 'show': if (!a.prop && bt.prop) giveProp(a, bt.prop.emoji); await armTo(a, 'R', -1.6, 1.2); restArm(a); break;
+            case 'show': if (!a.prop && bt.prop) giveProp(a, bt.prop.emoji, bt.prop.id, bt.prop.image); await armTo(a, 'R', -1.6, 1.2); restArm(a); break;
             case 'drink': case 'eat':
-                if (!a.prop) giveProp(a, bt.kind === 'drink' ? '☕' : '🥪');
+                if (!a.prop) giveProp(a, bt.prop?.emoji || '🥤', bt.prop?.id || (bt.kind === 'drink' ? 'water' : 'sandwich'), bt.prop?.image);
                 await armTo(a, 'R', -2.45, 1.1);
                 if (bt.kind === 'eat' && a.prop) a.prop.scaling.scaleInPlace(0.7);
                 await armTo(a, 'R', -0.75, 0.3);
@@ -436,7 +490,7 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
                 await turnTo(a, Math.atan2(dx, dz));
                 await armTo(a, 'R', -1.65, 1.6); restArm(a); await faceEachOther(); break;
             }
-            case 'phone': giveProp(a, bt.prop?.emoji || '📱'); a.prop!.position.set(0.1, -0.2, 0.25); a.rig.controls.armR = -2.75; break;
+            case 'phone': giveProp(a, '📱', 'phone'); a.prop!.position.set(0.1, -0.25, 0.3); a.prop!.rotation.x = 0; a.rig.controls.armR = -2.75; break;
             case 'kick': {
                 if (!set.ball) break;
                 await walkTo(a, st.x, st.z + 0.5); await turnTo(a, PI);

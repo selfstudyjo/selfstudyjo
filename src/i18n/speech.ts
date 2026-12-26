@@ -236,6 +236,19 @@ export function pickVoice(
  * Timer and the Grammarian in the same voice makes a room of one person. The
  * Job Interview room has a single interviewer and does not care.
  */
+/**
+ * The gender a voice is, as far as the device lets us tell: the known-name
+ * table first, then the name hints. Null when nothing says. Episodes use it to
+ * REFUSE a voice of the wrong gender rather than prefer one of the right one.
+ */
+export function voiceGender(voice: VoiceLike | null | undefined): SpeakerGender | null {
+    if (!voice) return null;
+    const known = genderOf(voice);
+    if (known) return known;
+    const f = scoreHints(voice.name, FEMALE_HINTS), m = scoreHints(voice.name, MALE_HINTS);
+    return f > m ? 'female' : m > f ? 'male' : null;
+}
+
 export function hasGenderedPair(voices: VoiceLike[], localeId: LocaleId | string): boolean {
     const pool = voicesFor(voices, localeId);
     let female = false;

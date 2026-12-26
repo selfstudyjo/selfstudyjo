@@ -51,7 +51,7 @@ export interface Beat {
     phase?: 'before' | 'during';
     station?: string;
     /** The object involved, shown as its picture (a vocabulary word, or a set prop). */
-    prop?: { emoji: string; label: string } | null;
+    prop?: { emoji: string; label: string; id?: string; image?: string } | null;
 }
 
 export interface EpisodeLine {
@@ -198,7 +198,7 @@ export function fromScript(sc: EpisodeScript, words: readonly Word[]): Episode {
         const beats: Beat[] = evs.map(e => {
             const p = e.prop ? propById.get(e.prop) : undefined;
             return { actor: e.actor, kind: e.action, phase: e.phase, station: e.station,
-                prop: p ? { emoji: p.emoji, label: p.label[sc.target] || p.label.en || p.id } : null };
+                prop: p ? { emoji: p.emoji, label: p.label[sc.target] || p.label.en || p.id, id: p.id, image: wordById.get(p.id)?.image || '' } : null };
         });
         const wid = d.props.find(id => wordById.has(id));
         const moving = evs.some(e => e.phase === 'before' || ['sit', 'drive', 'kick'].includes(e.action));

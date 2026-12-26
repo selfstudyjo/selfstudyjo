@@ -59,6 +59,10 @@ import type { EpisodeStage } from '@/stage3d/episodeStage';
 import { figureById } from '@/stage3d/figures';
 import { hasWebGL } from '@/stage3d/loader';
 import { newsService } from '@/services/news.service';
+import { pickVoice, voiceGender } from '@/i18n/speech';
+import { createSpeechAudio } from '@/utils/speechAudio';
+import { MALE_RATIO } from '@/components/newscast/voiceShaper';
+const shaped = createSpeechAudio();
 
 const props = defineProps<{
     episode: Episode;
@@ -113,6 +117,8 @@ let voices: SpeechSynthesisVoice[] = [];
 const loadVoices = () => { try { voices = window.speechSynthesis?.getVoices() || []; } catch { voices = []; } };
 const FEMALE = /female|woman|zira|aria|jenny|salma|zariyah|hoda|xiaoxiao|samantha|victoria|karen|moira|tessa|fiona|amelie|anna|helena|elsa|paulina|yuna|kyoko/i;
 let token = 0;
+/** The voice each actor was cast with, kept for the whole episode. */
+const castVoice: { A: SpeechSynthesisVoice | null; B: SpeechSynthesisVoice | null } = { A: null, B: null };
 let audio: HTMLAudioElement | null = null;
 function speakLine(text: string, speaker: 'A' | 'B'): Promise<void> {
     const my = ++token;
@@ -124,36 +130,63 @@ function speakLine(text: string, speaker: 'A' | 'B'): Promise<void> {
         const synth = window.speechSynthesis;
         const lang = props.target.toLowerCase();
         const gender = genderOf(speaker);
-        const own = voices.filter(v => v.lang?.toLowerCase().startsWith(lang));
-        const pick = own.find(v => FEMALE.test(v.name) === (gender === 'female')) || own[speaker === 'A' ? 0 : own.length - 1];
-        const viaSynth = (voice?: SpeechSynthesisVoice) => {
+        /*
+          CASTING: a voice is used only if it is KNOWN to be this character's
+          gender. The two actors never share a voice when two are available.
+            1. a device voice confirmed to be the right gender;
+            2. the server's gendered voice (ar, en, zh); a stand-in of the other
+               gender is reshaped into the right register, never played as is;
+            3. a voice in the right language, pitched into the right register.
+        */
+        const otherVoice = speaker === 'A' ? castVoice.B : castVoice.A;
+        let pick = castVoice[speaker];
+        if (!pick) {
+            const cand = pickVoice(voices, lang, gender, otherVoice);
+            pick = cand && voiceGender(cand) === gender ? cand : null;
+            if (pick && otherVoice && pick.name === otherVoice.name) {
+                const alt = pickVoice(voices.filter(v => v.name !== otherVoice.name), lang, gender);
+                if (alt && voiceGender(alt) === gender) pick = alt;
+            }
+            castVoice[speaker] = pick;
+        }
+        const viaSynth = (voice: SpeechSynthesisVoice | null, pitch: number) => {
             synth.cancel();
             const u = new SpeechSynthesisUtterance(text);
             if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = props.speechTag || props.target;
-            u.rate = 0.92;
-            // One voice for both actors: tell them apart by pitch.
-            u.pitch = own.length < 2 ? (gender === 'female' ? 1.2 : 0.8) : 1;
+            u.rate = 0.92; u.pitch = pitch;
             u.onend = finish; u.onerror = finish;
             u.onboundary = () => { pulse = performance.now(); };
             (window as any).__sfsEpUtter = u;
             synth.speak(u);
             keep = window.setInterval(() => { try { synth.pause(); synth.resume(); } catch { /* none */ } }, 9000);
         };
-        if (synth && pick) { viaSynth(pick); return; }
+        if (synth && pick) { viaSynth(pick as SpeechSynthesisVoice, 1); return; }
         if (['ar', 'en', 'zh'].includes(lang)) {
             newsService.speech(text, lang as any, gender, 1, '', true).then(clip => {
                 if (my !== token || done) return finish();
+                const wrong = clip.gender && clip.gender !== gender;
+                if (wrong && gender === 'male' && shaped.capable) { shaped.play(clip.url, MALE_RATIO).then(finish, finish); return; }
+                if (wrong) throw new Error('wrong-gender clip');
                 audio?.pause(); audio = new Audio(clip.url);
                 audio.onended = finish; audio.onerror = finish;
                 audio.play().catch(finish);
-            }).catch(() => (synth ? viaSynth() : finish()));
+            }).catch(() => fallbackPitch());
             return;
         }
-        if (synth) viaSynth(); else finish();
+        fallbackPitch();
+        function fallbackPitch() {
+            if (!synth) return finish();
+            // No voice of this gender here: a voice in the right language, pitched into the right register.
+            const any = voices.find(v => v.lang?.toLowerCase().startsWith(lang)) || null;
+            const g = voiceGender(any);
+            const pitch = gender === 'male' ? (g === 'male' ? 1 : 0.55) : (g === 'female' ? 1 : 1.35);
+            viaSynth(any as SpeechSynthesisVoice | null, pitch);
+        }
     });
 }
 function stopSpeech() {
     token++;
+    shaped.stop?.();
     try { window.speechSynthesis?.cancel(); } catch { /* none */ }
     audio?.pause();
 }
