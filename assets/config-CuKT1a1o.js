@@ -1,0 +1,1 @@
+import{ls as e}from"./index-DT0EC6lQ.js";export{e as serviceRegistry};
