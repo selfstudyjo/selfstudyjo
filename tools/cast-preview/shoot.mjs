@@ -87,6 +87,19 @@ const SHOTS = [
     { name: 'episode-nature', query: 'stage=episode&set=nature', width: 1100, height: 820 },
     { name: 'episode-health', query: 'stage=episode&set=health', width: 1100, height: 820 },
     { name: 'episode-grammar', query: 'stage=episode&set=grammar', width: 1100, height: 820 },
+    { name: 'play-kitchen-5s', query: 'stage=episode&set=food&play=1', width: 1100, height: 820, wait: 5000 },
+    { name: 'play-kitchen-9s', query: 'stage=episode&set=food&play=1', width: 1100, height: 820, wait: 9000 },
+    { name: 'play-kitchen-14s', query: 'stage=episode&set=food&play=1', width: 1100, height: 820, wait: 14000 },
+    { name: 'play-kitchen-20s', query: 'stage=episode&set=food&play=1', width: 1100, height: 820, wait: 20000 },
+    { name: 'play-street-6s', query: 'stage=episode&set=travel&play=1', width: 1100, height: 820, wait: 6000 },
+    { name: 'play-street-16s', query: 'stage=episode&set=travel&play=1', width: 1100, height: 820, wait: 16000 },
+    { name: 'play-street-24s', query: 'stage=episode&set=travel&play=1', width: 1100, height: 820, wait: 24000 },
+    { name: 'play-street-32s', query: 'stage=episode&set=travel&play=1', width: 1100, height: 820, wait: 32000 },
+    { name: 'play-living-7s', query: 'stage=episode&set=daily-life&play=1', width: 1100, height: 820, wait: 7000 },
+    { name: 'play-living-15s', query: 'stage=episode&set=daily-life&play=1', width: 1100, height: 820, wait: 15000 },
+    { name: 'play-living-24s', query: 'stage=episode&set=daily-life&play=1', width: 1100, height: 820, wait: 24000 },
+    { name: 'play-park-8s', query: 'stage=episode&set=sports&play=1', width: 1100, height: 820, wait: 8000 },
+    { name: 'play-park-18s', query: 'stage=episode&set=sports&play=1', width: 1100, height: 820, wait: 18000 },
     { name: 'studio-idle', query: 'stage=studio&speaking=0', width: 1280, height: 900 },
     { name: 'studio-male', query: 'stage=studio&speaking=1&energy=0.8', width: 1280, height: 900 },
     { name: 'studio-female', query: 'stage=studio&speaking=1&reading=female&energy=0.8', width: 1280, height: 900 },
@@ -178,7 +191,8 @@ const send = (method, params = {}) => new Promise(ok => {
 await send('Page.enable');
 await send('Runtime.enable');
 
-for (const shot of SHOTS) {
+const ONLY = process.env.SHOOT_ONLY || '';
+for (const shot of SHOTS.filter(x => !ONLY || x.name.includes(ONLY))) {
     errors.length = 0;
     await send('Emulation.setDeviceMetricsOverride', {
         width: shot.width, height: shot.height, deviceScaleFactor: 1, mobile: false,
@@ -187,7 +201,7 @@ for (const shot of SHOTS) {
     // Long enough for the Babylon chunk to download and one figure to build.
     // Software rendering is slow; a short wait shoots an empty canvas, which
     // looks like a broken scene rather than an impatient screenshot.
-    await sleep(3500);
+    await sleep(shot.wait ?? 3500);
     const png = await send('Page.captureScreenshot', { format: 'png' });
     if (!png.data) {
         console.log(`  FAIL  ${shot.name}  no image`);

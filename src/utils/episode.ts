@@ -15,7 +15,21 @@
 import type { LangId, Word } from './languageLearning';
 
 export type EpisodeSet = 'kitchen' | 'cafe' | 'street' | 'techoffice' | 'park' | 'livingroom' | 'meeting' | 'forest' | 'clinic' | 'classroom';
-export type Shot = 'wide' | 'a' | 'b';
+export type Shot = 'wide' | 'a' | 'b' | 'follow';
+
+/**
+ * What the actors DO on a line, before and while it is spoken. Stations are
+ * named places in the set (the fridge, the coffee machine, the sofa, the car);
+ * episodeStage.ts knows where each one is.
+ */
+export type BeatKind = 'enter' | 'wave' | 'take' | 'give' | 'show' | 'use' | 'drink' | 'eat' | 'sit' | 'stand' | 'point' | 'phone' | 'kick' | 'drive' | 'fly';
+export interface Beat {
+    actor: 'A' | 'B';
+    kind: BeatKind;
+    station?: string;
+    /** The object involved, shown as its picture (a vocabulary word, or a set prop). */
+    prop?: { emoji: string; label: string } | null;
+}
 
 export interface EpisodeLine {
     speaker: 'A' | 'B';
@@ -24,6 +38,7 @@ export interface EpisodeLine {
     /** A topic word this line uses: the screen in the set shows it. */
     word: Word | null;
     shot: Shot;
+    beats: Beat[];
 }
 
 export interface Episode {
@@ -104,8 +119,9 @@ function finish(title: string, topic: string, key: string, raw: RawLine[], words
         const speaker = String(l.speaker || '').toUpperCase().startsWith('B') ? 'B' : 'A';
         const word = wordIn(l.text || '', words, target);
         if (word && !used.includes(word)) used.push(word);
-        return { speaker, text: (l.text || '').trim(), translation: (l.translation || '').trim(), word, shot: shotFor(i, clean.length, speaker) };
+        return { speaker, text: (l.text || '').trim(), translation: (l.translation || '').trim(), word, shot: shotFor(i, clean.length, speaker), beats: [] };
     });
+    planBeats(set, lines, target);
     return { title, set, ambience: AMBIENCE[set], cast: castFor(key), lines, words: used, source };
 }
 
@@ -130,6 +146,121 @@ export function fromWords(title: string, topic: string, key: string, words: read
     const raw: RawLine[] = pick.map((w, i) => ({ speaker: i % 2 ? 'B' : 'A', text: w.text[target], translation: w.text[native] || '' }));
     const ep = finish(title, topic, key, raw, pick, target, 'words');
     ep.lines.forEach((l, i) => { l.word = pick[i] ?? null; });
+    planBeats(ep.set, ep.lines, target);
     ep.words = pick.slice();
     return ep;
+}
+
+/* ------------------------------------------------------------------ *
+ * The plot: what happens in each set
+ * ------------------------------------------------------------------ */
+
+interface Activity { kind: BeatKind; station?: string; prop?: { emoji: string; label: string }; both?: boolean; follow?: BeatKind }
+
+/** Where a vocabulary word is fetched from in each set. */
+export const TAKE_STATION: Record<EpisodeSet, string> = {
+    kitchen: 'fridge', cafe: 'counter', street: 'bench', techoffice: 'printer', park: 'bench',
+    livingroom: 'shelf', meeting: 'whiteboard', forest: 'picnic', clinic: 'reception', classroom: 'shelf',
+};
+
+/** The everyday business of each place, in order; spread over the episode's lines. */
+const PLOT: Record<EpisodeSet, Activity[]> = {
+    kitchen: [
+        { kind: 'take', station: 'fridge', prop: { emoji: '🥪', label: 'sandwich' }, follow: 'eat' },
+        { kind: 'use', station: 'coffee', prop: { emoji: '☕', label: 'coffee' }, follow: 'drink' },
+        { kind: 'sit', station: 'table', both: true },
+    ],
+    cafe: [
+        { kind: 'use', station: 'coffee', prop: { emoji: '☕', label: 'coffee' }, follow: 'drink' },
+        { kind: 'sit', station: 'table', both: true },
+        { kind: 'take', station: 'counter', prop: { emoji: '🍰', label: 'cake' }, follow: 'eat' },
+    ],
+    techoffice: [
+        { kind: 'take', station: 'printer', prop: { emoji: '📄', label: 'paper' }, follow: 'give' },
+        { kind: 'phone', station: 'desk', prop: { emoji: '📱', label: 'phone' } },
+        { kind: 'sit', station: 'desk' },
+    ],
+    park: [
+        { kind: 'kick', station: 'ball' },
+        { kind: 'sit', station: 'bench', both: true },
+        { kind: 'take', station: 'bench', prop: { emoji: '🥤', label: 'drink' }, follow: 'drink' },
+    ],
+    livingroom: [
+        { kind: 'sit', station: 'sofa', both: true },
+        { kind: 'point', station: 'tv' },
+        { kind: 'phone', station: 'sofa', prop: { emoji: '📱', label: 'phone' } },
+    ],
+    meeting: [
+        { kind: 'point', station: 'whiteboard' },
+        { kind: 'use', station: 'cooler', prop: { emoji: '🥤', label: 'water' }, follow: 'drink' },
+        { kind: 'sit', station: 'table', both: true },
+    ],
+    forest: [
+        { kind: 'point', station: 'trees' },
+        { kind: 'sit', station: 'picnic', both: true },
+        { kind: 'take', station: 'picnic', prop: { emoji: '🍎', label: 'apple' }, follow: 'eat' },
+    ],
+    clinic: [
+        { kind: 'show', station: 'reception', prop: { emoji: '🪪', label: 'card' } },
+        { kind: 'use', station: 'cooler', prop: { emoji: '🥤', label: 'water' }, follow: 'drink' },
+        { kind: 'sit', station: 'chairs', both: true },
+    ],
+    classroom: [
+        { kind: 'point', station: 'whiteboard' },
+        { kind: 'take', station: 'shelf', prop: { emoji: '📘', label: 'book' }, follow: 'give' },
+        { kind: 'sit', station: 'desk' },
+    ],
+    street: [
+        { kind: 'point', station: 'houses' },
+        { kind: 'drive', station: 'car', both: true },
+        { kind: 'sit', station: 'bench', both: true },
+    ],
+};
+
+/**
+ * Give every line its actions. Deterministic, so an episode replays the same.
+ *  - line 1: the second actor walks in; the first waves hello;
+ *  - a line that uses a vocabulary word: its speaker fetches that object from
+ *    the set and shows it; the next line hands it over;
+ *  - between those, the set's everyday plot plays out (fridge, coffee, sofa,
+ *    car...), each activity followed by its natural sequel (eat, drink, give);
+ *  - a travel episode drives off in the car while a plane crosses the sky;
+ *  - the last line: a wave goodbye.
+ */
+export function planBeats(set: EpisodeSet, lines: EpisodeLine[], _target: LangId): void {
+    const n = lines.length;
+    if (!n) return;
+    const plot = PLOT[set] ?? [];
+    let p = 0;
+    let pendingFollow: { actor: 'A' | 'B'; kind: BeatKind } | null = null;
+    let holder: 'A' | 'B' | null = null;
+    let seated = false;
+    lines.forEach((line, i) => {
+        const me = line.speaker, other = me === 'A' ? 'B' : 'A';
+        const beats: Beat[] = [];
+        if (i === 0) { beats.push({ actor: 'B', kind: 'enter' }, { actor: 'A', kind: 'wave' }); }
+        else if (i === n - 1) { beats.push({ actor: me, kind: 'wave' }); }
+        else if (line.word) {
+            if (seated) { beats.push({ actor: 'A', kind: 'stand' }, { actor: 'B', kind: 'stand' }); seated = false; }
+            beats.push({ actor: me, kind: 'take', station: TAKE_STATION[set], prop: { emoji: line.word.emoji, label: line.word.id } });
+            holder = me; pendingFollow = { actor: me, kind: 'give' };
+        } else if (pendingFollow) {
+            const f = pendingFollow; pendingFollow = null;
+            if (f.kind === 'give' && holder) { beats.push({ actor: holder, kind: 'give' }); holder = holder === 'A' ? 'B' : 'A'; }
+            else beats.push({ actor: f.actor, kind: f.kind });
+        } else if (plot.length) {
+            const act = plot[p++ % plot.length]!;
+            if (act.kind !== 'sit' && seated) { beats.push({ actor: 'A', kind: 'stand' }, { actor: 'B', kind: 'stand' }); seated = false; }
+            if (act.both) { beats.push({ actor: me, kind: act.kind, station: act.station }, { actor: other, kind: act.kind, station: act.station }); }
+            else beats.push({ actor: me, kind: act.kind, station: act.station, prop: act.prop ?? null });
+            if (act.kind === 'sit') seated = true;
+            if (act.kind === 'drive') beats.push({ actor: me, kind: 'fly' });
+            if (act.prop) holder = me;
+            if (act.follow) pendingFollow = { actor: me, kind: act.follow };
+        }
+        line.beats = beats;
+        // Walking and driving want the wide or a following camera, not a close-up.
+        if (beats.some(b => b.kind === 'drive')) line.shot = 'follow';
+        else if (beats.some(b => b.kind === 'enter' || b.kind === 'sit' || b.kind === 'stand' || b.kind === 'take' || b.kind === 'use' || b.kind === 'give' || b.kind === 'kick')) line.shot = 'wide';
+    });
 }

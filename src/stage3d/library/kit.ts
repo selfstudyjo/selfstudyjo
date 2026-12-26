@@ -18,6 +18,7 @@
  */
 import type { Scene } from '@babylonjs/core/scene';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Matrix } from '@babylonjs/core/Maths/math.vector';
 import type * as BJS from '../babylon';
 
@@ -132,7 +133,8 @@ export class PartBatcher {
         }
     }
 
-    finish(): Mesh[] {
+    /** Build the meshes. With a `parent`, the parts move with it (a car, a ball, a plane). */
+    finish(parent?: TransformNode): Mesh[] {
         const B = this.B, scene = this.scene;
         let n = 0;
         for (const b of this.buckets.values()) {
@@ -156,7 +158,7 @@ export class PartBatcher {
             mesh.isPickable = false;
             mesh.thinInstanceSetBuffer('matrix', new Float32Array(b.matrices), 16, true);
             mesh.thinInstanceSetBuffer('color', new Float32Array(b.colors), 4, true);
-            mesh.freezeWorldMatrix();
+            if (parent) mesh.parent = parent; else mesh.freezeWorldMatrix();
             mat.freeze();
             this.meshes.push(mesh);
         }

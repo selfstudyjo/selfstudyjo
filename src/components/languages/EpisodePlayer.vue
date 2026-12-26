@@ -180,10 +180,14 @@ async function run(from: number) {
         index.value = i;
         const line = props.episode.lines[i]!;
         stage.value?.cut(line.shot);
-        if (line.word) {
-            stage.value?.showWord(line.word.emoji, line.word.text[props.target] || '', line.word.text[props.native] || '');
-            effect('word', 0.25);
-        }
+        // The scene acts first: walk to the fridge, make the coffee, sit down, get in the car...
+        if (line.beats.some(b => b.kind === 'enter')) effect('door', 0.3);
+        if (line.word) stage.value?.showWord(line.word.emoji, line.word.text[props.target] || '', line.word.text[props.native] || '');
+        await stage.value?.perform(line.beats);
+        if (my !== runId) return;
+        // Close on the speaker once the walking is done (wide shots stay wide).
+        if (line.shot === 'wide' && i > 0 && i < props.episode.lines.length - 1) stage.value?.cut(line.speaker === 'A' ? 'a' : 'b');
+        if (line.word) effect('word', 0.25);
         startEnergy(line.speaker);
         await speakLine(line.text, line.speaker);
         stopEnergy();
@@ -201,7 +205,6 @@ async function run(from: number) {
 function play() {
     if (playing.value) return;
     const from = finished.value || index.value < 0 ? 0 : index.value;
-    if (!started.value) effect('door', 0.3);
     run(from);
 }
 function pause() { runId++; playing.value = false; stopSpeech(); stopEnergy(); stopAmbience(); }

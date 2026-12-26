@@ -27,6 +27,24 @@ import {
 } from './figures';
 import type { Library, PartRow } from './library/kit';
 
+/** What a scene can make a person do. Read every frame by update(). */
+export interface BlockyControls {
+    /** Anchors at the hands: parent a held prop here. */
+    handR: TransformNode;
+    handL: TransformNode;
+    /** 0..1 how much of a walk cycle, and its phase in radians (advance it with distance). */
+    walk: number;
+    walkPhase: number;
+    /** 0..1 seated. */
+    sit: number;
+    /** Arm pitch override in radians (-1.4 reach forward, -2.5 hand to mouth, -2.9 raised), or null. */
+    armR: number | null;
+    armL: number | null;
+    /** Look where the body faces (walking), not at the lookAt target. */
+    lookAhead: boolean;
+}
+export interface BlockyRig extends FigureRig { controls: BlockyControls }
+
 /** R6 height in studs, ground to the crown of the head. */
 const R6_HEIGHT = 5.28;
 /** Which library NPC rig each person is built on (accessories come with it). */
@@ -43,7 +61,7 @@ function darken(hex: string, f: number): string {
 export function buildBlockyFigure(
     B: typeof BJS, scene: Scene, spec: FigureSpec, lib: Library, quality: 'high' | 'low' = 'high',
     options: FigureBuildOptions = {},
-): FigureRig {
+): BlockyRig {
     const k = spec.height / R6_HEIGHT;
     const wide = 0.94 + spec.build * 0.12;
     const female = spec.gender === 'female';
@@ -238,35 +256,59 @@ export function buildBlockyFigure(
     }
     void torsoMeshes;
 
+    /* Hand anchors: a prop parented here moves with the arm. */
+    const handR = node('handR', shoulderR, 0, -1.6, 0.05);
+    const handL = node('handL', shoulderL, 0, -1.6, 0.05);
+    const controls: BlockyControls = { handR, handL, walk: 0, walkPhase: 0, sit: 0, armR: null, armL: null, lookAhead: false };
+
     const tmpInv = new B.Matrix();
+    let lastT = -1, yawS = 0, pitchS = 0, armRS = restPitchR, armLS = restPitchL, sitS = 0;
     function update(state: FigureState): void {
         const t = state.time, m = state.motion, energy = state.energy, ph = spec.phase;
+        const dt = lastT < 0 ? 0.016 : Math.max(0, Math.min(0.1, t - lastT)); lastT = t;
+        const ease = (rate: number) => 1 - Math.exp(-rate * dt);
         const s = sway(t, ph);
         const br = breath(t, ph);
-                waist.scaling.x = 1 + 0.012 * br * m;
+        waist.scaling.x = 1 + 0.012 * br * m;
         body.position.x = s.lean * m;
-        body.rotation.y = torsoTwist(t, ph) * m;
-        const g = gesture(t, ph, energy, state.since) * m;
+        body.rotation.y = torsoTwist(t, ph) * m * (1 - controls.walk);
+        const g = gesture(t, ph, energy, state.since) * m * (1 - controls.walk);
         waist.rotation.x = 0.05 * g;               // lean in while speaking
 
-        let yaw = s.headYaw * m;
-        let pitch = s.headPitch * m + headEmphasis(t, ph, energy) * m + listenNod(t, ph, state.attention ?? 0) * m;
-        const roll = s.headRoll * m + headRollEmphasis(t, ph, energy) * m;
-        let eyeYaw = 0, eyePitch = 0;
-        if (state.lookAt) {
-            const parent = neck;
+        /* Legs: a walk cycle, or seated (R6 sits with the legs straight forward). */
+        sitS += (controls.sit - sitS) * ease(6);
+        const swing = Math.sin(controls.walkPhase) * 0.65 * controls.walk;
+        hipL.rotation.x = swing - sitS * 1.5;
+        hipR.rotation.x = -swing - sitS * 1.5;
+        body.position.y = -sitS * 0.62 * k + Math.abs(Math.cos(controls.walkPhase)) * 0.025 * controls.walk;
+
+        /*
+          THE HEAD AIMS FROM ITS PARENT'S SPACE, NOT ITS OWN.
+          Measured in the neck's own frame, the target already includes last
+          frame's head turn, so each frame corrected the previous correction and
+          the head flipped side to side every frame while anyone was speaking.
+          The aim is also eased, so a change of target turns the head rather
+          than snapping it.
+        */
+        let yawT = s.headYaw * m, pitchT = 0, eyeYaw = 0, eyePitch = 0;
+        if (state.lookAt && !controls.lookAhead) {
+            const parent = neck.parent as TransformNode;
             parent.computeWorldMatrix(true).invertToRef(tmpInv);
-            const local = B.Vector3.TransformCoordinates(state.lookAt, tmpInv);
+            const local = B.Vector3.TransformCoordinates(state.lookAt, tmpInv).subtract(neck.position);
             const flat = Math.sqrt(local.x * local.x + local.z * local.z) || 1e-3;
             const want = Math.atan2(local.x, local.z);
             const wantP = -Math.atan2(local.y - 0.65, flat);
-            const hy = Math.max(-0.8, Math.min(0.8, want)) * 0.9;
-            const hp = Math.max(-0.3, Math.min(0.3, wantP)) * 0.75;
-            yaw += hy; pitch += hp;
+            const hy = Math.max(-0.8, Math.min(0.8, want)) * 0.85;
+            const hp = Math.max(-0.3, Math.min(0.3, wantP)) * 0.7;
+            yawT += hy; pitchT = hp;
             eyeYaw = Math.max(-0.25, Math.min(0.25, want - hy));
             eyePitch = Math.max(-0.15, Math.min(0.15, wantP - hp));
         }
-        neck.rotation.set(pitch, yaw, roll);
+        yawS += (yawT - yawS) * ease(5);
+        pitchS += (pitchT - pitchS) * ease(5);
+        const pitch = pitchS + s.headPitch * m + headEmphasis(t, ph, energy) * m + listenNod(t, ph, state.attention ?? 0) * m;
+        const roll = s.headRoll * m + headRollEmphasis(t, ph, energy) * m * 0.6;
+        neck.rotation.set(pitch, yawS, roll);
         const sc = saccade(t, ph);
         eyes.position.x = Math.sin(eyeYaw + sc.yaw * m) * 0.16;
         eyes.position.y = -Math.sin(eyePitch + sc.pitch * m) * 0.12;
@@ -286,19 +328,19 @@ export function buildBlockyFigure(
         mouth.scaling.x = 0.3 - 0.06 * jaw;
         smile.scaling.x = 1 - 0.25 * mouthPress(t, ph, energy);
 
-        // Hands: a speaker gestures; a listener stays still.
-        if (desk) {
-            shoulderR.rotation.x = restPitchR - 0.35 * g;
-            shoulderL.rotation.x = restPitchL - 0.18 * g * Math.sin(t * 1.7 + ph);
-        } else {
-            shoulderR.rotation.x = restPitchR - 0.75 * g;
-            shoulderR.rotation.z = -0.05 - 0.25 * g;
-            shoulderL.rotation.x = restPitchL - 0.3 * g * (0.5 + 0.5 * Math.sin(t * 1.3 + ph));
-        }
+        /* Arms: a scene action (reach, hold, drink, wave) overrides the gesture; else they swing on a walk or gesture on stress. */
+        const walkSwing = -Math.sin(controls.walkPhase) * 0.5 * controls.walk;
+        const rT = controls.armR ?? (desk ? restPitchR - 0.35 * g : restPitchR - 0.75 * g + walkSwing);
+        const lT = controls.armL ?? (desk ? restPitchL - 0.18 * g * Math.sin(t * 1.7 + ph) : restPitchL - 0.3 * g * (0.5 + 0.5 * Math.sin(t * 1.3 + ph)) - walkSwing);
+        armRS += (rT - armRS) * ease(controls.armR !== null ? 7 : 10);
+        armLS += (lT - armLS) * ease(controls.armL !== null ? 7 : 10);
+        shoulderR.rotation.x = armRS;
+        shoulderL.rotation.x = armLS;
+        shoulderR.rotation.z = controls.armR !== null ? -0.05 : -0.05 - 0.25 * g;
     }
 
     return {
-        root, headHeight: headY, proportions, meshes, handRest, update,
+        root, headHeight: headY, proportions, meshes, handRest, update, controls,
         dispose() {
             root.dispose(false, false);
             for (const mm of mats) mm.dispose();

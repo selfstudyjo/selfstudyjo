@@ -1,28 +1,40 @@
 /**
- * The set an educational episode is filmed on: two Roblox-avatar actors
- * (`blocky.ts`) in a place built from Self-Study Roblox library models
- * (`library/kit.ts`), a screen in the set that shows each new word with its
- * picture, and three cameras (wide, and a close-up on each actor).
+ * The set an educational episode is filmed on, and the actors' ACTIONS in it.
  *
- * Built once per episode; per frame it only moves the actors and cuts the
- * camera. 30 fps while somebody speaks, 15 when nobody does.
+ * Two Roblox-avatar actors (`blocky.ts`) in a place built from Self-Study
+ * Roblox library models (`library/kit.ts`). Each line of the script carries
+ * beats (`utils/episode.ts`): walk to the fridge and take out a sandwich, make
+ * a coffee and drink it, hand an object over, sit on the sofa, answer the
+ * phone, kick the ball, drive off in the car while a plane crosses the sky.
+ * The vocabulary word of a line is the object the speaker fetches and shows,
+ * and the screen in the set names it.
+ *
+ * The camera is not a switch between two fixed shots: every frame it eases
+ * toward a framing computed from where the actors actually are (both of them,
+ * the speaker, or the car), so a walk is followed and a cut is a camera move.
+ *
+ * 30 fps while anybody speaks or moves, 15 when the scene is still.
  */
 import type { Scene } from '@babylonjs/core/scene';
 import type { Engine } from '@babylonjs/core/Engines/engine';
-import type { UniversalCamera } from '@babylonjs/core/Cameras/universalCamera';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type * as BJS from './babylon';
-import { buildBlockyFigure } from './blocky';
+import { buildBlockyFigure, type BlockyRig } from './blocky';
 import { figureById } from './figures';
 import { loadBabylon, pickQuality, pixelRatio, reducedMotion } from './loader';
 import { loadLibrary, PartBatcher, type Library } from './library/kit';
-import type { EpisodeSet, Shot } from '@/utils/episode';
+import type { Beat, EpisodeSet, Shot } from '@/utils/episode';
 
 export interface EpisodeStage {
     /** Who is talking (A or B), and how loudly (0..1). */
     setSpeaking(who: 'A' | 'B' | null, energy: number): void;
     cut(shot: Shot): void;
-    /** Put a word on the set's screen; null clears it to the episode title. */
+    /** Act out a line's beats. Resolves when the movement part is done; held poses stay. */
+    perform(beats: Beat[]): Promise<void>;
+    /** Put a word on the set's screen. */
     showWord(emoji: string, word: string, translation: string): void;
     showTitle(title: string): void;
     resize(): void;
@@ -43,18 +55,29 @@ const LOOK: Record<EpisodeSet, SetLook> = {
     forest:     { wall: '#000', floor: '#58803f', outdoor: true, sky: ['#7fb4e6', '#e6f2fb'], ground: '#58803f' },
 };
 
+/** A named place in the set: where to stand (x, z) and which way to face (yaw). */
+interface Station { x: number; z: number; face: number; seats?: [number, number, number][] }
+const HOME: [number, number][] = [[-0.85, 0], [0.85, 0]];
+const PI = Math.PI;
+
 function skyTexture(B: typeof BJS, scene: Scene, top: string, bottom: string): DynamicTexture {
     const tex = new B.DynamicTexture('ep-sky', { width: 8, height: 256 }, scene, false);
     const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
     const g = ctx.createLinearGradient(0, 0, 0, 256);
     g.addColorStop(0, top); g.addColorStop(1, bottom);
     ctx.fillStyle = g; ctx.fillRect(0, 0, 8, 256);
-    tex.update(false);
+    tex.update();
     return tex;
 }
 
-/** The place, from library models. Actors stand at x = -/+0.6, z = 0, facing the camera (+Z). */
-function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, lite: boolean): { screenAt: BJS.Vector3; screenW: number } {
+interface Built {
+    screenAt: BJS.Vector3; screenW: number;
+    stations: Record<string, Station>;
+    car: TransformNode | null; ball: TransformNode | null; plane: TransformNode | null;
+}
+
+/** The place, from library models. Actors' home marks are x = -/+0.85, z = 0, facing the camera (+Z). */
+function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, lite: boolean): Built {
     const look = LOOK[set];
     const b = new PartBatcher(B, scene, lib, 'ep-lib');
     const box = (w: number, h: number, d: number, x: number, y: number, z: number, hex: string) => {
@@ -66,8 +89,19 @@ function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, li
         return m;
     };
     const P = (key: string, x: number, z: number, rotY = 0, scale = 1, y = 0) => b.add(key, { x, y, z, rotY, scale });
+    /** A library model that moves: built at the origin under its own node. */
+    const movable = (key: string, x: number, z: number, rotY = 0, scale = 1, y = 0): TransformNode => {
+        const node = new B.TransformNode(`ep-${key}`, scene);
+        node.position.set(x, y, z); node.rotation.y = rotY;
+        const mb = new PartBatcher(B, scene, lib, `ep-${key}-lib`);
+        mb.add(key, { x: 0, y: 0, z: 0, scale });
+        mb.finish(node);
+        return node;
+    };
     let screenAt = new B.Vector3(0, 2.05, -2.85);
     let screenW = 1.7;
+    const st: Record<string, Station> = {};
+    let car: TransformNode | null = null, ball: TransformNode | null = null, plane: TransformNode | null = null;
 
     if (!look.outdoor) {
         box(12, 0.1, 9, 0, -0.05, -0.5, look.floor);
@@ -90,50 +124,89 @@ function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, li
     switch (set) {
         case 'kitchen':
             P('counter', -2.6, -2.4); P('stove', -1.4, -2.4); P('sink', 1.3, -2.4); P('counter', 2.5, -2.4); P('fridge', -3.9, -2.3);
-            P('dining', 3.2, -0.6, Math.PI / 2, 0.85); P('fruit_bowl', 3.2, -0.6, 0, 1, 0.9); P('teapot', 2.5, -2.4, 0, 1, 1.05);
-            if (!lite) P('plant_pot', 4.4, -2.2, 0, 1.3);
+            P('coffee_machine', -2.6, -2.45, 0, 1, 1.05); P('teapot', 2.5, -2.4, 0, 1, 1.05);
+            P('dining', 3.3, -0.4, PI / 2, 0.85); P('fruit_bowl', 3.3, -0.4, 0, 1, 0.9);
+            if (!lite) P('plant_pot', 4.6, -2.3, 0, 1.3);
+            st.fridge = { x: -3.9, z: -1.35, face: PI }; st.coffee = { x: -2.6, z: -1.5, face: PI };
+            st.table = { x: 3.3, z: -0.4, face: 0, seats: [[2.55, -0.4, PI / 2], [4.05, -0.4, -PI / 2]] };
             screenAt = new B.Vector3(0, 2.4, -2.88); break;
         case 'cafe':
-            P('cafe_table', -3, -1.2); P('cafe_table', 3, -1.2); P('counter', 0, -2.4); P('teapot', 0, -2.4, 0, 1, 1.05);
-            P('plant_pot', -4.4, -2.2, 0, 1.3); P('plant_pot', 4.4, -2.2, 0, 1.3);
+            P('cafe_table', -3, -1.0); P('counter', 0, -2.4); P('counter', 1.2, -2.4); P('coffee_machine', 0.8, -2.45, 0, 1, 1.05);
+            P('teapot', -0.3, -2.4, 0, 1, 1.05); P('plant_pot', -4.6, -2.3, 0, 1.3); P('plant_pot', 4.6, -2.3, 0, 1.3); P('cafe_table', 3, -1.0);
+            st.coffee = { x: 0.8, z: -1.5, face: PI }; st.counter = { x: -0.3, z: -1.5, face: PI };
+            st.table = { x: -3, z: -1.0, face: 0, seats: [[-3.65, -1.0, PI / 2], [-2.35, -1.0, -PI / 2]] };
             break;
         case 'techoffice':
-            P('desk_graphite', -2.8, -1.8); P('laptop', -2.8, -1.8, Math.PI, 1, 1.06); P('server_rack', 4, -2.4); P('server_rack', 4.8, -2.4);
-            P('printer', -4.4, -2.3); P('chair_graphite', -2.8, -1.0, Math.PI); P('cubicle', 2.3, -1.9); P('plant_pot', -1.2, -2.4, 0, 1.2);
+            P('desk_graphite', -2.8, -1.9); P('laptop', -2.8, -1.95, PI, 1, 1.06); P('desk_phone', -2.2, -1.95, PI, 1, 1.06);
+            P('chair_graphite', -2.8, -1.1, PI); P('server_rack', 4, -2.4); P('server_rack', 4.8, -2.4);
+            P('printer', 2.2, -2.4); P('cabinet', 2.2, -2.45); P('plant_pot', -4.6, -2.3, 0, 1.2);
+            st.printer = { x: 2.2, z: -1.6, face: PI }; st.desk = { x: -2.8, z: -1.0, face: PI, seats: [[-2.8, -1.05, PI], [-1.9, -0.9, -PI * 0.75]] };
             break;
         case 'livingroom':
-            P('sofa_classic', 0, -2.0); P('tv', -3.4, -2.4); P('bookshelf_classic', 3.6, -2.5); P('floor_lamp', 2.2, -2.3);
-            P('plant_pot', -4.6, -2.2, 0, 1.3); if (!lite) P('clock', 0, -2.85, 0, 1, 2.8);
-            screenAt = new B.Vector3(0, 2.6, -2.88); screenW = 1.4; break;
+            P('sofa_classic', 0, -2.1); P('tv', -3.6, -2.3, PI / 4); P('bookshelf_classic', 3.7, -2.5); P('floor_lamp', 2.3, -2.4);
+            P('plant_pot', -4.7, -2.3, 0, 1.3); if (!lite) P('clock', 0, -2.85, 0, 1, 2.8);
+            st.sofa = { x: 0, z: -1.7, face: 0, seats: [[-0.55, -1.75, 0], [0.55, -1.75, 0]] };
+            st.tv = { x: -2.4, z: -1.2, face: -PI * 0.75 }; st.shelf = { x: 3.2, z: -1.8, face: PI };
+            screenAt = new B.Vector3(0, 2.7, -2.88); screenW = 1.4; break;
         case 'meeting':
-            P('conference', 0, -1.2, 0, 0.9); P('whiteboard', -3.2, -2.6); P('chair_white', -1.6, -1.7, 0); P('chair_white', 1.6, -1.7, 0);
-            P('water_cooler', 4.4, -2.4); P('plant_pot', -4.6, -2.2, 0, 1.3);
+            P('conference', 0, -1.4, 0, 0.9); P('whiteboard', -3.4, -2.6); P('water_cooler', 4.5, -2.5); P('plant_pot', -4.7, -2.3, 0, 1.3);
+            st.whiteboard = { x: -2.5, z: -1.9, face: -PI * 0.8 }; st.cooler = { x: 4.4, z: -1.7, face: PI };
+            st.table = { x: 0, z: -0.4, face: PI, seats: [[-0.9, -0.5, PI], [0.9, -0.5, PI]] };
             break;
         case 'clinic':
-            P('reception_white', -2.6, -1.9); P('water_cooler', 4.3, -2.4); P('chair_white', 2.4, -2.3, 0); P('chair_white', 3.2, -2.3, 0);
-            P('plant_pot', -4.6, -2.2, 0, 1.3); P('cabinet', 0.8, -2.5); if (!lite) P('clock', 0, -2.85, 0, 1, 3.2);
+            P('reception_white', -2.6, -2.0); P('water_cooler', 4.4, -2.5); P('chair_white', 2.3, -2.3); P('chair_white', 3.2, -2.3);
+            P('plant_pot', -4.7, -2.3, 0, 1.3); P('cabinet', 0.9, -2.55); if (!lite) P('clock', 0, -2.85, 0, 1, 3.2);
+            st.reception = { x: -2.6, z: -1.1, face: PI }; st.cooler = { x: 4.4, z: -1.7, face: PI };
+            st.chairs = { x: 2.7, z: -2.0, face: 0, seats: [[2.3, -2.05, 0], [3.2, -2.05, 0]] };
             break;
         case 'classroom':
-            P('whiteboard', -3.2, -2.6); P('bookshelf_classic', 4, -2.5); P('desk_oak', 2.2, -1.6, Math.PI, 0.85);
-            P('desk_white', -2.6, 1.3, Math.PI, 0.75); P('desk_white', 2.6, 1.3, Math.PI, 0.75); P('school_chair', -2.6, 1.9, Math.PI); P('school_chair', 2.6, 1.9, Math.PI);
+            P('whiteboard', -3.2, -2.6); P('bookshelf_classic', 4, -2.5); P('desk_oak', 2.2, -1.6, PI, 0.85);
+            P('desk_white', -2.6, 1.6, PI, 0.75); P('desk_white', 2.6, 1.6, PI, 0.75); P('school_chair', -2.6, 2.2, PI); P('school_chair', 2.6, 2.2, PI);
             P('clock', 2.2, -2.85, 0, 1, 3.1);
+            st.whiteboard = { x: -2.3, z: -1.9, face: -PI * 0.85 }; st.shelf = { x: 3.4, z: -1.8, face: PI };
+            st.desk = { x: 2.2, z: -0.9, face: PI, seats: [[2.2, -0.85, PI], [1.2, -0.7, -PI * 0.75]] };
             break;
         case 'street':
-            P('house', -9, -16, Math.PI); P('cottage', 6, -15, Math.PI); P('house', 16, -24, Math.PI);
-            P('car', 7.5, -7, Math.PI / 2); P('street_lamp', -3.4, -3); P('street_lamp', 4.6, -3); P('bench', -2.2, -2.4);
+            P('house', -9, -16, PI); P('cottage', 6, -15, PI); P('house', 16, -24, PI);
+            P('street_lamp', -3.6, -3); P('street_lamp', 4.8, -3.4); P('bench', -2.4, -2.4);
             for (let i = 0; i < (lite ? 3 : 6); i++) P(i % 2 ? 'oak' : 'cherry', -12 + i * 5, -9, i, 0.8);
-            screenAt = new B.Vector3(-2.6, 2.3, -2.6); screenW = 1.5; break;
+            car = movable('car', 4.6, -1.6, PI / 2);
+            plane = movable('plane', -90, -60, PI / 2, 1.2, 28);
+            st.car = { x: 3.4, z: -0.6, face: PI / 2 }; st.houses = { x: -1, z: -0.8, face: PI };
+            st.bench = { x: -2.4, z: -2.0, face: 0, seats: [[-2.85, -2.05, 0], [-1.95, -2.05, 0]] };
+            screenAt = new B.Vector3(-4.2, 2.3, -2.6); screenW = 1.5; break;
         case 'park':
-            P('goal', 0, -16, 0, 1.4); P('ball', 0.9, 1.2, 0, 1.4); P('bleachers', -9, -8, Math.PI / 2); P('team_bench', 4, -3);
+            P('goal', 0, -16, 0, 1.4); P('bleachers', -9, -8, PI / 2); P('team_bench', 4, -3);
             for (let i = 0; i < (lite ? 3 : 7); i++) P(i % 2 ? 'oak' : 'pine', -15 + i * 5, -22, i, 0.9);
-            screenAt = new B.Vector3(3.2, 2.2, -2.6); screenW = 1.5; break;
+            ball = movable('ball', 0, 0.9, 0, 1.4);
+            st.ball = { x: 0, z: 1.5, face: PI }; st.bench = { x: 4, z: -2.6, face: 0, seats: [[3.5, -2.75, 0], [4.5, -2.75, 0]] };
+            screenAt = new B.Vector3(3.6, 2.2, -2.6); screenW = 1.5; break;
         case 'forest':
             for (let i = 0; i < (lite ? 10 : 20); i++) P(['pine', 'oak', 'birch', 'pine_giant'][i % 4]!, ((i * 47) % 30) - 15, -5 - ((i * 29) % 25), i, 0.85);
             P('picnic', -2.6, -1.6); P('bush', 2.5, -2.2); P('bush', -4, -3);
-            screenAt = new B.Vector3(2.8, 2.2, -2.6); screenW = 1.5; break;
+            st.trees = { x: 1.2, z: -0.8, face: PI }; st.picnic = { x: -2.6, z: -1.2, face: 0, seats: [[-3.1, -1.25, 0.3], [-2.1, -1.25, -0.3]] };
+            screenAt = new B.Vector3(3.2, 2.2, -2.6); screenW = 1.5; break;
     }
     b.finish();
-    return { screenAt, screenW };
+    return { screenAt, screenW, stations: st, car, ball, plane };
+}
+
+/** One emoji texture per object, shared. */
+function emojiMaterial(B: typeof BJS, scene: Scene, cache: Map<string, StandardMaterial>, emoji: string): StandardMaterial {
+    let m = cache.get(emoji);
+    if (m) return m;
+    const tex = new B.DynamicTexture(`ep-emoji-${cache.size}`, { width: 128, height: 128 }, scene, true);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '104px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
+    ctx.fillText(emoji, 64, 70);
+    tex.update();
+    m = new B.StandardMaterial(`ep-emoji-m-${cache.size}`, scene);
+    m.diffuseTexture = tex; m.emissiveTexture = tex; m.useAlphaFromDiffuseTexture = true; m.disableLighting = true; m.backFaceCulling = false;
+    cache.set(emoji, m);
+    return m;
 }
 
 export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
@@ -142,7 +215,8 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     const [B, lib] = await Promise.all([loadBabylon(), loadLibrary()]);
     const quality = pickQuality();
     const lite = quality === 'low';
-    const motion = reducedMotion() ? 0.35 : 1;
+    const calm = reducedMotion();
+    const motion = calm ? 0.35 : 1;
     const engine: Engine = new B.Engine(canvas, !lite, { preserveDrawingBuffer: false, stencil: false, antialias: !lite }, false);
     engine.setHardwareScalingLevel(1 / pixelRatio(quality));
     const scene = new B.Scene(engine);
@@ -159,28 +233,32 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     const fill = new B.DirectionalLight('ep-fill', new B.Vector3(0.6, -0.3, -0.5), scene);
     fill.intensity = 0.7; fill.diffuse = B.Color3.FromHexString('#cfe0ff');
 
-    const { screenAt, screenW } = buildSet(B, scene, lib, opts.set, lite);
+    const set = buildSet(B, scene, lib, opts.set, lite);
+    const stations = set.stations;
+    const emojiCache = new Map<string, StandardMaterial>();
 
-    /* Actors, turned toward each other and opened to the camera. */
-    const actors = opts.cast.map((id, i) => {
-        const spec = figureById(id);
-        const rig = buildBlockyFigure(B, scene, spec, lib, quality);
-        rig.root.position.set(i === 0 ? -0.85 : 0.85, 0, 0);
+    /* ---- actors ---- */
+    interface Actor { rig: BlockyRig; startedAt: number; prop: Mesh | null; hidden: boolean }
+    const actors: Actor[] = opts.cast.map((id, i) => {
+        const rig = buildBlockyFigure(B, scene, figureById(id), lib, quality);
+        rig.root.position.set(HOME[i]![0], 0, HOME[i]![1]);
         rig.root.rotation.y = i === 0 ? 0.55 : -0.55;
-        return { rig, startedAt: -999 };
+        return { rig, startedAt: -999, prop: null, hidden: false };
     });
     const headY = actors[0]!.rig.proportions.headY;
+    const k = actors[0]!.rig.proportions.headRadius / 0.62;   // metres per stud
+    const of = (who: 'A' | 'B') => actors[who === 'A' ? 0 : 1]!;
 
-    /* The vocabulary screen. */
-    const screenH = screenW * 9 / 16;
-    const frame = B.CreateBox('ep-screen-frame', { width: screenW + 0.08, height: screenH + 0.08, depth: 0.06 }, scene);
-    frame.position.copyFrom(screenAt);
+    /* ---- the vocabulary screen ---- */
+    const screenH = set.screenW * 9 / 16;
+    const frame = B.CreateBox('ep-screen-frame', { width: set.screenW + 0.08, height: screenH + 0.08, depth: 0.06 }, scene);
+    frame.position.copyFrom(set.screenAt);
     const fm = new B.PBRMaterial('ep-frame-m', scene); fm.albedoColor = B.Color3.FromHexString('#1c1f26'); fm.metallic = 0.3; fm.roughness = 0.4;
     frame.material = fm;
-    const screen = B.CreatePlane('ep-screen', { width: screenW, height: screenH }, scene);
+    const screen = B.CreatePlane('ep-screen', { width: set.screenW, height: screenH }, scene);
     // A plane's front faces -Z; the camera looks from +Z, so turn it round (else it reads mirrored).
-    screen.rotation.y = Math.PI;
-    screen.position.set(screenAt.x, screenAt.y, screenAt.z + 0.035);
+    screen.rotation.y = PI;
+    screen.position.set(set.screenAt.x, set.screenAt.y, set.screenAt.z + 0.035);
     const tex = new B.DynamicTexture('ep-screen-tex', { width: 640, height: 360 }, scene, true);
     const sm = new B.StandardMaterial('ep-screen-m', scene);
     sm.disableLighting = true; sm.emissiveTexture = tex; sm.diffuseTexture = tex;
@@ -202,51 +280,224 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     }
     paint('🎬', 'Self Study', '');
 
-    /* Cameras: wide two-shot, and a close-up on each actor from the far side. */
-    const aspect = () => engine.getRenderWidth() / Math.max(1, engine.getRenderHeight());
-    const cam: UniversalCamera = new B.UniversalCamera('ep-cam', new B.Vector3(0, headY - 0.1, 4.4), scene);
-    cam.minZ = 0.1; cam.maxZ = 600; cam.inputs.clear();
-    const shots: Record<Shot, { pos: BJS.Vector3; target: BJS.Vector3; fov: number }> = {
-        wide: { pos: new B.Vector3(0, headY - 0.05, 4.6), target: new B.Vector3(0, headY - 0.45, 0), fov: 0.8 },
-        a: { pos: new B.Vector3(1.1, headY + 0.02, 2.1), target: new B.Vector3(-0.85, headY - 0.18, 0), fov: 0.6 },
-        b: { pos: new B.Vector3(-1.1, headY + 0.02, 2.1), target: new B.Vector3(0.85, headY - 0.18, 0), fov: 0.6 },
-    };
-    let shot: Shot = 'wide';
-    let blend = 1;
-    const from = { pos: shots.wide.pos.clone(), target: shots.wide.target.clone(), fov: 0.8 };
-    function applyCam(k: number) {
-        const s = shots[shot];
-        const e = k * k * (3 - 2 * k);
-        cam.position = B.Vector3.Lerp(from.pos, s.pos, e);
-        cam.setTarget(B.Vector3.Lerp(from.target, s.target, e));
-        // Keep the horizontal framing on narrow (phone) screens.
-        const f = from.fov + (s.fov - from.fov) * e;
-        cam.fov = aspect() < 1 ? Math.min(1.25, f * (1.15 / Math.max(0.55, aspect()))) : f;
-    }
-    applyCam(1);
+    /* ---- time: everything that moves is a task stepped by the render loop ---- */
+    type Task = (dt: number) => boolean;           // true = finished
+    const tasks: Task[] = [];
+    const run = (task: Task) => new Promise<void>(resolve => { tasks.push(dt => { const done = task(dt); if (done) resolve(); return done; }); });
+    const wait = (sec: number) => { let t = 0; return run(dt => (t += dt) >= sec); };
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+    function turnTo(a: Actor, yaw: number, sec = 0.45): Promise<void> {
+        const start = a.rig.root.rotation.y; const d = wrap(yaw - start); let t = 0;
+        if (Math.abs(d) < 0.02 || calm) { a.rig.root.rotation.y = yaw; return Promise.resolve(); }
+        return run(dt => { t = Math.min(1, t + dt / sec); a.rig.root.rotation.y = start + d * (t * t * (3 - 2 * t)); return t >= 1; });
+    }
+    function walkTo(a: Actor, x: number, z: number): Promise<void> {
+        const c = a.rig.controls;
+        const speed = 1.35;
+        return run(dt => {
+            const p = a.rig.root.position;
+            const dx = x - p.x, dz = z - p.z, dist = Math.hypot(dx, dz);
+            if (dist < 0.03) { c.walk = 0; c.lookAhead = false; return true; }
+            const step = Math.min(dist, speed * dt);
+            p.x += dx / dist * step; p.z += dz / dist * step;
+            const want = Math.atan2(dx, dz);
+            a.rig.root.rotation.y += wrap(want - a.rig.root.rotation.y) * Math.min(1, dt * 10);
+            c.walk = Math.min(1, c.walk + dt * 5); c.lookAhead = true;
+            c.walkPhase += step / k * 1.6;
+            return false;
+        });
+    }
+    const faceEachOther = () => Promise.all(actors.map((a, i) => turnTo(a, i === 0 ? 0.55 : -0.55)));
+    async function goHome(a: Actor) { const i = actors.indexOf(a); await walkTo(a, HOME[i]![0], HOME[i]![1]); await turnTo(a, i === 0 ? 0.55 : -0.55); }
+    async function armTo(a: Actor, side: 'R' | 'L', pitch: number | null, hold = 0) {
+        if (side === 'R') a.rig.controls.armR = pitch; else a.rig.controls.armL = pitch;
+        if (hold) await wait(hold);
+    }
+    /** The resting arm: forward a little when holding something, else free. */
+    const restArm = (a: Actor) => { a.rig.controls.armR = a.prop ? -0.75 : null; a.rig.controls.armL = null; };
+
+    function giveProp(a: Actor, emoji: string) {
+        dropProp(a);
+        const m = B.CreatePlane('ep-prop', { size: 0.3 / k }, scene);
+        m.material = emojiMaterial(B, scene, emojiCache, emoji);
+        m.billboardMode = 7;
+        m.parent = a.rig.controls.handR;
+        m.position.set(0, -0.45, 0.35);
+        m.isPickable = false;
+        a.prop = m;
+    }
+    function dropProp(a: Actor) { a.prop?.dispose(false, false); a.prop = null; }
+    function moveProp(from: Actor, to: Actor) {
+        if (!from.prop) return;
+        to.prop?.dispose(false, false);
+        to.prop = from.prop; from.prop = null;
+        to.prop.parent = to.rig.controls.handR;
+    }
+
+    /* ---- camera: eased toward a framing of where the actors are ---- */
+    const cam = new B.UniversalCamera('ep-cam', new B.Vector3(0, headY, 4.6), scene);
+    cam.minZ = 0.1; cam.maxZ = 600; cam.inputs.clear();
+    let shot: Shot = 'wide';
     let speaking: 'A' | 'B' | null = null;
     let energy = 0;
+    const camPos = cam.position.clone();
+    const camTgt = new B.Vector3(0, headY - 0.45, 0);
+    let camFov = 0.8;
+    const aspect = () => engine.getRenderWidth() / Math.max(1, engine.getRenderHeight());
+    function framing(): { pos: BJS.Vector3; target: BJS.Vector3; fov: number } {
+        const vis = actors.filter(a => !a.hidden).map(a => a.rig.root.position);
+        if (shot === 'follow' && set.car) {
+            const c = set.car.position;
+            return { pos: new B.Vector3(c.x * 0.6, headY + 0.6, 6.5), target: new B.Vector3(c.x, 0.9, c.z), fov: 0.85 };
+        }
+        if ((shot === 'a' || shot === 'b') && !of(shot === 'a' ? 'A' : 'B').hidden) {
+            const meA = of(shot === 'a' ? 'A' : 'B');
+            const me = meA.rig.root.position;
+            const other = of(shot === 'a' ? 'B' : 'A').rig.root.position;
+            const side = Math.sign(other.x - me.x) || 1;
+            const h = me.y + headY - 0.18 - meA.rig.controls.sit * 0.25;
+            return { pos: new B.Vector3(me.x + side * 1.9, h + 0.15, me.z + 2.0), target: new B.Vector3(me.x, h, me.z), fov: 0.6 };
+        }
+        const pts = vis.length ? vis : [new B.Vector3(0, 0, 0)];
+        const minX = Math.min(...pts.map(p => p.x)), maxX = Math.max(...pts.map(p => p.x));
+        const midZ = pts.reduce((s, p) => s + p.z, 0) / pts.length;
+        const mid = (minX + maxX) / 2;
+        const spread = maxX - minX;
+        const dist = 3.4 + spread * 0.85;
+        return { pos: new B.Vector3(mid * 0.8, headY + 0.05 + spread * 0.08, midZ + dist), target: new B.Vector3(mid, headY - 0.5, midZ), fov: 0.82 };
+    }
+    function stepCamera(dt: number, snap = false) {
+        const f = framing();
+        const r = snap || calm ? 1 : 1 - Math.exp(-dt * 2.6);
+        camPos.addInPlace(f.pos.subtract(camPos).scale(r));
+        camTgt.addInPlace(f.target.subtract(camTgt).scale(r));
+        camFov += (f.fov - camFov) * r;
+        cam.position.copyFrom(camPos);
+        cam.setTarget(camTgt);
+        cam.fov = aspect() < 1 ? Math.min(1.3, camFov * (1.15 / Math.max(0.55, aspect()))) : camFov;
+    }
+    stepCamera(0, true);
+
+    /* ---- the beats ---- */
+    const station = (name?: string): Station => stations[name || ''] ?? { x: 0, z: -1.4, face: PI };
+    async function beat(bt: Beat): Promise<void> {
+        const a = of(bt.actor);
+        const other = of(bt.actor === 'A' ? 'B' : 'A');
+        const st = station(bt.station);
+        switch (bt.kind) {
+            case 'enter': {
+                const i = actors.indexOf(a);
+                a.rig.root.position.set(HOME[i]![0] + (i === 0 ? -4.5 : 4.5), 0, 1.2);
+                await walkTo(a, HOME[i]![0], HOME[i]![1]); await turnTo(a, i === 0 ? 0.55 : -0.55); break;
+            }
+            case 'wave': await armTo(a, 'R', -2.85, 1.1); restArm(a); break;
+            case 'take': case 'use': {
+                await walkTo(a, st.x, st.z); await turnTo(a, st.face);
+                await armTo(a, 'R', -1.35, 0.45);
+                if (bt.kind === 'use') { await armTo(a, 'R', -1.1, 0.3); await armTo(a, 'R', -1.4, 0.4); }
+                giveProp(a, bt.prop?.emoji || '📦');
+                await armTo(a, 'R', -0.75, 0.2);
+                await goHome(a);
+                await armTo(a, 'R', -1.55, 0.2);   // show it
+                break;
+            }
+            case 'give': {
+                if (!a.prop) break;
+                const mid = (a.rig.root.position.x + other.rig.root.position.x) / 2;
+                const side = Math.sign(a.rig.root.position.x - mid) || 1;
+                await walkTo(a, mid + side * 0.55, 0.15);
+                await turnTo(a, Math.atan2(other.rig.root.position.x - a.rig.root.position.x, 0));
+                await Promise.all([armTo(a, 'R', -1.4, 0.35), armTo(other, 'R', -1.4, 0.35)]);
+                moveProp(a, other);
+                restArm(a); restArm(other);
+                await goHome(a);
+                break;
+            }
+            case 'show': if (!a.prop && bt.prop) giveProp(a, bt.prop.emoji); await armTo(a, 'R', -1.6, 1.2); restArm(a); break;
+            case 'drink': case 'eat':
+                if (!a.prop) giveProp(a, bt.kind === 'drink' ? '☕' : '🥪');
+                await armTo(a, 'R', -2.45, 1.1);
+                if (bt.kind === 'eat' && a.prop) a.prop.scaling.scaleInPlace(0.7);
+                await armTo(a, 'R', -0.75, 0.3);
+                break;
+            case 'sit': {
+                const seats = st.seats ?? [[HOME[actors.indexOf(a)]![0], -1.5, 0]];
+                const seat = seats[Math.min(actors.indexOf(a), seats.length - 1)]!;
+                await walkTo(a, seat[0], seat[1]); await turnTo(a, seat[2]);
+                a.rig.controls.sit = 1; await wait(0.5); break;
+            }
+            case 'stand': if (a.rig.controls.sit > 0) { a.rig.controls.sit = 0; await wait(0.45); await goHome(a); } break;
+            case 'point': {
+                const dx = st.x - a.rig.root.position.x, dz = st.z - a.rig.root.position.z + (st.face === PI ? -1.5 : 0);
+                await turnTo(a, Math.atan2(dx, dz));
+                await armTo(a, 'R', -1.65, 1.6); restArm(a); await faceEachOther(); break;
+            }
+            case 'phone': giveProp(a, bt.prop?.emoji || '📱'); a.prop!.position.set(0.1, -0.2, 0.25); a.rig.controls.armR = -2.75; break;
+            case 'kick': {
+                if (!set.ball) break;
+                await walkTo(a, st.x, st.z + 0.5); await turnTo(a, PI);
+                const ball = set.ball; let t = 0;
+                await run(dt => { t += dt; a.rig.controls.walkPhase = PI * 0.5 * Math.min(1, t * 3); a.rig.controls.walk = t < 0.3 ? 1 : 0; return t > 0.35; });
+                a.rig.controls.walk = 0;
+                const z0 = ball.position.z; let u = 0;
+                run(dt => { u = Math.min(1, u + dt / 2.2); ball.position.z = z0 - u * 15; ball.position.y = Math.sin(u * PI) * 2.2; ball.rotation.x -= dt * 9; return u >= 1; })
+                    .then(() => wait(1.2)).then(() => { ball.position.set(0, 0, z0); });
+                await goHome(a); break;
+            }
+            case 'drive': {
+                if (!set.car) break;
+                const car = set.car;
+                await walkTo(a, st.x + (actors.indexOf(a) === 0 ? -0.5 : 0.4), st.z + 0.4);
+                a.hidden = true; a.rig.root.setEnabled(false);
+                if (actors.every(x => x.hidden)) {
+                    const x0 = car.position.x; let u = 0;
+                    await run(dt => { u = Math.min(1, u + dt / 5.5); car.position.x = x0 - Math.sin(u * PI) * 14; return u >= 1; });
+                    car.position.x = x0;
+                    for (const x of actors) { x.hidden = false; x.rig.root.setEnabled(true); }
+                    await Promise.all(actors.map(goHome));
+                }
+                break;
+            }
+            case 'fly': {
+                if (!set.plane) break;
+                const p = set.plane; let u = 0; p.position.x = -90;
+                run(dt => { u = Math.min(1, u + dt / 9); p.position.x = -90 + u * 180; p.position.y = 28 + Math.sin(u * PI) * 6; return u >= 1; });
+                break;
+            }
+        }
+    }
+    async function perform(beats: Beat[]) {
+        // A held phone goes down before the next line's business.
+        for (const a of actors) if (a.rig.controls.armR !== null && a.rig.controls.armR < -2.5) { dropProp(a); restArm(a); }
+        await Promise.all(beats.filter(b => b.kind === 'stand').map(beat));
+        await Promise.all(beats.filter(b => b.kind !== 'stand').map(beat));
+    }
+
+    /* ---- render loop ---- */
     let clock = 0, last = 0, visible = true;
     engine.runRenderLoop(() => {
         const now = performance.now();
         if (!visible) return;
-        const frameMs = (lite ? 1000 / 24 : 1000 / 30) * (speaking ? 1 : 2);
+        const busy = speaking || tasks.length;
+        const frameMs = (lite ? 1000 / 24 : 1000 / 30) * (busy ? 1 : 2);
         if (now - last < frameMs - 1) return;
         const dt = last ? Math.min(0.1, (now - last) / 1000) : 0.016;
         last = now; clock += dt;
-        if (blend < 1) { blend = Math.min(1, blend + dt / 0.7); applyCam(blend); }
+        for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i]!(dt)) tasks.splice(i, 1);
+        stepCamera(dt);
         actors.forEach((a, i) => {
             const me = i === 0 ? 'A' : 'B';
-            const other = actors[1 - i]!.rig.root.position;
+            const other = actors[1 - i]!;
             const talking = speaking === me;
             if (talking && a.startedAt < 0) a.startedAt = clock;
             if (!talking) a.startedAt = -999;
-            // Speakers look at their partner, now and then at the audience; listeners watch the speaker.
-            const toCamera = talking && Math.sin(clock * 0.45 + i) > 0.55;
+            // A speaker looks at their partner, now and then at the audience; a listener watches the speaker.
+            const toCamera = talking && Math.sin(clock * 0.35 + i * 2) > 0.6;
+            const op = other.rig.root.position;
             a.rig.update({
                 time: clock, energy: talking ? energy : 0, since: talking ? clock - a.startedAt : 0,
-                lookAt: toCamera ? cam.position : new B.Vector3(other.x, headY, other.z),
+                lookAt: toCamera ? cam.position : new B.Vector3(op.x, op.y + headY - other.rig.controls.sit * 0.2, op.z),
                 attention: speaking && !talking ? 1 : 0, motion,
             });
         });
@@ -262,14 +513,11 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
 
     return {
         setSpeaking(who, level) { speaking = who; energy = Math.max(0, Math.min(1, level)); },
-        cut(next) {
-            if (next === shot) return;
-            from.pos = cam.position.clone(); from.target = shots[shot].target.clone(); from.fov = shots[shot].fov;
-            shot = next; blend = reducedMotion() ? 1 : 0; applyCam(blend);
-        },
+        cut(next) { shot = next; },
+        perform,
         showWord(emoji, word, translation) { paint(emoji, word, translation); },
         showTitle(title) { paint('🎬', title, 'Self Study'); },
-        resize() { engine.resize(); applyCam(blend); },
+        resize() { engine.resize(); stepCamera(0, true); },
         dispose() {
             document.removeEventListener('visibilitychange', onVis);
             io?.disconnect();
