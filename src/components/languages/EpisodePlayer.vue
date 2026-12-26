@@ -96,11 +96,13 @@ const base = (import.meta as any).env?.BASE_URL || '/';
 const sfx = (name: string) => `${base}sounds/episodes/${name}.ogg`;
 let ambience: HTMLAudioElement | null = null;
 function startAmbience() {
-    if (!sound.value) return;
-    if (!ambience) { ambience = new Audio(sfx(props.episode.ambience)); ambience.loop = true; ambience.volume = 0.16; }
+    if (!sound.value || !props.episode.ambience) return;
+    if (!ambience) { ambience = new Audio(sfx(props.episode.ambience)); ambience.loop = true; ambience.volume = 0.1; }
     ambience.play().catch(() => { /* autoplay refused until a click */ });
 }
 function stopAmbience() { ambience?.pause(); }
+/** Background sound drops almost to nothing while somebody speaks. */
+function duck(on: boolean) { if (ambience) ambience.volume = on ? 0.025 : 0.1; }
 function effect(name: string, volume = 0.35) {
     if (!sound.value) return;
     const a = new Audio(sfx(name)); a.volume = volume; a.play().catch(() => {});
@@ -183,13 +185,16 @@ async function run(from: number) {
         // The scene acts first: walk to the fridge, make the coffee, sit down, get in the car...
         if (line.beats.some(b => b.kind === 'enter')) effect('door', 0.3);
         if (line.word) stage.value?.showWord(line.word.emoji, line.word.text[props.target] || '', line.word.text[props.native] || '');
-        await stage.value?.perform(line.beats);
+        await stage.value?.perform(line.beats.filter(b => b.phase !== 'during'));
         if (my !== runId) return;
         // Close on the speaker once the walking is done (wide shots stay wide).
         if (line.shot === 'wide' && i > 0 && i < props.episode.lines.length - 1) stage.value?.cut(line.speaker === 'A' ? 'a' : 'b');
         if (line.word) effect('word', 0.25);
         startEnergy(line.speaker);
-        await speakLine(line.text, line.speaker);
+        duck(true);
+        const during = stage.value?.perform(line.beats.filter(b => b.phase === 'during')) ?? Promise.resolve();
+        await Promise.all([speakLine(line.text, line.speaker), during]);
+        duck(false);
         stopEnergy();
         if (my !== runId) return;
         await new Promise(r => setTimeout(r, 420));

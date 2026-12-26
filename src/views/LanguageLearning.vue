@@ -510,7 +510,7 @@ import {
 } from 'lucide-vue-next';
 import LiveTalk from '@/components/languages/LiveTalk.vue';
 import EpisodePlayer from '@/components/languages/EpisodePlayer.vue';
-import { fromDialogue, fromGrammar, fromWords, type Episode } from '@/utils/episode';
+import { fromDialogue, fromGrammar, fromScript, fromWords, type Episode } from '@/utils/episode';
 import TalkReport from '@/components/languages/TalkReport.vue';
 import {
     isStageDone, languageLog, levelComplete, levelPercent, levelThemes, milestones, scoreBand, stagesFor, stageStates,
@@ -830,12 +830,18 @@ async function watchTopic(topic: string, kind: 'dialogue' | 'grammar' = 'dialogu
     episodeBusy.value = true;
     const key = `${target.value}:${kind}:${unit}`;
     try {
+        // The episode's own JSON screenplay: world, cast, props, timed dialogue and every event.
+        const sc = await languagesService.episode(kind, target.value, native.value, progress.value.level, unit, title);
+        episode.value = fromScript(sc, kind === 'grammar' ? levelWordList() : topicWordsOf(topic));
+    } catch {
+      try {
         const l = await languagesService.lesson(kind, target.value, native.value, progress.value.level, unit, title);
         episode.value = episodeFor(l, kind === 'grammar' ? '' : topic, key);
         if (!episode.value.lines.length) throw new Error('empty');
-    } catch {
+      } catch {
         const t0 = topic || levelTopics.value[0]?.id || '';
         episode.value = fromWords(title, t0, key, topicWordsOf(t0), target.value, native.value);
+      }
     } finally { episodeBusy.value = false; }
 }
 function watchStage(s: Stage) {
@@ -845,7 +851,8 @@ function watchStage(s: Stage) {
 function watchLesson() {
     if (!lesson.value) return;
     const [kind, unit] = lessonKey.value.split(':');
-    episode.value = episodeFor(lesson.value, kind === 'dialogue' ? unit || '' : '', `${target.value}:${lessonKey.value}`);
+    if (kind === 'grammar') watchTopic('', 'grammar', unit || '', lesson.value.title);
+    else watchTopic(unit || '', 'dialogue', unit || '', lesson.value.title);
 }
 function onEpisodeDone() { award(5); }
 const openDialogue = (topic: string, title: string) => loadLesson('dialogue', topic, title);

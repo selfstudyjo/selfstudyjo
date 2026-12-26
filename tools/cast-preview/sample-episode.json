@@ -1,0 +1,261 @@
+{
+ "schema": "sfs-episode/2",
+ "id": "preview",
+ "title": "Breakfast together",
+ "kind": "dialogue",
+ "target": "en",
+ "native": "ar",
+ "level": "A2",
+ "unit": "food",
+ "topic": "food",
+ "world": {
+  "set": "kitchen",
+  "map": "Kitchen (Self-Study Roblox kitchenware set)",
+  "buildings": [
+   "kitchen counter",
+   "stove",
+   "kitchen sink",
+   "fridge",
+   "coffee machine",
+   "teapot",
+   "dining table set"
+  ],
+  "vehicles": [],
+  "stations": [
+   "coffee",
+   "counter",
+   "fridge",
+   "kettle",
+   "table"
+  ],
+  "ambience": null
+ },
+ "cast": [
+  {
+   "role": "A",
+   "figure": "anchorFemale",
+   "name": "Layla",
+   "voice": "female"
+  },
+  {
+   "role": "B",
+   "figure": "anchorMale",
+   "name": "Adam",
+   "voice": "male"
+  }
+ ],
+ "props": [
+  {
+   "id": "water",
+   "emoji": "💧",
+   "kind": "drink",
+   "station": "fridge",
+   "label": {
+    "en": "water",
+    "ar": "ماء"
+   }
+  },
+  {
+   "id": "coffee",
+   "emoji": "☕",
+   "kind": "drink",
+   "station": "coffee",
+   "label": {
+    "en": "coffee",
+    "ar": "قهوة"
+   }
+  }
+ ],
+ "dialogue": [
+  {
+   "i": 0,
+   "speaker": "A",
+   "text": "Good morning! Come in.",
+   "translation": "صباح الخير! تفضل بالدخول.",
+   "start": 3.0,
+   "duration": 1.97,
+   "props": []
+  },
+  {
+   "i": 1,
+   "speaker": "B",
+   "text": "Thanks. Can I have some water?",
+   "translation": "شكرا. هل يمكنني الحصول على بعض الماء؟",
+   "start": 5.42,
+   "duration": 2.54,
+   "props": [
+    "water"
+   ]
+  },
+  {
+   "i": 2,
+   "speaker": "A",
+   "text": "Sure, here you are.",
+   "translation": "بالتأكيد، تفضل.",
+   "start": 11.91,
+   "duration": 1.76,
+   "props": []
+  },
+  {
+   "i": 3,
+   "speaker": "B",
+   "text": "Thank you. I was very thirsty.",
+   "translation": "شكرا. كنت عطشانا جدا.",
+   "start": 14.12,
+   "duration": 2.54,
+   "props": []
+  },
+  {
+   "i": 4,
+   "speaker": "A",
+   "text": "Would you like some coffee too?",
+   "translation": "هل تريد بعض القهوة أيضا؟",
+   "start": 17.11,
+   "duration": 2.61,
+   "props": [
+    "coffee"
+   ]
+  },
+  {
+   "i": 5,
+   "speaker": "B",
+   "text": "Yes, please.",
+   "translation": "نعم من فضلك.",
+   "start": 20.17,
+   "duration": 1.6,
+   "props": []
+  },
+  {
+   "i": 6,
+   "speaker": "A",
+   "text": "Here it is. Let us sit down.",
+   "translation": "تفضل. لنجلس.",
+   "start": 26.22,
+   "duration": 2.4,
+   "props": []
+  },
+  {
+   "i": 7,
+   "speaker": "B",
+   "text": "Mmm, this coffee is good.",
+   "translation": "مم، هذه القهوة لذيذة.",
+   "start": 29.07,
+   "duration": 2.19,
+   "props": [
+    "coffee"
+   ]
+  },
+  {
+   "i": 8,
+   "speaker": "A",
+   "text": "See you tomorrow!",
+   "translation": "أراك غدا!",
+   "start": 31.71,
+   "duration": 1.61,
+   "props": []
+  }
+ ],
+ "events": [
+  {
+   "line": 0,
+   "phase": "before",
+   "actor": "B",
+   "action": "enter",
+   "t": 0.0
+  },
+  {
+   "line": 0,
+   "phase": "during",
+   "actor": "A",
+   "action": "wave",
+   "t": 3.0
+  },
+  {
+   "line": 2,
+   "phase": "before",
+   "actor": "A",
+   "action": "take",
+   "prop": "water",
+   "station": "fridge",
+   "t": 8.41
+  },
+  {
+   "line": 2,
+   "phase": "during",
+   "actor": "A",
+   "action": "give",
+   "prop": "water",
+   "to": "B",
+   "t": 11.91
+  },
+  {
+   "line": 3,
+   "phase": "during",
+   "actor": "B",
+   "action": "drink",
+   "prop": "water",
+   "t": 14.12
+  },
+  {
+   "line": 6,
+   "phase": "before",
+   "actor": "A",
+   "action": "use",
+   "prop": "coffee",
+   "station": "coffee",
+   "t": 22.22
+  },
+  {
+   "line": 6,
+   "phase": "during",
+   "actor": "A",
+   "action": "give",
+   "prop": "coffee",
+   "to": "B",
+   "t": 26.22
+  },
+  {
+   "line": 6,
+   "phase": "during",
+   "actor": "A",
+   "action": "sit",
+   "station": "table",
+   "t": 26.22
+  },
+  {
+   "line": 6,
+   "phase": "during",
+   "actor": "B",
+   "action": "sit",
+   "station": "table",
+   "t": 26.22
+  },
+  {
+   "line": 7,
+   "phase": "during",
+   "actor": "B",
+   "action": "drink",
+   "prop": "coffee",
+   "t": 29.07
+  },
+  {
+   "line": 7,
+   "phase": "during",
+   "actor": "B",
+   "action": "show",
+   "prop": "coffee",
+   "t": 29.07
+  },
+  {
+   "line": 8,
+   "phase": "during",
+   "actor": "A",
+   "action": "wave",
+   "t": 31.71
+  }
+ ],
+ "vocabulary": [],
+ "duration": 33.77,
+ "generated_by": "rules",
+ "generated_at": "2026-12-26T15:25:41Z"
+}

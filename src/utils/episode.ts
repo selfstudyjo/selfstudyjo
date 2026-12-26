@@ -22,10 +22,33 @@ export type Shot = 'wide' | 'a' | 'b' | 'follow';
  * named places in the set (the fridge, the coffee machine, the sofa, the car);
  * episodeStage.ts knows where each one is.
  */
+/* ------------------------------------------------------------------ *
+ * The screenplay: one JSON document per episode, written by app 27
+ * (selfstudyai/episodes.py). Everything that happens is in it.
+ * ------------------------------------------------------------------ */
+export const EPISODE_SCHEMA = 'sfs-episode/3';
+export interface ScriptEvent {
+    line: number; phase: 'before' | 'during'; actor: 'A' | 'B'; action: BeatKind;
+    prop?: string; station?: string; to?: 'A' | 'B'; t?: number;
+}
+export interface EpisodeScript {
+    schema: string; id: string; title: string; kind: string; target: string; native: string; level: string; unit: string; topic: string;
+    world: { set: EpisodeSet; map: string; buildings: string[]; vehicles: string[]; stations: string[]; ambience: string | null };
+    cast: { role: 'A' | 'B'; figure: string; name: string; voice: 'female' | 'male' }[];
+    props: { id: string; emoji: string; kind: string; station: string | null; label: Record<string, string> }[];
+    dialogue: { i: number; speaker: 'A' | 'B'; text: string; translation: string; start: number; duration: number; props: string[] }[];
+    events: ScriptEvent[];
+    vocabulary: { id: string; emoji: string; text: string; translation: string }[];
+    duration: number;
+    generated_by: string;
+}
+
 export type BeatKind = 'enter' | 'wave' | 'take' | 'give' | 'show' | 'use' | 'drink' | 'eat' | 'sit' | 'stand' | 'point' | 'phone' | 'kick' | 'drive' | 'fly';
 export interface Beat {
     actor: 'A' | 'B';
     kind: BeatKind;
+    /** before = acted out ahead of the line; during = while it is spoken. */
+    phase?: 'before' | 'during';
     station?: string;
     /** The object involved, shown as its picture (a vocabulary word, or a set prop). */
     prop?: { emoji: string; label: string } | null;
@@ -45,7 +68,7 @@ export interface Episode {
     title: string;
     set: EpisodeSet;
     /** Ambience from the SelfStudy sound library (public/sounds/episodes). */
-    ambience: string;
+    ambience: string | null;
     cast: [string, string];   // figure ids
     lines: EpisodeLine[];
     /** The vocabulary this episode teaches, in order of first use. */
@@ -58,9 +81,10 @@ const SET_FOR_TOPIC: Record<string, EpisodeSet> = {
     food: 'kitchen', travel: 'street', technology: 'techoffice', sports: 'park',
     'daily-life': 'livingroom', business: 'meeting', nature: 'forest', health: 'clinic',
 };
-export const AMBIENCE: Record<EpisodeSet, string> = {
-    kitchen: 'kitchen', cafe: 'cafe', street: 'street', techoffice: 'office', park: 'sports',
-    livingroom: 'clinic', meeting: 'office', forest: 'nature', clinic: 'clinic', classroom: 'school',
+/** Quiet ambience only (nothing that competes with speech); matches episodes.py. */
+export const AMBIENCE: Record<EpisodeSet, string | null> = {
+    kitchen: null, cafe: 'cafe', street: null, techoffice: 'office', park: null,
+    livingroom: null, meeting: null, forest: 'nature', clinic: null, classroom: null,
 };
 
 /** Two different people per set, so a series of episodes does not reuse one couple. */
@@ -151,116 +175,37 @@ export function fromWords(title: string, topic: string, key: string, words: read
     return ep;
 }
 
-/* ------------------------------------------------------------------ *
- * The plot: what happens in each set
- * ------------------------------------------------------------------ */
-
-interface Activity { kind: BeatKind; station?: string; prop?: { emoji: string; label: string }; both?: boolean; follow?: BeatKind }
-
-/** Where a vocabulary word is fetched from in each set. */
-export const TAKE_STATION: Record<EpisodeSet, string> = {
-    kitchen: 'fridge', cafe: 'counter', street: 'bench', techoffice: 'printer', park: 'bench',
-    livingroom: 'shelf', meeting: 'whiteboard', forest: 'picnic', clinic: 'reception', classroom: 'shelf',
-};
-
-/** The everyday business of each place, in order; spread over the episode's lines. */
-const PLOT: Record<EpisodeSet, Activity[]> = {
-    kitchen: [
-        { kind: 'take', station: 'fridge', prop: { emoji: '🥪', label: 'sandwich' }, follow: 'eat' },
-        { kind: 'use', station: 'coffee', prop: { emoji: '☕', label: 'coffee' }, follow: 'drink' },
-        { kind: 'sit', station: 'table', both: true },
-    ],
-    cafe: [
-        { kind: 'use', station: 'coffee', prop: { emoji: '☕', label: 'coffee' }, follow: 'drink' },
-        { kind: 'sit', station: 'table', both: true },
-        { kind: 'take', station: 'counter', prop: { emoji: '🍰', label: 'cake' }, follow: 'eat' },
-    ],
-    techoffice: [
-        { kind: 'take', station: 'printer', prop: { emoji: '📄', label: 'paper' }, follow: 'give' },
-        { kind: 'phone', station: 'desk', prop: { emoji: '📱', label: 'phone' } },
-        { kind: 'sit', station: 'desk' },
-    ],
-    park: [
-        { kind: 'kick', station: 'ball' },
-        { kind: 'sit', station: 'bench', both: true },
-        { kind: 'take', station: 'bench', prop: { emoji: '🥤', label: 'drink' }, follow: 'drink' },
-    ],
-    livingroom: [
-        { kind: 'sit', station: 'sofa', both: true },
-        { kind: 'point', station: 'tv' },
-        { kind: 'phone', station: 'sofa', prop: { emoji: '📱', label: 'phone' } },
-    ],
-    meeting: [
-        { kind: 'point', station: 'whiteboard' },
-        { kind: 'use', station: 'cooler', prop: { emoji: '🥤', label: 'water' }, follow: 'drink' },
-        { kind: 'sit', station: 'table', both: true },
-    ],
-    forest: [
-        { kind: 'point', station: 'trees' },
-        { kind: 'sit', station: 'picnic', both: true },
-        { kind: 'take', station: 'picnic', prop: { emoji: '🍎', label: 'apple' }, follow: 'eat' },
-    ],
-    clinic: [
-        { kind: 'show', station: 'reception', prop: { emoji: '🪪', label: 'card' } },
-        { kind: 'use', station: 'cooler', prop: { emoji: '🥤', label: 'water' }, follow: 'drink' },
-        { kind: 'sit', station: 'chairs', both: true },
-    ],
-    classroom: [
-        { kind: 'point', station: 'whiteboard' },
-        { kind: 'take', station: 'shelf', prop: { emoji: '📘', label: 'book' }, follow: 'give' },
-        { kind: 'sit', station: 'desk' },
-    ],
-    street: [
-        { kind: 'point', station: 'houses' },
-        { kind: 'drive', station: 'car', both: true },
-        { kind: 'sit', station: 'bench', both: true },
-    ],
-};
-
 /**
- * Give every line its actions. Deterministic, so an episode replays the same.
- *  - line 1: the second actor walks in; the first waves hello;
- *  - a line that uses a vocabulary word: its speaker fetches that object from
- *    the set and shows it; the next line hands it over;
- *  - between those, the set's everyday plot plays out (fridge, coffee, sofa,
- *    car...), each activity followed by its natural sequel (eat, drink, give);
- *  - a travel episode drives off in the car while a plane crosses the sky;
- *  - the last line: a wave goodbye.
+ * No screenplay (an old server, or offline with no AI): the actors greet, talk
+ * and say goodbye, and NOTHING else - an object nobody mentioned must never
+ * appear. Objects and actions come only from the screenplay.
  */
-export function planBeats(set: EpisodeSet, lines: EpisodeLine[], _target: LangId): void {
+export function planBeats(_set: EpisodeSet, lines: EpisodeLine[], _target: LangId): void {
     const n = lines.length;
-    if (!n) return;
-    const plot = PLOT[set] ?? [];
-    let p = 0;
-    let pendingFollow: { actor: 'A' | 'B'; kind: BeatKind } | null = null;
-    let holder: 'A' | 'B' | null = null;
-    let seated = false;
     lines.forEach((line, i) => {
-        const me = line.speaker, other = me === 'A' ? 'B' : 'A';
-        const beats: Beat[] = [];
-        if (i === 0) { beats.push({ actor: 'B', kind: 'enter' }, { actor: 'A', kind: 'wave' }); }
-        else if (i === n - 1) { beats.push({ actor: me, kind: 'wave' }); }
-        else if (line.word) {
-            if (seated) { beats.push({ actor: 'A', kind: 'stand' }, { actor: 'B', kind: 'stand' }); seated = false; }
-            beats.push({ actor: me, kind: 'take', station: TAKE_STATION[set], prop: { emoji: line.word.emoji, label: line.word.id } });
-            holder = me; pendingFollow = { actor: me, kind: 'give' };
-        } else if (pendingFollow) {
-            const f = pendingFollow; pendingFollow = null;
-            if (f.kind === 'give' && holder) { beats.push({ actor: holder, kind: 'give' }); holder = holder === 'A' ? 'B' : 'A'; }
-            else beats.push({ actor: f.actor, kind: f.kind });
-        } else if (plot.length) {
-            const act = plot[p++ % plot.length]!;
-            if (act.kind !== 'sit' && seated) { beats.push({ actor: 'A', kind: 'stand' }, { actor: 'B', kind: 'stand' }); seated = false; }
-            if (act.both) { beats.push({ actor: me, kind: act.kind, station: act.station }, { actor: other, kind: act.kind, station: act.station }); }
-            else beats.push({ actor: me, kind: act.kind, station: act.station, prop: act.prop ?? null });
-            if (act.kind === 'sit') seated = true;
-            if (act.kind === 'drive') beats.push({ actor: me, kind: 'fly' });
-            if (act.prop) holder = me;
-            if (act.follow) pendingFollow = { actor: me, kind: act.follow };
-        }
-        line.beats = beats;
-        // Walking and driving want the wide or a following camera, not a close-up.
-        if (beats.some(b => b.kind === 'drive')) line.shot = 'follow';
-        else if (beats.some(b => b.kind === 'enter' || b.kind === 'sit' || b.kind === 'stand' || b.kind === 'take' || b.kind === 'use' || b.kind === 'give' || b.kind === 'kick')) line.shot = 'wide';
+        line.beats = i === 0 ? [{ actor: line.speaker === 'A' ? 'B' : 'A', kind: 'enter', phase: 'before' }, { actor: line.speaker, kind: 'wave', phase: 'during' }]
+            : i === n - 1 ? [{ actor: line.speaker, kind: 'wave', phase: 'during' }] : [];
     });
+}
+
+/** The screenplay -> what the player plays. */
+export function fromScript(sc: EpisodeScript, words: readonly Word[]): Episode {
+    const propById = new Map(sc.props.map(p => [p.id, p]));
+    const wordById = new Map(words.map(w => [w.id, w]));
+    const n = sc.dialogue.length;
+    const lines: EpisodeLine[] = sc.dialogue.map((d, i) => {
+        const evs = sc.events.filter(e => e.line === d.i);
+        const beats: Beat[] = evs.map(e => {
+            const p = e.prop ? propById.get(e.prop) : undefined;
+            return { actor: e.actor, kind: e.action, phase: e.phase, station: e.station,
+                prop: p ? { emoji: p.emoji, label: p.label[sc.target] || p.label.en || p.id } : null };
+        });
+        const wid = d.props.find(id => wordById.has(id));
+        const moving = evs.some(e => e.phase === 'before' || ['sit', 'drive', 'kick'].includes(e.action));
+        const shot: Shot = evs.some(e => e.action === 'drive') ? 'follow' : moving ? 'wide' : shotFor(i, n, d.speaker);
+        return { speaker: d.speaker, text: d.text, translation: d.translation, word: wid ? wordById.get(wid)! : null, shot, beats };
+    });
+    const used = sc.vocabulary.map(v => wordById.get(v.id)).filter((w): w is Word => !!w);
+    const cast: [string, string] = [sc.cast.find(c => c.role === 'A')?.figure || 'emma', sc.cast.find(c => c.role === 'B')?.figure || 'david'];
+    return { title: sc.title, set: sc.world.set, ambience: sc.world.ambience, cast, lines, words: used, source: 'dialogue' };
 }

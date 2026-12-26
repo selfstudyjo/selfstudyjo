@@ -16,6 +16,8 @@ const PACK_KEY = 'sfs-lang-pack';
 const LESSON_PREFIX = 'sfs-lang-lesson:';
 const MAX_LESSONS = 60;
 
+import { EPISODE_SCHEMA, type EpisodeScript } from '@/utils/episode';
+
 export interface LessonExample { text: string; translation: string; note: string }
 export interface LessonLine { speaker: string; text: string; translation: string }
 export interface LessonExercise { question: string; options: string[]; answer: string; explanation: string }
@@ -86,6 +88,20 @@ class LanguagesService {
         write(LESSON_PREFIX + key, r.lesson);
         this.pruneLessons();
         return r.lesson;
+    }
+
+    /** One episode's JSON screenplay (app 27 episodes.py), cached per episode like a lesson. */
+    async episode(kind: 'grammar' | 'dialogue', target: LangId, native: LangId, level: LevelId, unit: string, topic = ''): Promise<EpisodeScript> {
+        const key = 'episode|' + this.lessonKey(kind, target, native, level, unit);
+        const hit = read<EpisodeScript>(LESSON_PREFIX + key);
+        if (hit && hit.schema === EPISODE_SCHEMA) return hit;
+        const base = await this.base();
+        const r = await apiService.post<{ episode: EpisodeScript }>(base, '/api/languages/episode/',
+            { kind, target, native, level, unit, topic });
+        if (!r?.episode?.dialogue?.length) throw new ApiError('No episode came back', 502);
+        write(LESSON_PREFIX + key, r.episode);
+        this.pruneLessons();
+        return r.episode;
     }
 
     private pruneLessons() {

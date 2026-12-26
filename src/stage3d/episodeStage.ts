@@ -128,6 +128,7 @@ function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, li
             P('dining', 3.3, -0.4, PI / 2, 0.85); P('fruit_bowl', 3.3, -0.4, 0, 1, 0.9);
             if (!lite) P('plant_pot', 4.6, -2.3, 0, 1.3);
             st.fridge = { x: -3.9, z: -1.35, face: PI }; st.coffee = { x: -2.6, z: -1.5, face: PI };
+            st.kettle = { x: 2.5, z: -1.5, face: PI }; st.counter = { x: 0.2, z: -1.5, face: PI };
             st.table = { x: 3.3, z: -0.4, face: 0, seats: [[2.55, -0.4, PI / 2], [4.05, -0.4, -PI / 2]] };
             screenAt = new B.Vector3(0, 2.4, -2.88); break;
         case 'cafe':
@@ -139,8 +140,8 @@ function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, li
         case 'techoffice':
             P('desk_graphite', -2.8, -1.9); P('laptop', -2.8, -1.95, PI, 1, 1.06); P('desk_phone', -2.2, -1.95, PI, 1, 1.06);
             P('chair_graphite', -2.8, -1.1, PI); P('server_rack', 4, -2.4); P('server_rack', 4.8, -2.4);
-            P('printer', 2.2, -2.4); P('cabinet', 2.2, -2.45); P('plant_pot', -4.6, -2.3, 0, 1.2);
-            st.printer = { x: 2.2, z: -1.6, face: PI }; st.desk = { x: -2.8, z: -1.0, face: PI, seats: [[-2.8, -1.05, PI], [-1.9, -0.9, -PI * 0.75]] };
+            P('printer', 2.2, -2.4); P('cabinet', 2.2, -2.45); P('plant_pot', -4.6, -2.3, 0, 1.2); P('water_cooler', 3.2, -2.5);
+            st.printer = { x: 2.2, z: -1.6, face: PI }; st.cooler = { x: 3.2, z: -1.7, face: PI }; st.desk = { x: -2.8, z: -1.0, face: PI, seats: [[-2.8, -1.05, PI], [-1.9, -0.9, -PI * 0.75]] };
             break;
         case 'livingroom':
             P('sofa_classic', 0, -2.1); P('tv', -3.6, -2.3, PI / 4); P('bookshelf_classic', 3.7, -2.5); P('floor_lamp', 2.3, -2.4);
@@ -420,6 +421,8 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
                 await armTo(a, 'R', -2.45, 1.1);
                 if (bt.kind === 'eat' && a.prop) a.prop.scaling.scaleInPlace(0.7);
                 await armTo(a, 'R', -0.75, 0.3);
+                // Finished with it: put it down, so the hands are free for what comes next.
+                await wait(0.6); dropProp(a); restArm(a);
                 break;
             case 'sit': {
                 const seats = st.seats ?? [[HOME[actors.indexOf(a)]![0], -1.5, 0]];
@@ -470,8 +473,9 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     async function perform(beats: Beat[]) {
         // A held phone goes down before the next line's business.
         for (const a of actors) if (a.rig.controls.armR !== null && a.rig.controls.armR < -2.5) { dropProp(a); restArm(a); }
-        await Promise.all(beats.filter(b => b.kind === 'stand').map(beat));
-        await Promise.all(beats.filter(b => b.kind !== 'stand').map(beat));
+        // One actor's actions happen in order (stand up, then fetch, then hand over); the two actors act at once.
+        const mine = (who: 'A' | 'B') => [...beats.filter(b => b.actor === who && b.kind === 'stand'), ...beats.filter(b => b.actor === who && b.kind !== 'stand')];
+        await Promise.all((['A', 'B'] as const).map(async who => { for (const b of mine(who)) await beat(b); }));
     }
 
     /* ---- render loop ---- */
