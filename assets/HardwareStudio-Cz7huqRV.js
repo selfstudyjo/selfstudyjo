@@ -1,0 +1,1 @@
+import{Ut as e,Ys as t,rc as n,uc as r}from"./index-s92XvOTS.js";var i=n({__name:`HardwareStudio`,setup(n){return(n,i)=>(r(),t(e,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};

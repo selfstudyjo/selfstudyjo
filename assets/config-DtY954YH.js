@@ -1,0 +1,1 @@
+import{fs as e}from"./index-s92XvOTS.js";export{e as serviceRegistry};

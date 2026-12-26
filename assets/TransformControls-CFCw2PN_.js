@@ -1,0 +1,1 @@
+import"./three.module-DlHV0er7.js";import{n as e,r as t,t as n}from"./TransformControls-tNYspPOi.js";export{n as TransformControls};
