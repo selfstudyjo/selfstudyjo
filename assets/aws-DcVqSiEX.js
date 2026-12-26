@@ -1,1 +1,0 @@
-import{Ar as e,Fr as t,Ir as n,Mr as r,Nr as i,Pr as a,jr as o}from"./index-C2WLKt8G.js";export{o as brand,e as default,r as nav,i as product,a as recipes,t as skin,n as top};
