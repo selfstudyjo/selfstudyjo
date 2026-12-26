@@ -21,6 +21,7 @@
 //    Fetching bulletins to build a ticker would download several megabytes to
 //    show forty lines of text.
 
+import { preparedText } from '@/i18n/pronounce';
 import { ApiError, apiService, withReplicas } from './api';
 import { serviceRegistry } from './config';
 
@@ -252,6 +253,8 @@ class NewsService {
         if (pending) return pending;
 
         const request = (async (): Promise<SpeechClip> => {
+            // Clean text, vowelled Arabic: what the engine should read, not what is displayed.
+            text = await preparedText(text, language);
             const replicas = await serviceRegistry.getReplicaOrder(NEWS_APP_ID, 'news');
             if (!replicas.length) throw new ApiError('No replica of news could be resolved.', 0);
 

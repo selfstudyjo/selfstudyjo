@@ -60,6 +60,7 @@ import { figureById } from '@/stage3d/figures';
 import { hasWebGL } from '@/stage3d/loader';
 import { newsService } from '@/services/news.service';
 import { pickVoice, voiceGender } from '@/i18n/speech';
+import { bestVoice, GOOD_VOICE, prefetchPronunciation, voiceQuality } from '@/i18n/pronounce';
 import { createSpeechAudio } from '@/utils/speechAudio';
 import { MALE_RATIO } from '@/components/newscast/voiceShaper';
 const shaped = createSpeechAudio();
@@ -99,9 +100,24 @@ function genderOf(s: 'A' | 'B') { return cast[s === 'A' ? 0 : 1]?.gender ?? 'fem
 const base = (import.meta as any).env?.BASE_URL || '/';
 const sfx = (name: string) => `${base}sounds/episodes/${name}.ogg`;
 let ambience: HTMLAudioElement | null = null;
+/**
+ * A quiet bed for sets the screenplay left silent, varied from episode to
+ * episode (the forest is wind one time, a river the next). Ducked under speech.
+ */
+const AMBIENCE_VARIANTS: Partial<Record<Episode['set'], string[]>> = {
+    forest: ['nature', 'river'], park: ['nature', 'river', 'sports'], clinic: ['clinic'], meeting: ['office'],
+    livingroom: ['clinic'], classroom: ['school'], kitchen: ['clinic'],
+};
+function ambienceFor(ep: Episode): string | null {
+    const list = AMBIENCE_VARIANTS[ep.set];
+    if (!list?.length) return null;
+    let h = 0; for (const ch of ep.title + ep.lines.length) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return list[h % list.length]!;
+}
 function startAmbience() {
-    if (!sound.value || !props.episode.ambience) return;
-    if (!ambience) { ambience = new Audio(sfx(props.episode.ambience)); ambience.loop = true; ambience.volume = 0.1; }
+    const amb = props.episode.ambience ?? ambienceFor(props.episode);
+    if (!sound.value || !amb) return;
+    if (!ambience) { ambience = new Audio(sfx(amb)); ambience.loop = true; ambience.volume = 0.1; }
     ambience.play().catch(() => { /* autoplay refused until a click */ });
 }
 function stopAmbience() { ambience?.pause(); }
@@ -113,6 +129,10 @@ function effect(name: string, volume = 0.35) {
 }
 
 /* ---- voices: two actors, two voices ---- */
+/** Languages app 36 can voice (its Google route speaks all of them). */
+const SERVER_LANGS = ['ar', 'en', 'zh', 'ru', 'tr', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'hi', 'pl', 'ms', 'th'];
+// Vowelled text for lines the screenplay did not vowel already (Arabic), fetched while the set builds.
+void prefetchPronunciation(props.target, props.episode.lines.filter(l => !l.say).map(l => l.text));
 let voices: SpeechSynthesisVoice[] = [];
 const loadVoices = () => { try { voices = window.speechSynthesis?.getVoices() || []; } catch { voices = []; } };
 const FEMALE = /female|woman|zira|aria|jenny|salma|zariyah|hoda|xiaoxiao|samantha|victoria|karen|moira|tessa|fiona|amelie|anna|helena|elsa|paulina|yuna|kyoko/i;
@@ -160,8 +180,11 @@ function speakLine(text: string, speaker: 'A' | 'B'): Promise<void> {
             synth.speak(u);
             keep = window.setInterval(() => { try { synth.pause(); synth.resume(); } catch { /* none */ } }, 9000);
         };
-        if (synth && pick) { viaSynth(pick as SpeechSynthesisVoice, 1); return; }
-        if (['ar', 'en', 'zh'].includes(lang)) {
+        // A device voice is used only if it pronounces this language well (English
+        // device voices are fine); otherwise the server's voice, which speaks all 15.
+        const goodDevice = !!pick && (lang.startsWith('en') || voiceQuality(pick) >= GOOD_VOICE);
+        if (synth && pick && goodDevice) { viaSynth(pick as SpeechSynthesisVoice, 1); return; }
+        if (SERVER_LANGS.includes(lang.split('-')[0]!)) {
             newsService.speech(text, lang as any, gender, 1, '', true).then(clip => {
                 if (my !== token || done) return finish();
                 const wrong = clip.gender && clip.gender !== gender;
@@ -170,16 +193,18 @@ function speakLine(text: string, speaker: 'A' | 'B'): Promise<void> {
                 audio?.pause(); audio = new Audio(clip.url);
                 audio.onended = finish; audio.onerror = finish;
                 audio.play().catch(finish);
-            }).catch(() => fallbackPitch());
+            }).catch(() => (synth && pick ? viaSynth(pick as SpeechSynthesisVoice, 1) : fallbackPitch()));
             return;
         }
         fallbackPitch();
         function fallbackPitch() {
             if (!synth) return finish();
             // No voice of this gender here: a voice in the right language, pitched into the right register.
-            const any = voices.find(v => v.lang?.toLowerCase().startsWith(lang)) || null;
+            // The best-pronouncing voice in the language, bent only slightly: a strong
+            // pitch shift distorts the sounds of the words far more than it changes the gender.
+            const any = bestVoice(voices, lang) || null;
             const g = voiceGender(any);
-            const pitch = gender === 'male' ? (g === 'male' ? 1 : 0.55) : (g === 'female' ? 1 : 1.35);
+            const pitch = gender === 'male' ? (g === 'male' ? 1 : 0.86) : (g === 'female' ? 1 : 1.14);
             viaSynth(any as SpeechSynthesisVoice | null, pitch);
         }
     });
@@ -216,7 +241,6 @@ async function run(from: number) {
         const line = props.episode.lines[i]!;
         stage.value?.cut(line.shot);
         // The scene acts first: walk to the fridge, make the coffee, sit down, get in the car...
-        if (line.beats.some(b => b.kind === 'enter')) effect('door', 0.3);
         if (line.word) stage.value?.showWord(line.word.emoji, line.word.text[props.target] || '', line.word.text[props.native] || '');
         await stage.value?.perform(line.beats.filter(b => b.phase !== 'during'));
         if (my !== runId) return;
@@ -226,7 +250,7 @@ async function run(from: number) {
         startEnergy(line.speaker);
         duck(true);
         const during = stage.value?.perform(line.beats.filter(b => b.phase === 'during')) ?? Promise.resolve();
-        await Promise.all([speakLine(line.text, line.speaker), during]);
+        await Promise.all([speakLine(line.say || line.text, line.speaker), during]);
         duck(false);
         stopEnergy();
         if (my !== runId) return;
@@ -270,7 +294,11 @@ onMounted(async () => {
     try {
         const { createEpisodeStage } = await import('@/stage3d/episodeStage');
         if (!canvasEl.value || !hostEl.value) return;
-        stage.value = await createEpisodeStage(canvasEl.value, { set: props.episode.set, cast: props.episode.cast, hostEl: hostEl.value });
+        stage.value = await createEpisodeStage(canvasEl.value, {
+            set: props.episode.set, cast: props.episode.cast, hostEl: hostEl.value,
+            entering: (props.episode.lines[0]?.beats ?? []).filter(b => b.kind === 'enter').map(b => b.actor),
+            onSound: name => effect(name, 0.3),
+        });
         stage.value.showTitle(props.episode.title);
     } catch (e) {
         console.warn('[episode] 3D stage failed', e);

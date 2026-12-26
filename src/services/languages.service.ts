@@ -104,6 +104,13 @@ class LanguagesService {
         return r.episode;
     }
 
+    /** What a speech engine should read for each text (fully vowelled Arabic); app 27 checks the letters are unchanged. */
+    async pronounce(lang: string, texts: string[]): Promise<string[]> {
+        const base = await this.base();
+        const r = await apiService.post<{ texts: string[] }>(base, '/api/languages/pronounce/', { lang, texts });
+        return Array.isArray(r?.texts) && r.texts.length === texts.length ? r.texts.map((t, i) => String(t || texts[i])) : texts;
+    }
+
     private pruneLessons() {
         try {
             const keys = Object.keys(localStorage).filter(k => k.startsWith(LESSON_PREFIX));

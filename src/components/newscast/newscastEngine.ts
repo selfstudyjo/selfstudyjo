@@ -46,6 +46,7 @@
  *     ran out a third of the way through every story. Neither raises anything.
  *     Working rule 40: a rule tuned on English prose rejects other scripts.
  */
+import { voiceQuality } from '@/i18n/pronounce';
 
 export type LanguageCode = 'ar' | 'en' | 'zh';
 export type AnchorId = 'female' | 'male';
@@ -848,7 +849,7 @@ export function pickVoice(
             // Not a hard exclusion: with one Arabic voice installed, both
             // presenters have to share it.
             if (exclude && voice.name === exclude.name) score -= 10;
-            if (voice.localService) score += 1;      // no network hiccup mid-sentence
+            score += voiceQuality(voice) / 4;        // pronounces the language correctly
             return { voice, score };
         })
         .sort((a, b) => b.score - a.score);

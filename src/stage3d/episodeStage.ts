@@ -70,8 +70,13 @@ function skyTexture(B: typeof BJS, scene: Scene, top: string, bottom: string): D
     return tex;
 }
 
+/** Where the side-wall doors are (z), and where an actor waits outside one. */
+const DOOR_Z = 1.0, DOOR_W = 1.2, DOOR_H = 2.3, WALL_X = 5.5;
+
 interface Built {
     screenAt: BJS.Vector3; screenW: number;
+    /** Hinged door leaves in the left and right walls (indoor sets only). */
+    doors: { L: TransformNode | null; R: TransformNode | null };
     stations: Record<string, Station>;
     car: TransformNode | null; ball: TransformNode | null; plane: TransformNode | null;
 }
@@ -103,11 +108,34 @@ function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, li
     const st: Record<string, Station> = {};
     let car: TransformNode | null = null, ball: TransformNode | null = null, plane: TransformNode | null = null;
 
+    const doors: Built['doors'] = { L: null, R: null };
     if (!look.outdoor) {
         box(12, 0.1, 9, 0, -0.05, -0.5, look.floor);
         box(12, 4.2, 0.2, 0, 2.1, -3.0, look.wall);
-        box(0.2, 4.2, 9, -5.5, 2.1, -0.5, look.wall);
-        box(0.2, 4.2, 9, 5.5, 2.1, -0.5, look.wall);
+        // Side walls with a real door each: actors come IN through it, never through the wall.
+        const z0 = DOOR_Z - DOOR_W / 2, z1 = DOOR_Z + DOOR_W / 2, back = -5, front = 4;
+        for (const side of [-1, 1] as const) {
+            const x = side * WALL_X;
+            box(0.2, 4.2, z0 - back, x, 2.1, (back + z0) / 2, look.wall);
+            box(0.2, 4.2, front - z1, x, 2.1, (z1 + front) / 2, look.wall);
+            box(0.2, 4.2 - DOOR_H, DOOR_W, x, DOOR_H + (4.2 - DOOR_H) / 2, DOOR_Z, look.wall);
+            // Frame trim, inside face.
+            box(0.24, 0.09, DOOR_W + 0.18, x, DOOR_H + 0.045, DOOR_Z, '#5b4636');
+            box(0.24, DOOR_H, 0.09, x, DOOR_H / 2, z0 - 0.045, '#5b4636');
+            box(0.24, DOOR_H, 0.09, x, DOOR_H / 2, z1 + 0.045, '#5b4636');
+            const hinge = new B.TransformNode(`ep-door-${side}`, scene);
+            hinge.position.set(x, 0, z0);
+            const leaf = box(0.07, DOOR_H - 0.04, DOOR_W - 0.04, 0, (DOOR_H - 0.04) / 2, (DOOR_W - 0.04) / 2, '#8a5a3b');
+            leaf.unfreezeWorldMatrix(); leaf.parent = hinge;
+            const knob = B.CreateSphere('ep-knob', { diameter: 0.08, segments: 8 }, scene);
+            knob.parent = hinge; knob.position.set(-side * 0.07, 1.05, DOOR_W - 0.16); knob.material = leaf.material; knob.isPickable = false;
+            // A corridor behind the door, so an open door shows a hallway, not a void.
+            box(2.6, 0.1, 3.2, side * (WALL_X + 1.4), -0.05, DOOR_Z, '#9c8f80');
+            box(0.2, 3.0, 3.2, side * (WALL_X + 2.7), 1.5, DOOR_Z, '#d9d2c5');
+            box(2.6, 3.0, 0.2, side * (WALL_X + 1.4), 1.5, DOOR_Z - 1.6, '#d9d2c5');
+            box(2.6, 3.0, 0.2, side * (WALL_X + 1.4), 1.5, DOOR_Z + 1.6, '#d9d2c5');
+            if (side < 0) doors.L = hinge; else doors.R = hinge;
+        }
     } else {
         const g = B.CreateGround('ep-ground', { width: 400, height: 300 }, scene);
         g.position.set(0, -0.02, -120);
@@ -189,7 +217,7 @@ function buildSet(B: typeof BJS, scene: Scene, lib: Library, set: EpisodeSet, li
             screenAt = new B.Vector3(3.2, 2.2, -2.6); screenW = 1.5; break;
     }
     b.finish();
-    return { screenAt, screenW, stations: st, car, ball, plane };
+    return { screenAt, screenW, doors, stations: st, car, ball, plane };
 }
 
 /** One emoji texture per object, shared. */
@@ -212,6 +240,10 @@ function emojiMaterial(B: typeof BJS, scene: Scene, cache: Map<string, StandardM
 
 export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     set: EpisodeSet; cast: [string, string]; hostEl: HTMLElement;
+    /** Actors whose first beat is 'enter': they start outside (behind the door), not on their mark. */
+    entering?: ('A' | 'B')[];
+    /** A sound from the episode sound set (door, ...), played by the player. */
+    onSound?: (name: string) => void;
 }): Promise<EpisodeStage> {
     const [B, lib] = await Promise.all([loadBabylon(), loadLibrary()]);
     const quality = pickQuality();
@@ -246,6 +278,13 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
         rig.root.rotation.y = i === 0 ? 0.55 : -0.55;
         return { rig, startedAt: -999, prop: null, hidden: false };
     });
+    const indoor = !LOOK[opts.set].outdoor;
+    /** Outside the room: in the corridor behind the door (indoors), off to the side (outdoors). */
+    const outside = (i: number): [number, number] => indoor ? [(i === 0 ? -1 : 1) * (WALL_X + 1.0), DOOR_Z] : [(i === 0 ? -1 : 1) * 7.5, 1.2];
+    for (const who of opts.entering ?? []) {
+        const i = who === 'A' ? 0 : 1; const [x, z] = outside(i);
+        actors[i]!.rig.root.position.set(x, 0, z); actors[i]!.rig.root.rotation.y = i === 0 ? PI / 2 : -PI / 2;
+    }
     const headY = actors[0]!.rig.proportions.headY;
     const k = actors[0]!.rig.proportions.headRadius / 0.62;   // metres per stud
     const of = (who: 'A' | 'B') => actors[who === 'A' ? 0 : 1]!;
@@ -256,6 +295,26 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     frame.position.copyFrom(set.screenAt);
     const fm = new B.PBRMaterial('ep-frame-m', scene); fm.albedoColor = B.Color3.FromHexString('#1c1f26'); fm.metallic = 0.3; fm.roughness = 0.4;
     frame.material = fm;
+    // Outdoors a screen cannot hang in the air: it is a freestanding sign on two
+    // posts (a wooden notice board in the forest and the park, a metal one in town).
+    const outdoor = LOOK[opts.set].outdoor;
+    const rustic = opts.set === 'forest' || opts.set === 'park';
+    if (outdoor) {
+        if (rustic) { fm.albedoColor = B.Color3.FromHexString('#6b4a2e'); fm.metallic = 0; fm.roughness = 0.9; }
+        const bottom = set.screenAt.y - screenH / 2 - 0.04;
+        const pm = new B.PBRMaterial('ep-post-m', scene);
+        pm.albedoColor = B.Color3.FromHexString(rustic ? '#5a3d24' : '#5d636e'); pm.metallic = rustic ? 0 : 0.6; pm.roughness = rustic ? 0.95 : 0.45;
+        for (const s of [-1, 1]) {
+            const post = B.CreateBox('ep-post', { width: 0.1, height: bottom + 0.1, depth: 0.1 }, scene);
+            post.position.set(set.screenAt.x + s * (set.screenW / 2 - 0.12), (bottom + 0.1) / 2 - 0.05, set.screenAt.z - 0.05);
+            post.material = pm; post.isPickable = false; post.freezeWorldMatrix();
+        }
+        if (rustic) {
+            const roof = B.CreateBox('ep-sign-roof', { width: set.screenW + 0.4, height: 0.07, depth: 0.32 }, scene);
+            roof.position.set(set.screenAt.x, set.screenAt.y + screenH / 2 + 0.12, set.screenAt.z + 0.05);
+            roof.rotation.x = -0.18; roof.material = pm; roof.isPickable = false; roof.freezeWorldMatrix();
+        }
+    }
     const screen = B.CreatePlane('ep-screen', { width: set.screenW, height: screenH }, scene);
     // A plane's front faces -Z; the camera looks from +Z, so turn it round (else it reads mirrored).
     screen.rotation.y = PI;
@@ -267,14 +326,16 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
     const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
     function paint(big: string, line1: string, line2: string) {
         const g = ctx.createLinearGradient(0, 0, 0, 360);
-        g.addColorStop(0, '#16224a'); g.addColorStop(1, '#0b1226');
+        // A notice board is paper, not a lit monitor.
+        if (rustic) { g.addColorStop(0, '#f4e7c8'); g.addColorStop(1, '#e6d3a8'); }
+        else { g.addColorStop(0, '#16224a'); g.addColorStop(1, '#0b1226'); }
         ctx.fillStyle = g; ctx.fillRect(0, 0, 640, 360);
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         if (big) { ctx.font = '150px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; ctx.fillText(big, 320, 135); }
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = rustic ? '#2f2416' : '#ffffff';
         ctx.font = `bold ${big ? 50 : 46}px "Segoe UI","Noto Sans","Noto Sans Arabic","Noto Sans CJK SC",sans-serif`;
         ctx.fillText(line1.slice(0, 32), 320, big ? 262 : 160, 600);
-        ctx.fillStyle = '#9fb7ff';
+        ctx.fillStyle = rustic ? '#6b4a2e' : '#9fb7ff';
         ctx.font = '32px "Segoe UI","Noto Sans","Noto Sans Arabic","Noto Sans CJK SC",sans-serif';
         ctx.fillText(line2.slice(0, 40), 320, big ? 318 : 230, 600);
         tex.update();
@@ -293,21 +354,49 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
         if (Math.abs(d) < 0.02 || calm) { a.rig.root.rotation.y = yaw; return Promise.resolve(); }
         return run(dt => { t = Math.min(1, t + dt / sec); a.rig.root.rotation.y = start + d * (t * t * (3 - 2 * t)); return t >= 1; });
     }
+    /** Bodies never overlap: closer than this, actors step round each other. */
+    const PERSONAL = 0.75;
     function walkTo(a: Actor, x: number, z: number): Promise<void> {
         const c = a.rig.controls;
         const speed = 1.35;
+        const others = () => actors.filter(o => o !== a && !o.hidden).map(o => o.rig.root.position);
+        // A spot somebody is standing on is taken: stop beside it instead.
+        for (const o of others()) {
+            const d = Math.hypot(x - o.x, z - o.z);
+            if (d < PERSONAL) { const s = Math.sign(x - o.x) || (a === actors[0] ? -1 : 1); x = o.x + s * PERSONAL; }
+        }
+        let stuck = 0;
         return run(dt => {
             const p = a.rig.root.position;
             const dx = x - p.x, dz = z - p.z, dist = Math.hypot(dx, dz);
-            if (dist < 0.03) { c.walk = 0; c.lookAhead = false; return true; }
+            if (dist < 0.03 || stuck > 4) { c.walk = 0; c.lookAhead = false; return true; }
+            let vx = dx / dist, vz = dz / dist;
+            for (const o of others()) {
+                const ox = p.x - o.x, oz = p.z - o.z, od = Math.hypot(ox, oz);
+                if (od < PERSONAL * 1.6 && od > 1e-3) {
+                    // Push away and slide sideways round them (always the same side, so no dithering).
+                    const w = (PERSONAL * 1.6 - od) / (PERSONAL * 1.6);
+                    vx += (ox / od) * w * 1.4 + (-oz / od) * w * 0.8;
+                    vz += (oz / od) * w * 1.4 + (ox / od) * w * 0.8;
+                }
+            }
+            const vl = Math.hypot(vx, vz) || 1; vx /= vl; vz /= vl;
             const step = Math.min(dist, speed * dt);
-            p.x += dx / dist * step; p.z += dz / dist * step;
+            const nx = p.x + vx * step, nz = p.z + vz * step;
+            // Never step INTO somebody, even if the steering above lost the argument.
+            if (others().some(o => Math.hypot(nx - o.x, nz - o.z) < PERSONAL * 0.8)) { stuck += dt; c.walk = Math.max(0, c.walk - dt * 5); return false; }
+            p.x = nx; p.z = nz;
             const want = Math.atan2(dx, dz);
             a.rig.root.rotation.y += wrap(want - a.rig.root.rotation.y) * Math.min(1, dt * 10);
             c.walk = Math.min(1, c.walk + dt * 5); c.lookAhead = true;
             c.walkPhase += step / k * 1.6;
             return false;
         });
+    }
+    function swingDoor(hinge: TransformNode, to: number, sec = 0.6): Promise<void> {
+        const from = hinge.rotation.y; let t = 0;
+        if (calm) { hinge.rotation.y = to; return Promise.resolve(); }
+        return run(dt => { t = Math.min(1, t + dt / sec); hinge.rotation.y = from + (to - from) * (t * t * (3 - 2 * t)); return t >= 1; });
     }
     const faceEachOther = () => Promise.all(actors.map((a, i) => turnTo(a, i === 0 ? 0.55 : -0.55)));
     async function goHome(a: Actor) { const i = actors.indexOf(a); await walkTo(a, HOME[i]![0], HOME[i]![1]); await turnTo(a, i === 0 ? 0.55 : -0.55); }
@@ -443,7 +532,16 @@ export async function createEpisodeStage(canvas: HTMLCanvasElement, opts: {
         switch (bt.kind) {
             case 'enter': {
                 const i = actors.indexOf(a);
-                a.rig.root.position.set(HOME[i]![0] + (i === 0 ? -4.5 : 4.5), 0, 1.2);
+                const [ox, oz] = outside(i);
+                if (Math.abs(a.rig.root.position.x) < Math.abs(ox) - 0.5) a.rig.root.position.set(ox, 0, oz);
+                const door = i === 0 ? set.doors.L : set.doors.R;
+                if (indoor && door) {
+                    // Open the door, walk in through it, close it behind.
+                    opts.onSound?.('door');
+                    await swingDoor(door, (i === 0 ? 1 : -1) * 1.55);
+                    await walkTo(a, (i === 0 ? -1 : 1) * (WALL_X - 0.8), DOOR_Z);
+                    void swingDoor(door, 0);
+                }
                 await walkTo(a, HOME[i]![0], HOME[i]![1]); await turnTo(a, i === 0 ? 0.55 : -0.55); break;
             }
             case 'wave': await armTo(a, 'R', -2.85, 1.1); restArm(a); break;

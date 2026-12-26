@@ -29,6 +29,7 @@
 // once in both its lists, cancelled to zero, and got cast at random. A second
 // copy here is how that happens again.
 import { genderOf, type VoiceLike } from '@/components/newscast/newscastEngine';
+import { voiceQuality } from '@/i18n/pronounce';
 import { FIGURES, type Gender as FigureGender } from '@/stage3d/figures';
 
 export type ActorId = 'marcus' | 'sara' | 'david' | 'emma' | 'sophia' | 'james';
@@ -215,8 +216,13 @@ export function castVoice(
     const inLanguage = voices.filter(v => (v.lang || '').toLowerCase().startsWith(prefix));
     if (!inLanguage.length) return { voice: null, matched: false, languageAvailable: false };
 
-    const wanted = inLanguage.filter(v => genderOf(v) === gender);
-    const pool = wanted.length ? wanted : inLanguage;
+    // Best pronunciation first; seats rotate only among voices within 20 points
+    // of the best, so no seat is handed a robotic legacy voice.
+    const byQuality = [...inLanguage].sort((a, b) => voiceQuality(b) - voiceQuality(a));
+    const wantedAll = byQuality.filter(v => genderOf(v) === gender);
+    const top = (list: VoiceLike[]) => list.filter(v => voiceQuality(v) >= voiceQuality(list[0]) - 20);
+    const wanted = wantedAll.length ? top(wantedAll) : [];
+    const pool = wanted.length ? wanted : top(byQuality);
     const index = ((seat % pool.length) + pool.length) % pool.length;
     return { voice: pool[index], matched: wanted.length > 0, languageAvailable: true };
 }

@@ -41,6 +41,7 @@
  */
 
 import { getLocale, type LocaleId } from './locales';
+import { voiceQuality } from './pronounce';
 
 /** Just enough of `SpeechSynthesisVoice` to decide, so node can pass a literal. */
 export interface VoiceLike {
@@ -201,8 +202,11 @@ export function pickVoice(
     if (!gender) {
         // No preference: prefer a local voice, since a network voice can stall
         // mid-sentence, and then whatever the platform calls default.
+        // No preference: the voice that pronounces the language best (a
+        // neural or Google voice), not the local one - outside English the
+        // local voice is usually a legacy engine that mispronounces words.
         const ranked = [...pool].sort((a, b) =>
-            Number(!!b.localService) - Number(!!a.localService)
+            voiceQuality(b) - voiceQuality(a)
             || Number(!!b.default) - Number(!!a.default));
         // `pool` is non-empty above, so `ranked[0]` exists — the `?? null` is
         // for `noUncheckedIndexedAccess`, not for a case that happens.
@@ -221,7 +225,9 @@ export function pickVoice(
             score += scoreHints(voice.name, wanted) * 4 - scoreHints(voice.name, unwanted) * 4;
             if (gender === 'male' && READS_LIGHT.has(primaryName(voice))) score -= 6;
             if (exclude && voice.name === exclude.name) score -= 10;
-            if (voice.localService) score += 1;
+            // Pronunciation quality: a neural voice of unknown gender may beat a
+            // legacy voice of the right one; the right gender still wins between equals.
+            score += voiceQuality(voice) / 4;
             return { voice, score };
         })
         .sort((a, b) => b.score - a.score);

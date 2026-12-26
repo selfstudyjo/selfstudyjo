@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { installSpeechQuality } from './i18n/pronounce'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
@@ -79,6 +80,7 @@ bootstrapTheme()
 // then flips has moved everything the reader was about to click.
 bootstrapLocale()
 
+installSpeechQuality()
 const app = createApp(App)
 const pinia = createPinia()
 app.use(pinia)

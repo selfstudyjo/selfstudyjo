@@ -143,7 +143,10 @@ export function buildBlockyFigure(
             if (part === 'Torso') { torsoMeshes.push(box('torso', parent, sx, sy, sz, x, y, z, jacket, 0.72)); continue; }
             if (part.endsWith('Arm')) {
                 // Sleeve plus a skin-coloured hand, the way a Roblox shirt reads.
-                box(`${part}-sleeve`, parent, sx, sy * 0.78, sz, x, y + sy * 0.11, z, jacket, 0.72);
+                // Inset 2-3 cm from the torso's top and side faces: flush, the two
+                // coplanar faces z-fight and the shoulders flicker as the arm sways.
+                const out = part === 'Left Arm' ? -0.03 : 0.03;
+                box(`${part}-sleeve`, parent, sx * 0.97, sy * 0.77, sz * 0.97, x + out, y + sy * 0.105, z, jacket, 0.72);
                 box(`${part}-hand`, parent, sx * 0.96, sy * 0.22, sz * 0.96, x, y - sy * 0.39, z, skin, 0.5);
                 continue;
             }

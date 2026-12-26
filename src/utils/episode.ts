@@ -26,7 +26,7 @@ export type Shot = 'wide' | 'a' | 'b' | 'follow';
  * The screenplay: one JSON document per episode, written by app 27
  * (selfstudyai/episodes.py). Everything that happens is in it.
  * ------------------------------------------------------------------ */
-export const EPISODE_SCHEMA = 'sfs-episode/4';
+export const EPISODE_SCHEMA = 'sfs-episode/5';
 export interface ScriptEvent {
     line: number; phase: 'before' | 'during'; actor: 'A' | 'B'; action: BeatKind;
     prop?: string; station?: string; to?: 'A' | 'B'; t?: number;
@@ -36,7 +36,7 @@ export interface EpisodeScript {
     world: { set: EpisodeSet; map: string; buildings: string[]; vehicles: string[]; stations: string[]; ambience: string | null };
     cast: { role: 'A' | 'B'; figure: string; name: string; gender?: 'female' | 'male'; voice: 'female' | 'male' }[];
     props: { id: string; emoji: string; kind: string; station: string | null; label: Record<string, string> }[];
-    dialogue: { i: number; speaker: 'A' | 'B'; text: string; translation: string; start: number; duration: number; props: string[] }[];
+    dialogue: { i: number; speaker: 'A' | 'B'; text: string; say?: string; translation: string; start: number; duration: number; props: string[] }[];
     events: ScriptEvent[];
     vocabulary: { id: string; emoji: string; text: string; translation: string }[];
     duration: number;
@@ -57,6 +57,8 @@ export interface Beat {
 export interface EpisodeLine {
     speaker: 'A' | 'B';
     text: string;
+    /** What the speech engine reads (fully vowelled Arabic), when it differs from the subtitle. */
+    say?: string;
     translation: string;
     /** A topic word this line uses: the screen in the set shows it. */
     word: Word | null;
@@ -205,7 +207,7 @@ export function fromScript(sc: EpisodeScript, words: readonly Word[]): Episode {
         const wid = d.props.find(id => wordById.has(id));
         const moving = evs.some(e => e.phase === 'before' || ['sit', 'drive', 'kick'].includes(e.action));
         const shot: Shot = evs.some(e => e.action === 'drive') ? 'follow' : moving ? 'wide' : shotFor(i, n, d.speaker);
-        return { speaker: d.speaker, text: d.text, translation: d.translation, word: wid ? wordById.get(wid)! : null, shot, beats };
+        return { speaker: d.speaker, text: d.text, say: d.say, translation: d.translation, word: wid ? wordById.get(wid)! : null, shot, beats };
     });
     const used = sc.vocabulary.map(v => wordById.get(v.id)).filter((w): w is Word => !!w);
     const cast: [string, string] = [sc.cast.find(c => c.role === 'A')?.figure || 'emma', sc.cast.find(c => c.role === 'B')?.figure || 'david'];
