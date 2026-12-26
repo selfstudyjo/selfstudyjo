@@ -92,7 +92,7 @@ const current = computed<EpisodeLine | null>(() => props.episode.lines[index.val
 const progress = computed(() => props.episode.lines.length ? Math.round(((index.value + 1) / props.episode.lines.length) * 100) : 0);
 
 const cast = props.episode.cast.map(id => { try { return figureById(id); } catch { return null; } });
-function speakerName(s: 'A' | 'B') { return cast[s === 'A' ? 0 : 1]?.name ?? s; }
+function speakerName(s: 'A' | 'B') { return props.episode.names?.[s === 'A' ? 0 : 1] || cast[s === 'A' ? 0 : 1]?.name || s; }
 function genderOf(s: 'A' | 'B') { return cast[s === 'A' ? 0 : 1]?.gender ?? 'female'; }
 
 /* ---- sound library: ambience and effects (public/sounds/episodes, CC0) ---- */

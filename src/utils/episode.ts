@@ -26,7 +26,7 @@ export type Shot = 'wide' | 'a' | 'b' | 'follow';
  * The screenplay: one JSON document per episode, written by app 27
  * (selfstudyai/episodes.py). Everything that happens is in it.
  * ------------------------------------------------------------------ */
-export const EPISODE_SCHEMA = 'sfs-episode/3';
+export const EPISODE_SCHEMA = 'sfs-episode/4';
 export interface ScriptEvent {
     line: number; phase: 'before' | 'during'; actor: 'A' | 'B'; action: BeatKind;
     prop?: string; station?: string; to?: 'A' | 'B'; t?: number;
@@ -34,7 +34,7 @@ export interface ScriptEvent {
 export interface EpisodeScript {
     schema: string; id: string; title: string; kind: string; target: string; native: string; level: string; unit: string; topic: string;
     world: { set: EpisodeSet; map: string; buildings: string[]; vehicles: string[]; stations: string[]; ambience: string | null };
-    cast: { role: 'A' | 'B'; figure: string; name: string; voice: 'female' | 'male' }[];
+    cast: { role: 'A' | 'B'; figure: string; name: string; gender?: 'female' | 'male'; voice: 'female' | 'male' }[];
     props: { id: string; emoji: string; kind: string; station: string | null; label: Record<string, string> }[];
     dialogue: { i: number; speaker: 'A' | 'B'; text: string; translation: string; start: number; duration: number; props: string[] }[];
     events: ScriptEvent[];
@@ -70,6 +70,8 @@ export interface Episode {
     /** Ambience from the SelfStudy sound library (public/sounds/episodes). */
     ambience: string | null;
     cast: [string, string];   // figure ids
+    /** The names the dialogue uses for A and B (the screenplay matches the figures' genders to them). */
+    names?: [string, string];
     lines: EpisodeLine[];
     /** The vocabulary this episode teaches, in order of first use. */
     words: Word[];
@@ -207,5 +209,6 @@ export function fromScript(sc: EpisodeScript, words: readonly Word[]): Episode {
     });
     const used = sc.vocabulary.map(v => wordById.get(v.id)).filter((w): w is Word => !!w);
     const cast: [string, string] = [sc.cast.find(c => c.role === 'A')?.figure || 'emma', sc.cast.find(c => c.role === 'B')?.figure || 'david'];
-    return { title: sc.title, set: sc.world.set, ambience: sc.world.ambience, cast, lines, words: used, source: 'dialogue' };
+    const names: [string, string] = [sc.cast.find(c => c.role === 'A')?.name || '', sc.cast.find(c => c.role === 'B')?.name || ''];
+    return { title: sc.title, set: sc.world.set, ambience: sc.world.ambience, cast, names, lines, words: used, source: 'dialogue' };
 }
