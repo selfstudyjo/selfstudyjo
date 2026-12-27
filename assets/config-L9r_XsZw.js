@@ -1,0 +1,1 @@
+import{qa as e}from"./index-DOOVP6wU.js";export{e as serviceRegistry};
