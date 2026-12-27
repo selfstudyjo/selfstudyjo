@@ -476,6 +476,11 @@ console.log('\nA lesson film: the storyboard in an `animation` fence');
     check('an HTML listing is reduced to what a visitor sees', pageItems('<h1>Shop</h1><input placeholder="Name"><button>Buy</button>').map(i => i.tag + i.text).join() === 'h1Shop,inputName,buttonBuy');
     const plainEx = buildExample({ title: 'T', blocks: blocks('Why it matters.\n\n1. Open the settings page\n2. Switch the option on\n3. Save the change here\n4. Check that it worked') as any });
     check('a page with no code carries out its own numbered steps', plainEx.beats.filter(b => b.kind === 'do').length === 4 && plainEx.steps[0] === 'Open the settings page');
+    const few = buildExample({ title: 'T', blocks: blocks('Build it.\n\n## Open the case\nLay the case flat on the desk.\n\n## Fit the board\nLine the board up with the posts.\n\n## Check it\nPrint the report.\n\n```bash\n$ bench test\n```\n\n## Close up\nPut the side panel back on.') as any });
+    check('a page with one command still carries out its other sections, in order', few.steps.join('|') === 'Open the case|Fit the board|Check it|Close up', few.steps.join('|'));
+    const wrapped = blocks('1. A long step that\n   wraps here.\n2. The next one.\n\nText.') as any;
+    check('an indented second line stays in its list item', wrapped[0].items.join('|') === 'A long step that wraps here.|The next one.' && wrapped.length === 2, wrapped);
+    check('an untagged block of commands opens in the terminal', buildExample({ title: 'T', blocks: blocks('Go.\n\n```\nhw check\nhw power on\n```') as any }).beats.some(b => b.code?.win === 'terminal'));
     let drew = true;
     try { for (const e of [ex, plainEx]) for (const w of [960, NARROW]) { e.setWidth(w); e.beats.forEach((_, i) => { for (const k of [0, 0.2, 0.5, 0.9, 1]) e.draw(g, { t: 1, beat: i, k }); }); } } catch { drew = false; }
     check('every step of an example draws at every moment, on a desktop and a phone', drew);

@@ -270,6 +270,14 @@ export function blocks(content: string | null | undefined): LessonBlock[] {
         // ---- blank ---------------------------------------------------------
         if (!line.trim()) { flushAll(); continue; }
 
+        // ---- the rest of a list item ----------------------------------------
+        // "1. A long step that\n   wraps here": the INDENTED line belongs to the
+        // item above. Read as prose it cut the item in half and ended the list.
+        if (list && list.items.length && /^\s{2,}\S/.test(line)) {
+            list.items[list.items.length - 1] += ` ${line.trim()}`;
+            continue;
+        }
+
         // ---- prose ---------------------------------------------------------
         // A single newline inside a paragraph is a soft wrap, exactly as HTML
         // treats it. Google Docs exports — which is what most of this content is

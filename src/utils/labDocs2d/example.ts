@@ -143,9 +143,12 @@ function named(text: string, max: number): EduObject[] {
     return findObjects(text, 8).filter((o) => { const w = o.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ')[0]!; return t.includes(` ${w} `) || t.includes(` ${w}s `); }).slice(0, max);
 }
 
+/** A line that can only be a command: this platform's own CLIs and the common ones codeKind does not list. */
+const CLI = /^\s*(#|\$|\s*--?\w|(hw|claude|sre|soc|node|npx|yarn|go|make|systemctl|journalctl|ssh|scp|ping|dig|ss|ansible-\w+|molecule|flask|django-admin|pytest|mlflow|databricks|snow|fab|carla|mgr|snowsql|psql|spark-submit|hdfs|hive|kafka-[\w-]+|puppet|chef|knife|promtool|promql|amtool|java|gcloud|bq|gh|echo|export|source|touch|cp|mv|rm|find|grep|tar|tree|nano|vi|ps|top|kill|df|du|sudo|cd|ls|kubectl|docker|terraform|git|dbt|pip|npm|python3?|ansible|aws|az|airflow|helm|curl|cat|mkdir|chmod)(\s|$))/;
 function toCode(b: StoryBlock): Code {
     const lang = (b.language || '').toLowerCase(), raw = (b.text || '').replace(/\t/g, '    ').replace(/\s+$/, '').split('\n').slice(0, MAX_LINES).join('\n');
-    const win = codeKind(raw, lang);
+    let win = codeKind(raw, lang);
+    if (win === 'editor' && !lang && raw.split('\n').every((l) => !l.trim() || CLI.test(l))) win = 'terminal';
     return { win, raw, file: win === 'editor' ? fileName(raw, lang) : '', lines: raw.split('\n').map((l) => tokens(win === 'terminal' ? l.replace(/^\$\s?/, '') : l, win === 'sql')),
         out: [], head: [], rows: [], page: win === 'editor' && (lang === 'html' || /^\s*<(!doctype|html|div|h1|form|body)/i.test(raw)) ? pageItems(raw) : [] };
 }
@@ -166,7 +169,7 @@ export function buildExample(src: StorySource, words: ExampleWords = ENGLISH): P
     const tool = toolFor(all);
 
     // ---- the page's own work, in order -------------------------------------------------
-    interface Job { code: Code; lead: string; label: string }
+    interface Job { code: Code; lead: string; label: string; at: number }
     const jobs: Job[] = [];
     let heading = '', said = '', goal = '', gap = 9;
     for (const b of blocks) {
@@ -186,7 +189,7 @@ export function buildExample(src: StorySource, words: ExampleWords = ENGLISH): P
             // an untagged block of plain commands after a terminal step is more of the same terminal
             if (last?.code.win === 'terminal' && !b.language && code.win === 'editor' && code.raw.split('\n').every((l) => !l.trim() || /^(#|[a-z][\w./-]*(\s+[^=({]|$))/.test(l))) { code.win = 'terminal'; code.file = ''; }
             // two listings under one heading are two steps: the second is named by its own sentence
-            jobs.push({ code, lead: said || heading || title, label: heading && !jobs.some((j) => j.label === heading) ? heading : said || heading || title });
+            jobs.push({ code, lead: said || heading || title, label: heading && !jobs.some((j) => j.label === heading) ? heading : said || heading || title, at: blocks.indexOf(b) });
             gap = 0; said = '';
         }
     }
@@ -194,6 +197,28 @@ export function buildExample(src: StorySource, words: ExampleWords = ENGLISH): P
     const chosen = jobs.slice(0, MAX_CODES);
     const ordered = blocks.filter((b) => b.kind === 'list' && (b.items?.length || 0) > 1);
     const procedure = (ordered.find((b) => b.ordered) || (chosen.length ? undefined : [...ordered].sort((a, b) => (b.items!.length - a.items!.length))[0]))?.items?.map(clean).filter(Boolean) || [];
+
+    // FEW LISTINGS, MANY STEPS: a page with one command and ten sections is a procedure too, so its
+    // own numbered steps (or its sections) are carried out around the code, in the page's order.
+    const acts: Array<{ at: number; job?: Job; text?: string; label?: string }> = chosen.map((job) => ({ at: job.at, job }));
+    if (chosen.length && chosen.length < 4) {
+        const numbered: typeof acts = [], sections: typeof acts = [];
+        let head = '', from = 0, told = true;
+        const coded = (a: number) => { let z = a; while (z < blocks.length && blocks[z]!.kind !== 'heading') z += 1; return chosen.some((j) => j.at >= a && j.at < z); };
+        blocks.forEach((b, at) => {
+            if (b.kind === 'heading') { head = clean(b.text || ''); from = at + 1; told = coded(from); return; }
+            if (b.kind === 'list' && b.ordered) for (const x of b.items!) if (clean(x)) numbered.push({ at, text: clean(x) });
+            const first = b.kind === 'list' ? clean(b.items?.[0] || '') : b.kind === 'code' || b.kind === 'table' ? '' : sentences(b.text || '').find((x) => !x.endsWith(':')) || '';
+            if (told || !head || first.length < 13 || first === goal) return;
+            told = true; sections.push({ at, text: `${stop(head)} ${first}`, label: head });
+        });
+        const pool = numbered.length > 1 ? numbered : sections, room = 10 - chosen.length;
+        // more than fit: spread over the whole page rather than only its beginning (numbered steps stay in a row)
+        const take = pool.length <= room ? pool : pool === numbered ? pool.slice(0, room) : Array.from({ length: room }, (_, i) => pool[Math.floor((i * pool.length) / room)]!);
+        acts.push(...take);
+        acts.sort((a, b) => a.at - b.at);      // stable: the items of one list keep their order
+    }
+    const mixed = acts.length > chosen.length;
 
     const steps: string[] = [];
     const beats: ExampleBeat[] = [];
@@ -206,8 +231,14 @@ export function buildExample(src: StorySource, words: ExampleWords = ENGLISH): P
         .flatMap((b) => (b.kind === 'table' ? (b.rows || []).map((r) => r.filter(Boolean).join(': ')) : b.items || sentences(b.text || ''))).map(clean).filter((x) => x.length > 12 && x !== goal);
     const points = procedure.length > 1 || chosen.length > 1 ? procedure : ordered[0] ? ordered[0].items!.map(clean).filter(Boolean) : everything().slice(0, 4);
     if (chosen.length) {
-        if (points.length > 1) say('plan', `${words.plan} ${stop(cut(points.slice(0, 4).join('; '), 190))}`, { items: points.slice(0, 6) });
-        for (const { code, lead, label } of chosen) {
+        if (points.length > 1 && !mixed) say('plan', `${words.plan} ${stop(cut(points.slice(0, 4).join('; '), 190))}`, { items: points.slice(0, 6) });
+        for (const act of acts) {
+            if (!act.job) {
+                steps.push(cut((act.label || act.text!).replace(/\s*[:.;,]$/, ''), 60));
+                say('do', stop(cut(act.text!, 210)), { object: named(act.text!, 1)[0] || null, note: act.text! });
+                continue;
+            }
+            const { code, lead, label } = act.job;
             steps.push(cut(label.replace(/\s*[:.]$/, ''), 60));
             const how = code.win === 'terminal' ? words.command : code.win === 'sql' ? words.query : words.file;
             say('write', `${stop(cut(lead, 150))} ${how}`, { code });
