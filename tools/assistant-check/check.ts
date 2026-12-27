@@ -34,7 +34,9 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
-import { buildChoices, pickChoice } from '../../src/utils/assistantChoices';
+import { interfaceOf, onlyInterface, clicksFor, freshNames } from '../../src/utils/guiDemo';
+import { matchGui } from '../../src/utils/playgroundActions';
+import { buildChoices, pickChoice, questionFor, INTERFACE_QUESTION } from '../../src/utils/assistantChoices';
 import { activityPrompt, asksActivity, logActivity, readActivity, resumeLinks } from '../../src/utils/activityLog';
 import { actionsPrompt, knownCommand, matchTask, taskScript, type PlaygroundActions } from '../../src/utils/playgroundActions';
 import { solveProblem } from '../../src/utils/skills/solver';
@@ -1343,6 +1345,28 @@ section('Every playground (matchPlayground / genericScript)');
     check('unrelated material is never offered', buildChoices({ playground: null, hits: [hit('lesson', 'X', 0.2)], canLab: true, canRunbook: true }).length === 0);
     check('a learner without labs is not sent to one', !buildChoices({ playground: null, hits: [hit('lab', 'X', 0.9)], canLab: false, canRunbook: false }).some(c => c.to === '/lab/1'));
     check('a choice can be said, in English and Arabic', pickChoice('the playground please', all)?.kind === 'playground' && pickChoice('مثال', all)?.kind === 'example' && pickChoice('the second one', all)?.kind === 'example');
+    // TERMINAL OR GUI
+    for (const [s, want] of [['show me how to create a VM on Azure using the GUI', 'gui'], ['use the AWS Management Console', 'gui'], ['do it in the Azure portal, not the terminal', 'gui'],
+        ['show me with the CLI', 'terminal'], ['use the terminal please', 'terminal'], ['how do I create a VM?', ''], ['استخدم الواجهة الرسومية', 'gui'], ['باستخدام سطر الأوامر', 'terminal'], ['用图形界面', 'gui']] as const)
+        check(`interface of "${s}" is ${want || 'not named'}`, interfaceOf(s) === want, interfaceOf(s));
+    check('"now with the GUI" repeats the last task', onlyInterface('now do it with the GUI') && onlyInterface('use the portal instead') && !onlyInterface('create a storage account in the portal'));
+    const two = buildChoices({ playground: { id: 'play-azure', title: 'Azure', gui: 'Azure portal', terminal: 'Azure CLI' }, hits: [], canLab: true, canRunbook: true });
+    check('both ways are offered, and she asks which', two[0]?.kind === 'gui' && two[1]?.kind === 'terminal' && questionFor(two) === INTERFACE_QUESTION);
+    check('the way is chosen by name', pickChoice('the GUI', two)?.kind === 'gui' && pickChoice('terminal', two)?.kind === 'terminal' && pickChoice('الواجهة الرسومية', two)?.kind === 'gui');
+    check('after one way, the other is offered', buildChoices({ playground: { id: 'play-azure', title: 'Azure', gui: 'Azure portal', terminal: 'Azure CLI' }, hits: [], canLab: true, canRunbook: true, already: 'gui' })[0]?.kind === 'terminal');
+    const guiOf = (id: string) => { try { return { ...JSON.parse(readFileSync(resolve(`../selfstudyuserlab/utils/labs/actions/${id}.json`), 'utf8')), gui_tasks: JSON.parse(readFileSync(resolve(`../selfstudyuserlab/utils/labs/actions_gui/${id}.json`), 'utf8')).tasks }; } catch { return null; } };
+    const azure = guiOf('play-azure'), awsGui = guiOf('play-aws');
+    if (azure && awsGui) {
+        check('a VM by clicks in the Azure portal', /virtual machine/i.test(matchGui('show me how to create a virtual machine on Azure using the GUI', azure)?.title || ''), matchGui('show me how to create a virtual machine on Azure using the GUI', azure)?.title);
+        check('a storage account by clicks', /storage account/i.test(matchGui('create a storage account in the Azure portal', azure)?.title || ''));
+        check('a bucket by clicks in the AWS console', /bucket/i.test(matchGui('create an S3 bucket in the AWS Management Console', awsGui)?.title || ''));
+        check('asked to delete or enable, she is not shown how to create', matchGui('delete an S3 bucket policy and turn on versioning for a bucket using the AWS console', awsGui)?.title !== 'Create an S3 bucket');
+        check('an IAM user by clicks', /iam user/i.test(matchGui('how do I add an IAM user using the console', awsGui)?.title || ''));
+        check('no click path types a command', [...azure.gui_tasks, ...awsGui.gui_tasks].every((x: any) => x.steps.every((s: any) => s.do !== 'run' && s.do !== 'write')));
+        const fresh = freshNames(matchGui('create a storage account in the Azure portal', azure)!.steps, 'x7k').filter((s) => s.do === 'type').map((s: any) => s.text);
+        check('names are new each time', fresh.some((x) => /guix7k$/.test(x)), fresh.join());
+    } else console.log('  skip  the click lists (app 11 is not checked out beside this repo)');
+    void clicksFor;
     check('a new question is not mistaken for a choice', pickChoice('what is an example of a primary key in SQL?', all) === null);
     const mem: Record<string, string> = {}; const st = { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { mem[k] = v; }, removeItem: (k: string) => { delete mem[k]; } } as any;
     const now = 1e12;

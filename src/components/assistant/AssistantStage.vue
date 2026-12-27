@@ -160,7 +160,11 @@ async function runScript() {
                 if (!v.ok) { console.info('[stage] left out', JSON.stringify(st).slice(0, 120), v.why); continue; }
             }
             const ok = await driver.step(st);
-            if (!ok) { missed++; console.info('[stage] could not show', JSON.stringify(st).slice(0, 120)); }
+            if (!ok) {
+                missed++; console.info('[stage] could not show', JSON.stringify(st).slice(0, 120));
+                // the screen is not where the path expected it: she reads it and goes on herself
+                if (script.rescue && props.planner && await runAgent(script.rescue, driver, mine)) return;
+            }
         }
         if (mine === run && missed) status.value = t('{v0} step(s) could not be shown on this screen.', { v0: missed });
     } finally {
@@ -176,13 +180,16 @@ async function runScript() {
 async function runAgent(goal: string, driver: UiDriver, mine: number): Promise<boolean> {
     const history: string[] = [];
     let failures = 0, planned = 0, refused = 0, lastWrite = false, ranAfterWrite = true;
-    let planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+    // in the graphical interface she reads the product's screen, not the tabs around it
+    const gui = 'script' in props.show && !!props.show.script?.gui;
+    const seen = () => { const r = driverRoot(); const f = gui ? Array.from(r?.querySelectorAll<HTMLElement>('.sl-portal__frame') || []).find(x => x.offsetHeight > 0) : null; return screenSnapshot(f || r); };
+    let planP = props.planner!(goal, seen(), history);
     for (let turn = 0; turn < 18 && mine === run; turn++) {
         const plan = await planP.catch(() => null);
         if (mine !== run) return true;
         if (!plan) {
             if (++failures > 1) { if (planned) status.value = t('I could not plan the next step just now. Press Replay to try again.'); return planned > 0; }
-            planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+            planP = props.planner!(goal, seen(), history);
             continue;
         }
         planned++;
@@ -190,7 +197,7 @@ async function runAgent(goal: string, driver: UiDriver, mine: number): Promise<b
         if (plan.step && tries >= 2) {
             // the same action twice already, and the screen did not move: she must choose something else
             history.push(`REFUSED ${JSON.stringify(plan.step).slice(0, 120)} - already tried ${tries} times without effect. Do something different, or finish with a summary.`);
-            planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+            planP = props.planner!(goal, seen(), history);
             continue;
         }
         // WOULD IT WORK HERE? Checked before she says or types it. A refusal goes back to the
@@ -202,19 +209,19 @@ async function runAgent(goal: string, driver: UiDriver, mine: number): Promise<b
                 console.info('[stage] refused', JSON.stringify(plan.step).slice(0, 120), v.why.slice(0, 160));
                 if (++refused > 4) return false;
                 history.push(`REFUSED ${JSON.stringify(plan.step).slice(0, 160)} - it would fail here: ${v.why.slice(0, 260)}. Use a command from the list.`);
-                planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+                planP = props.planner!(goal, seen(), history);
                 continue;
             }
         }
         const speech = plan.say ? props.speak(plan.say) : Promise.resolve();
         if (plan.step) {
             const step = { ...plan.step, say: undefined } as DriveStep;
-            const before = screenSnapshot(driverRoot());
+            const before = seen();
             const ok = await driver.step(step);
             if (step.do === 'write' && ok) { lastWrite = true; ranAfterWrite = false; }
             if ((step.do === 'click' || step.do === 'tab') && /^run\b|execute/i.test(step.text) && ok) ranAfterWrite = true;
             await new Promise(r => setTimeout(r, 500));
-            const changed = screenSnapshot(driverRoot()) !== before;
+            const changed = seen() !== before;
             const key = JSON.stringify(plan.step);
             const repeated = history.some(h => h.startsWith(key.slice(0, 160)));
             history.push(`${key.slice(0, 160)} -> ${!ok ? 'NOT FOUND on the screen (use a label from the screen, or scroll)'
@@ -230,13 +237,13 @@ async function runAgent(goal: string, driver: UiDriver, mine: number): Promise<b
                 await driver.step({ do: 'click', text: 'Run' });
                 history.push('{"do":"click","text":"Run"} -> done (the query/code you wrote has now been run; explain the result on the screen)');
                 await new Promise(r => setTimeout(r, 900));
-                planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+                planP = props.planner!(goal, seen(), history);
                 continue;
             }
             await speech; return true;
         }
         await new Promise(r => setTimeout(r, 450));
-        planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+        planP = props.planner!(goal, seen(), history);
         await speech;
     }
     return true;

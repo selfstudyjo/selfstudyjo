@@ -24,12 +24,16 @@ import githubMap from './labWalkthrough/maps/githubdesktop.json';
 import k8sMap from './labWalkthrough/maps/k8s.json';
 
 export type DriveStep =
-    | { do: 'tab'; text: string; say?: string }
-    | { do: 'click'; text: string; say?: string; optional?: boolean }
-    | { do: 'type'; field: string; text: string; say?: string }
-    | { do: 'select'; field: string; text: string; say?: string }
+    | { do: 'tab'; text: string; say?: string; tool?: string }
+    // `in` = a part of the product's own screen (guiDemo.ts): the step stays inside the portal
+    | { do: 'click'; text: string; say?: string; optional?: boolean; in?: string }
+    | { do: 'type'; field: string; text: string; say?: string; in?: string }
+    | { do: 'select'; field: string; text: string; say?: string; in?: string }
+    | { do: 'open'; text: string; say?: string; in?: string }     // the result of a portal search
+    | { do: 'check'; text: string; say?: string; in?: string }    // tick the row or box with this text
+    | { do: 'look'; text: string; say?: string; in?: string }     // point at it
     | { do: 'run'; text: string; say?: string }
-    | { do: 'write'; text: string; say?: string }
+    | { do: 'write'; text: string; say?: string; in?: string }
     | { do: 'note'; text: string }
     | { do: 'scroll'; text?: string; say?: string }
     | { do: 'wait'; ms: number };
@@ -49,6 +53,10 @@ export interface DriveScript {
     fallback?: DriveStep[];
     /** Every line was rehearsed in this student's playground: nothing is checked again while it plays. */
     proven?: boolean;
+    /** Clicks only: the planner sees the product's own screen, not the workbench round it. */
+    gui?: boolean;
+    /** A ready-made path that missed a step: she goes on from what is on the screen, toward this. */
+    rescue?: string;
 }
 
 export const MAX_DRIVE_STEPS = 30;

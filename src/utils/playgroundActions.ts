@@ -13,13 +13,17 @@
  * checked against this list and rehearsed on a copy of the student's playground before it
  * is typed. Plain: no Vue, no DOM, so `check:assistant` drives it.
  */
+import { withoutInterface } from './guiDemo';
 import type { DriveScript, DriveStep, PgTool } from './realDemos';
 
 export interface ActionStep { tool: string; command: string; say: string }
 export interface ActionTask { id: string; title: string; words: string[]; steps: ActionStep[]; source: string }
 export interface ActionTool { id: string; label: string; kind: string; words: string[]; skin: string }
 export interface GuiAction { title: string; steps: Array<{ action: string; target?: string; value?: string }> }
+/** The same kind of task done by clicks, played on the real portal before it was listed. */
+export interface GuiTask { id: string; title: string; words: string[]; tool: string; steps: DriveStep[]; source: string }
 export interface PlaygroundActions {
+    gui_tasks?: GuiTask[];
     id: string; title: string; tools: ActionTool[];
     commands: Record<string, string[]>; tasks: ActionTask[];
     gui: Array<{ tool: string; label: string; product: string; screens: string[]; actions: GuiAction[] }>;
@@ -30,32 +34,42 @@ const STOP = new Set(['the', 'and', 'for', 'with', 'how', 'what', 'show', 'see',
 const stem = (w: string) => (w.length > 4 ? w.replace(/(ies)$/, 'y').replace(/(ing|ed|es|s)$/, '') : w);
 /** What is DONE decides over what it is done to: "list the pods and scale the deployment" is a scaling task. */
 const DEEDS = new Set(('create launch run start stop delete remove scale update upgrade roll rollback install uninstall deploy build push commit merge branch restore backup attach detach '
-    + 'connect encrypt schedule join group insert load import export assign grant block isolate restart resize tag').split(' ').map(stem));
+    + 'connect encrypt schedule join group insert load import export assign grant block isolate restart resize tag enable disable turn make edit change move copy').split(' ').map(stem));
+/** Words for one kind of deed: "add a user" is answered by "Create a user", never by "Delete a user". */
+const KINDS: Array<[string, string[]]> = [['make', 'create add make launch run start deploy install insert load import build push upload new'.split(' ')],
+    ['unmake', 'delete remove stop uninstall detach empty'.split(' ')], ['alter', 'update upgrade edit change enable disable turn resize move'.split(' ')]];
+const kindOf = (w: string): string => KINDS.find(([, all]) => all.some((x) => stem(x) === w))?.[0] || w;
+const deedsOf = (words: Iterable<string>): Set<string> => new Set([...words].filter((w) => DEEDS.has(w) || w === 'new').map(kindOf));
 export function wordsOf(text: string): string[] {
     return [...new Set((text.toLowerCase().match(/[a-z0-9][a-z0-9.+#-]*/g) || []).filter((w) => w.length > 1 && !STOP.has(w)).map(stem))];
 }
 
 /** The task this question is about, or null. Rare words decide: "aws" is in every AWS task. */
-export function matchTask(question: string, acts: PlaygroundActions | null): ActionTask | null {
-    if (!acts) return null;
+export const matchTask = (question: string, acts: PlaygroundActions | null): ActionTask | null => acts && match(question, acts, acts.tasks);
+export const matchGui = (question: string, acts: PlaygroundActions | null): GuiTask | null => acts && match(withoutInterface(question), acts, acts.gui_tasks || []);
+function match<T extends { title: string; words: string[]; source: string }>(question: string, acts: PlaygroundActions, tasks: T[]): T | null {
     const q = wordsOf(question);
     if (!q.length) return null;
     const own = new Set(wordsOf(`${acts.title} ${acts.id.replace('play-', '')}`));
-    const sets = acts.tasks.map((t) => ({ t, title: new Set(wordsOf(t.title)), all: new Set([...wordsOf(t.title), ...t.words.map(stem)]) }));
-    let best: ActionTask | null = null, score = 0;
+    const sets = tasks.map((t) => ({ t, title: new Set(wordsOf(t.title)), all: new Set([...wordsOf(t.title), ...t.words.map(stem)]) }));
+    let best: T | null = null, score = 0;
     for (const { t, title, all } of sets) {
         let s = 0;
         for (const w of q) {
             if (own.has(w) || !all.has(w)) continue;
-            const rarity = 1 + Math.log(acts.tasks.length / sets.filter((x) => x.all.has(w)).length);
+            const rarity = 1 + Math.log(tasks.length / sets.filter((x) => x.all.has(w)).length);
             s += rarity * (title.has(w) ? 1.5 : 1) * (DEEDS.has(w) ? 1.7 : 1);
         }
         if (t.source === 'recipe') s *= 1.35;      // written for exactly this question
         if (s > score) { score = s; best = t; }
     }
-    if (best && score >= 1.6) return best;
+    if (best && score >= 1.6) {
+        // asked to DELETE or ENABLE something, and the nearest task creates one: that is not an answer
+        const asked = deedsOf(q), done = deedsOf([...wordsOf(best.title), ...best.words.map(stem)]);
+        return !asked.size || [...asked].some((d) => done.has(d)) ? best : null;
+    }
     // "How does Docker work?" names the playground and nothing else: its first recipe
-    return q.every((w) => own.has(w)) ? acts.tasks.find((t) => t.source === 'recipe') || acts.tasks[0] || null : null;
+    return q.every((w) => own.has(w)) ? tasks.find((t) => t.source === 'recipe') || tasks[0] || null : null;
 }
 
 /** A task as steps on the real screen: open the tool, then type or write each line. */
@@ -86,6 +100,16 @@ export function knownCommand(line: string, toolId: string, acts: PlaygroundActio
 }
 const SHELL = new Set(('ls cd cat pwd mkdir touch cp mv rm echo head tail wc grep find tree sort uniq cut sed tr chmod stat du df ps history clear diff curl export env which '
     + 'printf tee nano vi python python3 whoami id date sudo').split(' '));
+
+/** What the planner is told when the learner chose the graphical interface: screens and clicks, no commands. */
+export function guiPrompt(question: string, acts: PlaygroundActions | null): string {
+    if (!acts?.gui.length) return '';
+    const q = new Set(wordsOf(withoutInterface(question)));
+    return 'THE LEARNER CHOSE THE GRAPHICAL INTERFACE. Work ONLY in the product\'s own screens, by clicking and filling forms. Never use a console, a terminal or a command.\n'
+        + acts.gui.map((g) => `[${g.label}] menu: ${g.screens.slice(0, 24).join(', ')}\n${g.actions
+            .map((a, i) => ({ a, i, s: wordsOf(a.title).filter((w) => q.has(w)).length })).sort((x, y) => y.s - x.s || x.i - y.i).slice(0, 8)
+            .map(({ a }) => `  * ${a.title}: ${a.steps.map((s) => `${s.action} "${s.target || ''}"${s.value ? ` = ${s.value}` : ''}`).join(' > ')}`).join('\n')}`).join('\n');
+}
 
 /** What the planner is told: the closest tasks in full, and the lines that are known to work. */
 export function actionsPrompt(question: string, acts: PlaygroundActions | null): string {

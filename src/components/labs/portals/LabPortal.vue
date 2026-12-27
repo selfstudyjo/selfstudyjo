@@ -45,7 +45,7 @@
       </template>
     </div>
 
-    <div class="sl-portal__frame">
+    <div class="sl-portal__frame" :data-busy="busy || api.busy.value ? '' : undefined">
       <component
         :is="skin"
         v-if="skin"

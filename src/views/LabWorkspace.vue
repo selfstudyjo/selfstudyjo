@@ -307,7 +307,7 @@
                  pane has three. Drawn as one row of small buttons rather than as
                  nine top-level tabs, which is unreadable. -->
             <div v-if="pane.tools.length > 1" class="sl-bench__tools">
-              <button
+              <button :data-tool="tool.id"
                 v-for="tool in pane.tools"
                 :key="tool.id"
                 type="button"

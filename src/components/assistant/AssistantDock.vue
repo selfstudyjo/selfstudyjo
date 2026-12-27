@@ -139,8 +139,8 @@
               <Presentation :size="16" /><span>{{ $t('Practical example') }}: {{ message.example.title }}</span>
             </button>
             <!-- WHAT NEXT? Built from what really exists for this question, in the reader's language. -->
-            <div v-if="message.choices?.length" class="sfs-bot__choices" role="group" :aria-label="$t(CHOICE_QUESTION)">
-              <p class="sfs-bot__choices-q">{{ $t(CHOICE_QUESTION) }}</p>
+            <div v-if="message.choices?.length" class="sfs-bot__choices" role="group" :aria-label="$t(questionFor(message.choices))">
+              <p v-if="$t(questionFor(message.choices)) !== message.content" class="sfs-bot__choices-q">{{ $t(questionFor(message.choices)) }}</p>
               <button v-for="(c, i) in message.choices" :key="i" type="button" class="sfs-bot__choice" :class="'is-' + c.kind" :disabled="thinking" @click="choose(message, c)">
                 <component :is="CHOICE_ICONS[c.kind]" :size="16" /><span>{{ $t(c.label, c.vars || {}) }}</span>
               </button>
@@ -269,15 +269,16 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowRight, AudioLines, MousePointerClick, PenLine, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X, BookOpen, Clapperboard, GraduationCap, History, MonitorPlay } from 'lucide-vue-next';
+import { ArrowRight, AudioLines, MousePointerClick, PenLine, Presentation, Maximize2, Mic, MicOff, Minimize2, PhoneOff, Send, SkipForward, Square, Volume2, VolumeX, X, BookOpen, Clapperboard, GraduationCap, History, MonitorPlay, SquareTerminal } from 'lucide-vue-next';
 import AssistantStage, { type Plan, type StageShow } from './AssistantStage.vue';
 import { LINKED_RECORD, genericScript, hardwareScript, localDemo, matchPlayground, wantsDemonstration, wantsVisual, playgroundContext, withPanes, toolFor, normaliseScript, driveFits, STATIC_ROWS, drivingPrompt,
     type DriveScript, type PgRow, type PgTool } from '@/utils/realDemos';
 import { labsService } from '@/services/labs.service';
 import { courseService } from '@/services/course.service';
 import { runbookService } from '@/services/runbook.service';
-import { actionsPrompt, knownCommand, matchTask, taskScript, type ActionTask, type PlaygroundActions } from '@/utils/playgroundActions';
-import { CHOICE_QUESTION, buildChoices, pickChoice, type Choice, type ChoiceKind } from '@/utils/assistantChoices';
+import { freshNames, interfaceOf, onlyInterface, type Interface } from '@/utils/guiDemo';
+import { actionsPrompt, guiPrompt, knownCommand, matchGui, matchTask, taskScript, type ActionTask, type GuiTask, type PlaygroundActions } from '@/utils/playgroundActions';
+import { INTERFACE_QUESTION, buildChoices, interfaceChoices, pickChoice, questionFor, type Choice, type ChoiceKind } from '@/utils/assistantChoices';
 import { activityPrompt, asksActivity, resumeLinks } from '@/utils/activityLog';
 import { forgetActivity, note, recentActivity } from '@/composables/useActivity';
 import { blocks as parseBlocks } from '@/utils/lessonContent';
@@ -924,7 +925,7 @@ function withStatic(rows: PgRow[]): PgRow[] {
     return [...rows, ...STATIC_ROWS.filter(r => !have.has(r.id))];
 }
 /** The playground and context the stage's planner is working in. */
-let planCtx: { record: string; context: string; onPage: boolean; actions: PlaygroundActions | null; catalogue: Record<string, PgTool>; row: PgRow; openTool: string } | null = null;
+let planCtx: { record: string; context: string; onPage: boolean; actions: PlaygroundActions | null; catalogue: Record<string, PgTool>; row: PgRow; openTool: string; via: Interface | '' } | null = null;
 
 /**
  * ONE step at a time, from what is ON the screen: she may only click/type labels
@@ -968,7 +969,9 @@ ${screen}`;
         const j = JSON.parse(blob) as { say?: unknown; step?: unknown; done?: unknown };
         const say = typeof j.say === 'string' ? j.say.trim() : '';
         const one = j.step ? normaliseScript({ target: 'page', steps: [j.step] }) : null;
-        const step = one?.steps[0] || null;
+        let step = one?.steps[0] || null;
+        // clicks stay inside the product's screen, and on the dialog that is open there
+        if (step && ctx.via === 'gui' && (step.do === 'click' || step.do === 'type' || step.do === 'select')) step = { ...step, in: 'main' };
         console.info('[plan]', JSON.stringify(step || 'done').slice(0, 140), '|', say.slice(0, 90));
         return { say, step, done: !!j.done || !step };
     } catch (error) { console.info('[planner] no plan:', String((error as Error)?.message || error).slice(0, 160)); return null; }
@@ -995,7 +998,8 @@ function pageLabId(): string {
  * in it. The stage opens AT ONCE (a cold replica takes seconds to open a
  * workspace); the steps arrive a moment later and the stage starts them.
  */
-async function openPlayground(question: string): Promise<boolean> {
+async function openPlayground(question: string, chosen: Interface | '' = ''): Promise<boolean> {
+    const via = chosen || interfaceOf(question);
     const [rows, catalogue] = await Promise.all([playgroundRows(), toolCatalogue()]);
     let row = matchPlayground(question, rows);
     let onPage = false;
@@ -1030,6 +1034,20 @@ async function openPlayground(question: string): Promise<boolean> {
             row = { ...row, tools: tools.map(tl => ({ id: typeof tl === 'string' ? tl : tl.id })) };
         }
     }
+    const ways = waysIn(row, catalogue);
+    lastDemo = question;
+    // TERMINAL OR GUI? Both exist and neither was named: the learner decides, before anything opens.
+    const both = interfaceChoices({ id: row.id, title: row.title, ...ways });
+    if (!via && both.length) {
+        const line = t(INTERFACE_QUESTION);
+        const askId = push('assistant', line);
+        const asking = messages.value.find(m => m.id === askId);
+        if (asking) asking.choices = both;
+        choiceQuestion.set(askId, question);
+        await say(line);
+        return true;
+    }
+    const gui = via === 'gui' && !!ways.gui;
     const actionsP = labsService.getPlaygroundActions(record);
     const placeholder: DriveScript = { title: row.title, target: onPage ? 'page' : 'playground',
         playground: onPage ? undefined : record, intro: '', steps: [] };
@@ -1040,43 +1058,68 @@ async function openPlayground(question: string): Promise<boolean> {
     stopLessons();
     stageMsgId.value = id;
     note({ kind: 'demo', text: row.title, to: `/playground/${record}` });
-    void attachChoices(id, 'playground');
+    void attachChoices(id, both.length ? (gui ? 'gui' : 'terminal') : 'playground');
 
     // A verified, narrated script where one exists; otherwise the model writes the
     // steps for THIS question from the playground's real tools and commands.
     let script: DriveScript | null = null;
-    if (record === 'play-hardware' && /assembl|build|computer|\bpc\b|حاسوب|كمبيوتر/i.test(question)) script = hardwareScript();
+    if (!gui && record === 'play-hardware' && /assembl|build|computer|\bpc\b|حاسوب|كمبيوتر/i.test(question)) script = hardwareScript();
     // (portal click-recipes are no longer used here: a pre-written path that misses one label leaves the screen
     // frozen while she keeps talking; the screen-grounded planner below reads the real labels instead)
-    let say = '';
     const [actions, asked] = await Promise.all([actionsP, inEnglish(question)]);
     // A TASK KNOWN TO WORK ("launch an EC2 instance"): every line was run when the list was
     // built, and is rehearsed now in this student's own playground. Fast, and never an error.
-    if (!script) {
+    if (!script && gui) {
+        const task = matchGui(asked, actions);
+        if (task) script = await clickScript(task, catalogue, record, asked);
+    } else if (!script) {
         const task = matchTask(asked, actions);
         if (task && actions) script = await provenScript(task, actions, catalogue, record, onPage, row.title);
     }
+    if (gui) planCtx = { record, context: `${playgroundContext({ ...row, tools: row.tools.filter(x => catalogue[x.id]?.kind === 'portal') }, catalogue, paneLabel)}\n\n${guiPrompt(asked, actions)}`, onPage, actions, catalogue, row, openTool: '', via: 'gui' };
     if (messages.value.find(m => m.id === id) !== msg || stageMsgId.value !== id) return true;   // closed meanwhile
     // SCREEN-GROUNDED by default: she reads the real screen before every action.
     if (!script) {
-        planCtx = { record, context: `${playgroundContext(row, catalogue, paneLabel)}\n\n${actionsPrompt(asked, actions)}`, onPage, actions, catalogue, row, openTool: '' };
+        if (!gui) planCtx = { record, context: `${playgroundContext(row, catalogue, paneLabel)}\n\n${actionsPrompt(asked, actions)}`, onPage, actions, catalogue, row, openTool: '', via };
         // open the tool the question names first (e.g. the Defender XDR portal), then she plans
-        const tool = toolFor(question, row, catalogue);
+        const named = toolFor(question, row, catalogue);
+        const portal = row.tools.map(x => catalogue[x.id]).find(x => x?.kind === 'portal');
+        const tool = gui ? (named?.kind === 'portal' ? named : portal) : named;
         script = { title: tool ? `${row.title}: ${tool.label}` : row.title, target: onPage ? 'page' : 'playground',
                    playground: onPage ? undefined : record, intro: '',
                    steps: tool ? [{ do: 'tab', text: paneLabel(tool.family) }, { do: 'tab', text: tool.label }] : [],
-                   fallback: genericScript(row, catalogue, paneLabel, record).steps, goal: question };
-        msg.content = t('I will show you in your {v0} playground, step by step.', { v0: row.title });
+                   // asked for clicks: she never falls back to typing commands
+                   gui, fallback: gui ? [] : genericScript(row, catalogue, paneLabel, record).steps, goal: question };
+        msg.content = gui ? t('I will show you in the {v0}, click by click.', { v0: ways.gui || row.title })
+            : t('I will show you in your {v0} playground, step by step.', { v0: row.title });
         msg.drive = script;
         return true;
     }
     if (!script) script = genericScript(row, catalogue, paneLabel, record);
     if (onPage) { script.target = 'page'; script.playground = undefined; }
     // She SPEAKS the explanation as the stage opens the first tool.
-    if (say) { msg.content = say; script.intro = say; }
-    else msg.content = script.intro || msg.content;
+    msg.content = script.intro || msg.content;
     msg.drive = script;
     return true;
+}
+
+/** The question of the last demonstration: "now with the GUI" means that one. */
+let lastDemo = '';
+/** The graphical console and the command line of a playground, by name. */
+function waysIn(row: PgRow, catalogue: Record<string, PgTool>): { gui?: string; terminal?: string } {
+    const tools = row.tools.map(x => catalogue[x.id]).filter((x): x is PgTool => !!x);
+    const cli = tools.find(x => x.kind === 'console' && x.family !== 'shell') || tools.find(x => x.kind === 'query');
+    return { gui: tools.find(x => x.kind === 'portal')?.label, terminal: cli?.label };
+}
+/** A task done by clicks in the product's own screens (played on the real portal when it was listed). */
+async function clickScript(task: GuiTask, catalogue: Record<string, PgTool>, record: string, asked: string): Promise<DriveScript | null> {
+    const tool = catalogue[task.tool];
+    if (!tool) return null;
+    const steps: DriveStep[] = freshNames(task.steps, Math.random().toString(36).replace(/[^a-z0-9]/g, '').slice(0, 3));
+    const script: DriveScript = { title: task.title, target: 'playground', playground: record, steps, proven: true, gui: true, rescue: asked,
+        intro: t('I will show you in the {v0}, click by click.', { v0: tool.label }) };
+    await narrate(script, task.title, task.steps);
+    return script;
 }
 
 /** What the reader said, in English: the action list and the playgrounds are named in English. */
@@ -1103,9 +1146,9 @@ async function inEnglish(q: string): Promise<string> {
  * reader is still on the answer (prepareDemo), and shared while it is on its way.
  */
 const sayingJobs = new Map<string, Promise<string[]>>();
-function sayings(task: ActionTask): Promise<string[]> {
+function sayings(task: { title: string; steps: ReadonlyArray<object> }): Promise<string[]> {
     const lang = localeId.value;
-    const lines = [task.title, ...task.steps.map(s => s.say || '')];
+    const lines = [task.title, ...task.steps.map(s => (s as { say?: string }).say || '')];
     if (lang === 'en') return Promise.resolve(lines);
     const key = `sfs-demo-say:${lang}:${lines.join('|').slice(0, 300)}`;
     const running = sayingJobs.get(key);
@@ -1125,7 +1168,8 @@ function sayings(task: ActionTask): Promise<string[]> {
 /** The playground button is on screen: fetch what pressing it needs. Nothing is opened or run. */
 async function prepareDemo(record: string, asked: string) {
     const actions = await labsService.getPlaygroundActions(record);
-    const task = actions && matchTask(asked, actions);
+    const task = actions && matchTask(asked, actions), clicks = actions && matchGui(asked, actions);
+    if (clicks) void sayings(clicks);
     if (task) void sayings(task);
 }
 
@@ -1155,21 +1199,24 @@ async function provenScript(task: ActionTask, actions: PlaygroundActions, catalo
         }
         if (tried && tried.ok === false) return null;
     }
-    const words = sayings(task);
     const script = taskScript({ ...task, steps }, actions, catalogue, paneLabel, record, {
         intro: t('I will show you in your {v0} playground, step by step.', { v0: title }), portal: t('And here it is in the {v0}.') });
     script.title = task.title;
     script.proven = true;
-    if (localeId.value !== 'en') {
-        // The demonstration does not wait for the translation: a sentence that arrives after the
-        // start is spoken from the next step on, and a step without one is shown in silence.
-        const source = new Map(task.steps.map((s, i) => [s.say || '', i + 1]));
-        const slots = script.steps.map(st => st as { say?: string }).map(s => [s, source.get(s.say || '') || 0] as const).filter(([, i]) => i > 0);
-        for (const [s] of slots) s.say = '';
-        const fill = (out: string[]) => { for (const [s, i] of slots) s.say = out[i] || ''; if (out[0]) script.title = out[0]; };
-        await within(words.then(fill), 2000, undefined);
-    }
+    await narrate(script, task.title, task.steps);
     return script;
+}
+
+/** Her sentences in the reader's language, filled in as they arrive. */
+async function narrate(script: DriveScript, title: string, steps: ReadonlyArray<object>) {
+    if (localeId.value === 'en') return;
+    // The demonstration does not wait for the translation: a sentence that arrives after the
+    // start is spoken from the next step on, and a step without one is shown in silence.
+    const source = new Map(steps.map((s, i) => [(s as { say?: string }).say || '', i + 1]));
+    const slots = script.steps.map(st => st as { say?: string }).map(s => [s, source.get(s.say || '') || 0] as const).filter(([, i]) => i > 0);
+    for (const [s] of slots) s.say = '';
+    const fill = (out: string[]) => { for (const [s, i] of slots) s.say = out[i] || ''; if (out[0]) script.title = out[0]; };
+    await within(sayings({ title, steps }).then(fill), 2000, undefined);
 }
 
 /** Before a line she wrote herself is typed: is it one this tool has, and does it work here? */
@@ -1177,6 +1224,10 @@ async function vetStep(step: DriveStep): Promise<{ ok: boolean; why: string }> {
     const ctx = planCtx, fine = { ok: true, why: '' };
     if (!ctx) return fine;
     const tools = ctx.row.tools.map(x => ctx.catalogue[x.id]).filter((x): x is PgTool => !!x);
+    // THE INTERFACE THE LEARNER CHOSE is kept to: no commands in the GUI, no portal in the terminal.
+    const target = step.do === 'tab' ? tools.find(x => x.label.toLowerCase() === step.text.toLowerCase()) : undefined;
+    if (ctx.via === 'gui' && (step.do === 'run' || step.do === 'write' || (target && target.kind !== 'portal'))) return { ok: false, why: 'the learner asked for the GRAPHICAL INTERFACE: use the buttons, menus and fields of the portal, never a command' };
+    if (ctx.via === 'terminal' && target?.kind === 'portal') return { ok: false, why: 'the learner asked for the TERMINAL: type commands in the console, do not open the portal' };
     if (step.do === 'tab' || step.do === 'click') {
         const hit = tools.find(x => x.label.toLowerCase() === step.text.toLowerCase());
         if (hit) ctx.openTool = hit.id;
@@ -1198,7 +1249,7 @@ async function vetStep(step: DriveStep): Promise<{ ok: boolean; why: string }> {
 }
 
 /* ----------------------------- the choices ------------------------------ */
-const CHOICE_ICONS: Record<ChoiceKind, unknown> = { playground: MonitorPlay, example: Clapperboard, explain: GraduationCap, open: BookOpen };
+const CHOICE_ICONS: Record<ChoiceKind, unknown> = { gui: MousePointerClick, terminal: SquareTerminal, playground: MonitorPlay, example: Clapperboard, explain: GraduationCap, open: BookOpen };
 
 /** The buttons under an answer, from what really exists for the question. Never blocks the answer. */
 async function attachChoices(id: string, already?: ChoiceKind) {
@@ -1210,7 +1261,8 @@ async function attachChoices(id: string, already?: ChoiceKind) {
     // our own material, waited for a moment when it is still loading
     const idx = ssmModel.now(aiLanguage()) || await Promise.race([ssmModel.warm(aiLanguage()).catch(() => null), new Promise<null>(done => setTimeout(() => done(null), 8000))]);
     const hits = search(idx, question, 12).concat(asked !== question ? search(idx, asked, 8) : []);
-    const list = buildChoices({ playground: row ? { id: row.id, title: row.title } : null,
+    const ways = row ? waysIn(row, await toolCatalogue()) : {};
+    const list = buildChoices({ playground: row ? { id: row.id, title: row.title, ...ways } : null,
                                 hits, canLab: access.lab, canRunbook: access.runbook, already });
     const msg = messages.value.find(m => m.id === id);
     // two answers in a row (the reply, then the demonstration): the buttons stay under the last one
@@ -1218,7 +1270,7 @@ async function attachChoices(id: string, already?: ChoiceKind) {
     if (messages.value[at + 1]?.role === 'assistant') return;
     if (messages.value[at - 1]?.role === 'assistant' && at > 0) messages.value[at - 1]!.choices = undefined;
     if (msg && list.length) { msg.choices = list; choiceQuestion.set(id, question); scrollDown(); }
-    if (row && list.some(c => c.kind === 'playground')) void prepareDemo(row.id, asked);
+    if (row && list.some(c => c.kind === 'playground' || c.kind === 'gui' || c.kind === 'terminal')) void prepareDemo(LINKED_RECORD[row.id] || row.id, asked);
 }
 const choiceQuestion = new Map<string, string>();
 
@@ -1230,11 +1282,11 @@ async function choose(message: AssistantMessage, c: Choice) {
     if (c.kind === 'open' && c.to) { void router.push(c.to); return; }
     question_ = question;
     push('user', t(c.label, c.vars || {}));
-    if (c.kind === 'playground') {
+    if (c.kind === 'playground' || c.kind === 'gui' || c.kind === 'terminal') {
         thinking.value = true;
         const asked = await inEnglish(question);
         thinking.value = false;
-        if (!await openPlayground(asked)) push('assistant', t(NO_ANSWER), null, true);
+        if (!await openPlayground(asked, c.kind === 'playground' ? '' : c.kind)) push('assistant', t(NO_ANSWER), null, true);
         return;
     }
     if (c.kind === 'example') { await openExample(c); return; }
@@ -1307,6 +1359,17 @@ async function ask(raw: string, opts: { voiceId?: string } = {}) {
     const picked = offered?.choices ? pickChoice(text, offered.choices) : null;
     if (offered && picked) { draft.value = ''; await choose(offered, picked); return; }
 
+    // "Now with the GUI": the last demonstration again, in the interface they named.
+    if (lastDemo && onlyInterface(text)) {
+        speech.prime(); stopSpeaking(); stopLessons(); draft.value = '';
+        const again = lastDemo;
+        if (!opts.voiceId) push('user', text);
+        question_ = again;
+        thinking.value = true;
+        const asked = await inEnglish(again);
+        thinking.value = false;
+        if (await openPlayground(asked, interfaceOf(text))) return;
+    }
     speech.prime();
     stopSpeaking();
     stopLessons();
@@ -1320,7 +1383,11 @@ async function ask(raw: string, opts: { voiceId?: string } = {}) {
     visualAsked = wantsVisual(question) || routed.board;
     drawAsked = routed.board || wantsDrawing(text);
     question_ = question;
-    const demoAsked = wantsDemonstration(text) || routed.skill.tool === 'playground';
+    // "how do I create a VM in the Azure portal": an interface named with something to do is a request to be shown
+    const way = interfaceOf(text);
+    const demoAsked = wantsDemonstration(text) || routed.skill.tool === 'playground'
+        || (!!way && /\b(how (do|can|to|would|should)|create|make|launch|deploy|add|set ?up|configure|perform|using|with|via|through)\b|كيف|أنشئ|إنشاء|باستخدام|如何|怎么|创建|使用/i.test(text)
+            && !!matchPlayground(text, await playgroundRows()));
     if (!opts.voiceId) push('user', text);
 
     // Refused before a provider is spent. The commonest phrasings never reach

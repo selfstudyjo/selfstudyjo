@@ -86,6 +86,10 @@ if (driveQ) {
     }, 4000);
 }
 
+/* `?guiverify=play-azure` - play every click path on the real portal (guiverify.ts). */
+const gv = params.get('guiverify');
+if (gv) void import('./guiverify').then(m => (params.get('only') === '@screen' ? m.screens(gv, router) : m.verify(gv, router, params.get('only') || '')));
+
 /* `?ask=<question>` - open the assistant and ask it, as a person would. */
 const askQ = params.get('ask');
 if (askQ) {

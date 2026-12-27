@@ -905,20 +905,35 @@
      "value": "{2}"
     },
     {
-     "say": "On IP addresses set the address space {3}.",
+     "say": "Open the IP addresses tab.",
      "screen": "Create virtual network",
      "zone": "tab",
+     "action": "click",
+     "target": "IP addresses"
+    },
+    {
+     "say": "Set the address space {3}.",
+     "screen": "Create virtual network",
+     "zone": "main",
      "action": "type",
-     "target": "IP address range",
+     "target": "IPv4 address space",
      "value": "{3}"
     },
     {
-     "say": "Add a subnet named {4} with range {5}.",
+     "say": "Name the subnet {4}.",
      "screen": "Create virtual network",
      "zone": "main",
-     "action": "click",
-     "target": "Add a subnet",
+     "action": "type",
+     "target": "Subnet name",
      "value": "{4}"
+    },
+    {
+     "say": "Give it the range {5}.",
+     "screen": "Create virtual network",
+     "zone": "main",
+     "action": "type",
+     "target": "Subnet range",
+     "value": "{5}"
     },
     {
      "say": "Press Review + create.",

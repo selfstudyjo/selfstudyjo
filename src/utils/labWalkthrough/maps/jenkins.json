@@ -116,7 +116,14 @@
      "value": "{1}"
     },
     {
-     "say": "Choose Pipeline and press OK.",
+     "say": "Choose Pipeline.",
+     "screen": "New Item",
+     "zone": "main",
+     "action": "click",
+     "target": "Pipeline"
+    },
+    {
+     "say": "Press OK.",
      "screen": "New Item",
      "zone": "main",
      "action": "click",
@@ -178,7 +185,14 @@
      "optional": true
     },
     {
-     "say": "Choose Pipeline and press OK.",
+     "say": "Choose Pipeline.",
+     "screen": "New Item",
+     "zone": "main",
+     "action": "click",
+     "target": "Pipeline"
+    },
+    {
+     "say": "Press OK.",
      "screen": "New Item",
      "zone": "main",
      "action": "click",

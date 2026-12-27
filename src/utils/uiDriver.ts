@@ -53,7 +53,8 @@ export function findByText(root: ParentNode, text: string): HTMLElement | null {
     if (!want) return null;
     let best: { el: HTMLElement; rank: number; area: number } | null = null;
     for (const el of Array.from(root.querySelectorAll<HTMLElement>(CLICKABLE))) {
-        const raw = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+        // an icon button has no text: its tooltip is its name
+        const raw = (el.getAttribute('aria-label') || el.textContent?.trim() || (el.matches('button, a') ? el.title : '') || '').replace(/\s+/g, ' ').trim();
         const own = raw.toLowerCase();
         if (!own || own.length > want.length * 4 + 40) continue;
         // exact with the same capitals first: "Azure portal" and "Azure Portal" are two tools
@@ -75,11 +76,12 @@ export function findByText(root: ParentNode, text: string): HTMLElement | null {
 /** An input/textarea/select by its label, aria-label, placeholder or name. */
 export function findField(root: ParentNode, label: string): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null {
     // the planner sometimes copies the listing's annotations: `"KQL query" (text box, holds: ...)`, `x = "y"`, `(select)`
-    const want = norm(label.replace(/\s*\((select|dropdown|text box|field)[^)]*\)\s*$/i, '').replace(/\s*=\s*".*$/, '').replace(/^"|"$/g, ''));
+    const want = norm(label.replace(/\s*\((select|dropdown|text box|field)[^)]*\)\s*$/i, '').replace(/\s*=\s*".*$/, '').replace(/^"|"$/g, '')).replace(/^\*\s*|\s*\*$/g, '');
     const fields = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select'))
         .filter(f => visible(f) && (f as HTMLInputElement).type !== 'hidden');
     const named = (f: Element) => norm([f.getAttribute('aria-label'), f.getAttribute('placeholder'), f.getAttribute('name'), f.id].filter(Boolean).join(' '));
-    const shown = (f: Element) => norm(fieldLabel(f, root));
+    // "*Short description", "Name *": a required field, called by its name
+    const shown = (f: Element) => norm(fieldLabel(f, root)).replace(/^\*\s*|\s*\*$/g, '');
     let hit = fields.find(f => shown(f) === want) || fields.find(f => named(f) === want)
         || fields.find(f => shown(f).startsWith(want) || want.startsWith(shown(f)) && shown(f).length > 3)
         || fields.find(f => named(f).includes(want));
@@ -106,8 +108,23 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: strin
     el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+/** The product screen inside the workbench, and in it the dialog on top (a step there means THAT dialog). */
+function portalScopes(r: HTMLElement): HTMLElement[] {
+    const frame = Array.from(r.querySelectorAll<HTMLElement>('.sl-portal__frame')).find(visible) || r;
+    const dialogs = Array.from(frame.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')).filter(visible).reverse();
+    return [...dialogs, frame];
+}
+const enabled = (el: Element) => !(el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') !== 'true';
+
 export class UiDriver {
-    constructor(private root: () => HTMLElement | null, private hooks: DriverHooks) {}
+    /** `pace` < 1 plays faster (the click paths are checked at 0.1). */
+    constructor(private root: () => HTMLElement | null, private hooks: DriverHooks, private pace = 1) {}
+
+    private inPortal<T>(r: HTMLElement, zone: string | undefined, find: (root: HTMLElement) => T | null): T | null {
+        if (!zone) return find(r);
+        for (const scope of portalScopes(r)) { const hit = find(scope); if (hit) return hit; }
+        return null;
+    }
 
     private async waitFor<T>(find: () => T | null, ms = 6000): Promise<T | null> {
         const end = Date.now() + ms;
@@ -121,10 +138,10 @@ export class UiDriver {
 
     private async moveTo(el: Element) {
         el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-        await sleep(60);
+        await sleep(60 * this.pace);
         const c = centre(el);
         this.hooks.point(c.x, c.y);
-        await sleep(620);
+        await sleep(620 * this.pace);
     }
 
     private async clickEl(el: HTMLElement) {
@@ -135,7 +152,7 @@ export class UiDriver {
             el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
         }
         el.click();
-        await sleep(350);
+        await sleep(350 * this.pace);
     }
 
     /** The active console's input (the one that is visible). */
@@ -147,6 +164,7 @@ export class UiDriver {
 
     private async typeInto(el: HTMLInputElement | HTMLTextAreaElement, text: string) {
         const per = Math.max(10, Math.min(55, 1600 / Math.max(1, text.length)));
+        if (this.pace < 0.5) { setNativeValue(el, text); await sleep(30); return; }
         let v = '';
         for (const ch of text) {
             if (!this.hooks.alive()) return;
@@ -163,8 +181,9 @@ export class UiDriver {
     }
 
     /** Type into the visible CodeMirror editor through its own view, so the editor's state is real. */
-    private async writeCode(text: string): Promise<boolean> {
-        const r = this.root();
+    private async writeCode(text: string, zone?: string): Promise<boolean> {
+        const whole = this.root();
+        const r = whole && zone ? portalScopes(whole)[0]! : whole;
         const host = r ? Array.from(r.querySelectorAll<HTMLElement>('.cm-editor')).find(visible) : null;
         if (!host) {
             // a plain textarea editor (some query tools)
@@ -198,7 +217,12 @@ export class UiDriver {
         for (let i = 0; i < 80 && busy() && this.hooks.alive(); i++) await sleep(250);
     }
 
-    async step(st: DriveStep): Promise<boolean> {
+    /** One step, never longer than a minute and a half: a stuck screen must not end the demonstration. */
+    step(st: DriveStep): Promise<boolean> {
+        return Promise.race([this.act(st), sleep(90000).then(() => false)]);
+    }
+
+    private async act(st: DriveStep): Promise<boolean> {
         const r = this.root();
         if (!r || !this.hooks.alive()) return false;
         const speech = 'say' in st && st.say ? this.hooks.say(st.say) : Promise.resolve();
@@ -207,7 +231,52 @@ export class UiDriver {
             case 'tab':
             case 'click': {
                 // a "click" on a dropdown or field the planner named by its label: act on that control
-                const el = await this.waitFor(() => findByText(r, st.text) || (findField(r, st.text) as HTMLElement | null), st.do === 'tab' ? 7000 : 4000);
+                const zone = st.do === 'click' ? st.in : undefined;
+                // two tools of one lab may carry the same name (the ServiceNow console and its portal)
+                if (st.do === 'tab' && st.tool) {
+                    const tab = await this.waitFor(() => Array.from(r.querySelectorAll<HTMLElement>(`[data-tool="${st.tool}"]`)).find(visible) || null, 2500);
+                    // a product's first screen loads its data: wait for it, as a person would
+                    if (tab) { await this.clickEl(tab); await sleep(500 * Math.max(0.3, this.pace)); }
+                    if (tab) {
+                        // its code may still be downloading: nothing can be pressed before something is there
+                        await this.waitFor(() => portalScopes(r).pop()!.querySelector('button, input') || r.querySelector('.sl-console__input') || null, 12000);
+                        await this.settled(r); break;
+                    }
+                }
+                // "Tools > Query Tool": the menu first, then its entry
+                const path = zone ? st.text.split(/\s+>\s+/) : [st.text];
+                for (const part of path.slice(0, -1)) {
+                    const menu = await this.waitFor(() => this.inPortal(r, zone, s => findByText(s, part)), 3000);
+                    if (menu) await this.clickEl(menu);
+                }
+                const wanted = path[path.length - 1]!;
+                const look = () => this.inPortal(r, zone, s => {
+                    const hit = findByText(s, wanted) || (findField(s, wanted) as HTMLElement | null);
+                    // the name of a COLUMN means "open the one in the list": its first row's link
+                    const head = zone ? hit?.closest('th') : null;
+                    if (head) {
+                        const row = Array.from(head.closest('table')!.querySelectorAll<HTMLElement>('tbody tr')).find(visible);
+                        return row?.children[(head as HTMLTableCellElement).cellIndex]?.querySelector<HTMLElement>('a, button') || row?.querySelector<HTMLElement>('a, button') || null;
+                    }
+                    return hit && (!zone || enabled(hit.closest('button') || hit)) ? hit : null;
+                });
+                // on a narrow screen the product folds its left menu away: open it first
+                if (zone === 'nav' && !look()) {
+                    await sleep(400);
+                    const menu = look() ? null : Array.from(portalScopes(r).pop()!.querySelectorAll<HTMLElement>('button')).find(b => visible(b)
+                        && /(toggle|open|show|expand) (the )?(side ?)?(nav|menu|sidebar)|^menu$/i.test(b.getAttribute('aria-label') || b.title || ''));
+                    if (menu) await this.clickEl(menu);
+                }
+                // and it keeps entries in folded groups: unfold them until the entry shows
+                if (zone && zone !== 'dialog' && !look()) {
+                    await sleep(300);
+                    const frame = portalScopes(r).pop()!;
+                    for (const fold of Array.from(frame.querySelectorAll<HTMLElement>('nav [aria-expanded="false"], aside [aria-expanded="false"], [role="navigation"] [aria-expanded="false"], [role="tree"] [aria-expanded="false"]')).filter(visible).slice(0, 12)) {
+                        if (look()) break;
+                        fold.click(); await sleep(140);
+                    }
+                }
+                const el = await this.waitFor(look, st.do === 'tab' ? 7000 : st.do === 'click' && st.optional ? 1200 : zone ? 7000 : 4000);
                 if (el) await this.clickEl(el); else ok = st.do === 'click' && !!st.optional;
                 // pressed Run: bring the result into view, as a person would look down at it
                 if (el && /^\s*(run|execute)/i.test(st.text)) {
@@ -215,28 +284,68 @@ export class UiDriver {
                     const out = Array.from(r.querySelectorAll<HTMLElement>('table, .sl-console__body, [class*="result"], [class*="output"]')).filter(visible).pop();
                     out?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
                 }
-                if (st.do === 'tab') await sleep(500);
+                if (st.do === 'tab') await sleep(500 * Math.max(0.3, this.pace));
+                if (zone && el) { await sleep(150 * this.pace); await this.settled(r); }
                 break;
             }
             case 'type': {
-                const f = await this.waitFor(() => findField(r, st.field), 4000);
+                const f = await this.waitFor(() => this.inPortal(r, st.in, s => findField(s, st.field)), st.in ? 8000 : 4000);
                 if (f && !(f instanceof HTMLSelectElement)) { await this.clickEl(f as HTMLElement); await this.typeInto(f, st.text); }
                 else ok = false;
                 break;
             }
             case 'select': {
                 // A select with no label is found by the option it must hold (a device picker).
-                const byOption = () => Array.from(r.querySelectorAll<HTMLSelectElement>('select')).find(sel => visible(sel)
+                const byOption = (s: HTMLElement) => Array.from(s.querySelectorAll<HTMLSelectElement>('select')).find(sel => visible(sel)
                     && Array.from(sel.options).some(o => norm(o.text).includes(norm(st.text)))) || null;
-                const f = await this.waitFor(() => byOption() || findField(r, st.field), 4000);
+                // in a portal the FIELD decides ("Region" and "Image" may share an option word)
+                const f = await this.waitFor(() => this.inPortal<HTMLElement>(r, st.in, s => (st.in ? findField(s, st.field) || byOption(s) : byOption(s) || findField(s, st.field))), 4000);
                 if (f instanceof HTMLSelectElement) {
                     await this.clickEl(f);
-                    const opt = Array.from(f.options).find(o => norm(o.text).includes(norm(st.text)) || norm(o.value) === norm(st.text)) || f.options[1] || f.options[0];
+                    const want = norm(st.text), flat = (x: string) => norm(x).replace(/[\s_-]+/g, '');
+                    const opts = Array.from(f.options);
+                    const named = opts.find(o => norm(o.value) === want || norm(o.text) === want) || opts.find(o => norm(o.text).includes(want))
+                        || opts.find(o => flat(o.text).includes(flat(want)) || flat(o.value) === flat(want));
+                    // a portal's list without this value: say so rather than choose something else
+                    if (!named && st.in) { ok = false; break; }
+                    const opt = named || f.options[1] || f.options[0];
                     if (opt) { f.value = opt.value; f.dispatchEvent(new Event('change', { bubbles: true })); f.dispatchEvent(new Event('input', { bubbles: true })); }
+                } else if (st.in && f && !(f instanceof HTMLInputElement && /radio|checkbox/.test(f.type))) {
+                    // a box that is typed in, or one that opens its own list
+                    if (f instanceof HTMLInputElement || f instanceof HTMLTextAreaElement) { await this.clickEl(f); await this.typeInto(f, st.text); }
+                    const el = await this.waitFor(() => this.inPortal(r, st.in, s => findByText(s, st.text)), 800);
+                    if (el && el !== (f as Element)) await this.clickEl(el);
                 } else {
-                    const el = findByText(r, st.text) || (f as HTMLElement | null);
+                    const el = this.inPortal(r, st.in, s => findByText(s, st.text)) || (f as HTMLElement | null);
                     if (el) await this.clickEl(el); else ok = false;
                 }
+                break;
+            }
+            case 'open': {
+                // the entry the search found; with none on offer, Enter opens the first
+                const el = await this.waitFor(() => this.inPortal(r, st.in, s => findByText(s, st.text)), 1500);
+                if (el) await this.clickEl(el);
+                else { const box = document.activeElement as HTMLElement | null; if (box) this.pressEnter(box); }
+                await sleep(400 * this.pace);
+                break;
+            }
+            case 'check': {
+                const BOX = 'input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="radio"], [role="switch"]';
+                const el = await this.waitFor(() => this.inPortal<HTMLElement>(r, st.in, s => {
+                    const want = norm(st.text);
+                    const rows = Array.from(s.querySelectorAll<HTMLElement>('tr, [role="row"], li, label')).filter(x => visible(x) && norm(x.innerText || '').includes(want))
+                        .sort((a, b) => a.innerText.length - b.innerText.length);
+                    for (const row of rows) { const box = row.querySelector<HTMLElement>(BOX); if (box) return box; }
+                    return Array.from(s.querySelectorAll<HTMLElement>(BOX)).find(b => norm(fieldLabel(b, s)).includes(want)) || rows[0] || null;
+                }), 4000);
+                if (!el) { ok = false; break; }
+                if (!((el as HTMLInputElement).checked || el.getAttribute('aria-checked') === 'true')) await this.clickEl(el);
+                break;
+            }
+            case 'look': {
+                const el = await this.waitFor(() => this.inPortal(r, st.in, s => findByText(s, st.text)), 5000);
+                if (el) await this.moveTo(el);          // nothing to press: a missing heading is not a failed step
+                await sleep(500 * this.pace);
                 break;
             }
             case 'run': {
@@ -253,7 +362,7 @@ export class UiDriver {
                 await sleep(500);
                 break;
             }
-            case 'write': ok = await this.writeCode(st.text); break;
+            case 'write': ok = await this.writeCode(st.text, st.in); break;
             case 'scroll': ok = scrollDown(r, st.text || ''); await sleep(700); break;
             case 'note': this.hooks.note(st.text); await sleep(1500 + st.text.length * 30); break;
             case 'wait': await sleep(st.ms); break;
@@ -273,7 +382,7 @@ export class UiDriver {
 export function screenSnapshot(root: HTMLElement | null): string {
     if (!root) return '(nothing open yet)';
     const seen = new Set<string>();
-    const label = (el: Element) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+    const label = (el: Element) => (el.getAttribute('aria-label') || el.textContent?.trim() || (el as HTMLElement).title || '').replace(/\s+/g, ' ').trim();
     const tabs = Array.from(root.querySelectorAll<HTMLElement>('[role="tab"]')).filter(visible)
         .map(el => `${label(el)}${el.getAttribute('aria-selected') === 'true' || el.classList.contains('is-active') ? ' [open]' : ''}`)
         .filter(x => x && !seen.has(x) && seen.add(x)).slice(0, 30);
