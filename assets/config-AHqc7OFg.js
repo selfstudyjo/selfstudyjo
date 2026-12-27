@@ -1,0 +1,1 @@
+import{no as e}from"./index-CGAPvPox.js";export{e as serviceRegistry};

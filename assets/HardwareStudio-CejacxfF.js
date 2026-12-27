@@ -1,1 +1,0 @@
-import{Bo as e,Jo as t,Ut as n,ts as r}from"./index-B8THKLCF.js";var i=t({__name:`HardwareStudio`,setup(t){return(t,i)=>(r(),e(n,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};
