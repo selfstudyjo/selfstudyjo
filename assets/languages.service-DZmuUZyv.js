@@ -1,0 +1,1 @@
+import{mn as e,pn as t}from"./index-0bmtFxAj.js";export{e as languagesService};
