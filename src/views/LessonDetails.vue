@@ -208,15 +208,15 @@
                 </h3>
 
                 <aside v-else-if="block.kind === 'note'" class="lesson-note">
-                  <RichText :text="block.text" />
+                  <RichText marks :mentions="false" :text="block.text" />
                 </aside>
 
                 <ol v-else-if="block.kind === 'list' && block.ordered" class="lesson-ol" :start="block.start">
-                  <li v-for="(item, i) in block.items" :key="i"><RichText :text="item" /></li>
+                  <li v-for="(item, i) in block.items" :key="i"><RichText marks :mentions="false" :text="item" /></li>
                 </ol>
 
                 <ul v-else-if="block.kind === 'list'" class="lesson-ul">
-                  <li v-for="(item, i) in block.items" :key="i"><RichText :text="item" /></li>
+                  <li v-for="(item, i) in block.items" :key="i"><RichText marks :mentions="false" :text="item" /></li>
                 </ul>
 
                 <!--
@@ -234,14 +234,14 @@
                     <thead v-if="block.head.length">
                       <tr>
                         <th v-for="(cell, c) in block.head" :key="c" scope="col">
-                          <RichText :text="cell" />
+                          <RichText marks :mentions="false" :text="cell" />
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr v-for="(row, r) in block.rows" :key="r">
                         <td v-for="(cell, c) in row" :key="c">
-                          <RichText :text="cell" />
+                          <RichText marks :mentions="false" :text="cell" />
                         </td>
                       </tr>
                     </tbody>
@@ -268,7 +268,7 @@
                   <pre class="lesson-pre"><code>{{ block.text }}</code></pre>
                 </div>
 
-                <p v-else class="lesson-p"><RichText :text="block.text" /></p>
+                <p v-else class="lesson-p"><RichText marks :mentions="false" :text="block.text" /></p>
               </template>
             </div>
 

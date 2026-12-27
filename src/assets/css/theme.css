@@ -608,6 +608,15 @@ pre {
 
 /* A mention is a person, not a destination — same family, no underline, so
    the two are told apart at a glance in a message full of both. */
+/* Inline code in teaching text (RichText marks). LTR in every language: it is what the reader types. */
+.rich-text .rt-code {
+  padding: 0.1em 0.38em;
+  border-radius: 0.38em;
+  background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.16);
+  color: inherit;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
 .rich-text .rt-mention,
 .mention {
   color: var(--sfs-accent-text, #818cf8);

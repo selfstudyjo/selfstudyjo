@@ -297,6 +297,19 @@ function anchor(href: string, label: string, internalOrigins: string[], cls = 'r
  * Lets a caller skip `v-html` entirely for the common case of a message with
  * no link in it, so ordinary text stays an ordinary text node.
  */
+/**
+ * Teaching text (a lesson, a lab brief) also carries `code` and **strong** marks. PAIRED marks
+ * only, each on one line, so `SELECT *` and a lone backtick stay exactly as written. Every
+ * piece still goes through linkify() or escapeHtml(): the two tags are ours, the text never is.
+ */
+export function linkifyMarked(text: string, options: LinkifyOptions = {}): string {
+    return String(text ?? '').split(/(`[^`\n]+`|\*\*[^\s*](?:[^*\n]*[^\s*])?\*\*)/).map((part, i) => {
+        if (i % 2 === 0) return part ? linkify(part, options) : '';
+        if (part[0] === '`') return `<code class="rt-code" dir="ltr">${escapeHtml(part.slice(1, -1))}</code>`;
+        return `<strong>${linkifyMarked(part.slice(2, -2), options)}</strong>`;
+    }).join('');
+}
+
 export function hasLinkable(text: string, options: LinkifyOptions = {}): boolean {
   const source = String(text ?? '');
   if (!source) return false;

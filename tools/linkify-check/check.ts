@@ -18,6 +18,7 @@ import {
   escapeHtml,
   hasLinkable,
   linkify,
+  linkifyMarked,
   shortenLabel,
 } from '../../src/utils/linkify';
 
@@ -249,6 +250,16 @@ console.log('\n11. Repeated calls are stable');
   }
   check('hasLinkable does not disturb linkify',
         (hasLinkable(text), linkify(text, HERE)) === first);
+}
+
+console.log('\n12. Teaching text: `code` and **strong**');
+{
+  const m = (s: string) => linkifyMarked(s, HERE);
+  check('paired marks become our two tags', m('Use `max_tokens` and **stop**') === 'Use <code class="rt-code" dir="ltr">max_tokens</code> and <strong>stop</strong>', m('Use `max_tokens` and **stop**'));
+  check('code inside strong', m('**the `id`**') === '<strong>the <code class="rt-code" dir="ltr">id</code></strong>');
+  for (const s of ['SELECT * FROM a', 'a ** b ** c', 'a lone ` tick', '2 * 3 * 4']) check(`"${s}" is left alone`, m(s) === linkify(s, HERE), m(s));
+  check('nothing inside a mark can become markup', !/<img|<script/.test(m('`<img src=x onerror=1>` **<script>x</script>**')));
+  check('a link beside a mark still works', m('**see** https://x.dev').includes('<a '));
 }
 
 console.log(failures ? `\n${failures} failed\n` : '\nAll checks passed.\n');

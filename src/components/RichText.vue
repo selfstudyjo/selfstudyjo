@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { linkify, type LinkifyOptions } from '@/utils/linkify';
+import { linkify, linkifyMarked, type LinkifyOptions } from '@/utils/linkify';
 
 const props = withDefaults(defineProps<{
   /** The raw, untrusted text. */
@@ -35,6 +35,8 @@ const props = withDefaults(defineProps<{
   measured?: boolean;
   /** Render `@name` as a mention. */
   mentions?: boolean;
+  /** Platform-written teaching text: draw `code` and **strong**. Never for what a person typed. */
+  marks?: boolean;
   /** Where a mention points. */
   mentionHref?: (username: string) => string | null;
 }>(), {
@@ -43,6 +45,7 @@ const props = withDefaults(defineProps<{
   onFill: false,
   measured: false,
   mentions: true,
+  marks: false,
 });
 
 const html = computed(() => {
@@ -50,6 +53,6 @@ const html = computed(() => {
     mentions: props.mentions,
     mentionHref: props.mentionHref,
   };
-  return linkify(props.text ?? '', options);
+  return (props.marks ? linkifyMarked : linkify)(props.text ?? '', options);
 });
 </script>

@@ -31,19 +31,19 @@
       >{{ block.text }}</pre>
 
       <blockquote v-else-if="block.kind === 'note'" class="sl-brief__note">
-        <RichText :text="block.text" />
+        <RichText marks :mentions="false" :text="block.text" />
       </blockquote>
 
       <ol v-else-if="block.kind === 'list' && block.ordered"
           class="sl-brief__list" :start="block.start">
         <li v-for="(item, at) in block.items" :key="at">
-          <RichText :text="item" />
+          <RichText marks :mentions="false" :text="item" />
         </li>
       </ol>
 
       <ul v-else-if="block.kind === 'list'" class="sl-brief__list">
         <li v-for="(item, at) in block.items" :key="at">
-          <RichText :text="item" />
+          <RichText marks :mentions="false" :text="item" />
         </li>
       </ul>
 
@@ -72,21 +72,21 @@
           <thead v-if="block.head.length">
             <tr>
               <th v-for="(cell, c) in block.head" :key="c" scope="col">
-                <RichText :text="cell" tag="span" />
+                <RichText marks :mentions="false" :text="cell" tag="span" />
               </th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="(row, r) in block.rows" :key="r">
               <td v-for="(cell, c) in row" :key="c">
-                <RichText :text="cell" tag="span" />
+                <RichText marks :mentions="false" :text="cell" tag="span" />
               </td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <p v-else class="sl-brief__para"><RichText :text="block.text" /></p>
+      <p v-else class="sl-brief__para"><RichText marks :mentions="false" :text="block.text" /></p>
     </template>
 
     <p v-if="parsed.length === 0" class="sl-brief__empty">
