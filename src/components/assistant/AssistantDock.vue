@@ -1164,7 +1164,7 @@ async function provenScript(task: ActionTask, actions: PlaygroundActions, catalo
         // The demonstration does not wait for the translation: a sentence that arrives after the
         // start is spoken from the next step on, and a step without one is shown in silence.
         const source = new Map(task.steps.map((s, i) => [s.say || '', i + 1]));
-        const slots = script.steps.map(s => [s, source.get(s.say || '') || 0] as const).filter(([, i]) => i > 0);
+        const slots = script.steps.map(st => st as { say?: string }).map(s => [s, source.get(s.say || '') || 0] as const).filter(([, i]) => i > 0);
         for (const [s] of slots) s.say = '';
         const fill = (out: string[]) => { for (const [s, i] of slots) s.say = out[i] || ''; if (out[0]) script.title = out[0]; };
         await within(words.then(fill), 2000, undefined);
@@ -1213,6 +1213,10 @@ async function attachChoices(id: string, already?: ChoiceKind) {
     const list = buildChoices({ playground: row ? { id: row.id, title: row.title } : null,
                                 hits, canLab: access.lab, canRunbook: access.runbook, already });
     const msg = messages.value.find(m => m.id === id);
+    // two answers in a row (the reply, then the demonstration): the buttons stay under the last one
+    const at = messages.value.findIndex(m => m.id === id);
+    if (messages.value[at + 1]?.role === 'assistant') return;
+    if (messages.value[at - 1]?.role === 'assistant' && at > 0) messages.value[at - 1]!.choices = undefined;
     if (msg && list.length) { msg.choices = list; choiceQuestion.set(id, question); scrollDown(); }
     if (row && list.some(c => c.kind === 'playground')) void prepareDemo(row.id, asked);
 }

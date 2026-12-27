@@ -330,7 +330,7 @@ class LabsService {
         const replica = await this.replicaFor(username);
         if (!replica) return null;
         try {
-            const got = await apiService.post<{ ok: boolean | null; steps: Array<{ valid: boolean | null; error: string }> }>(
+            const got = await apiService.post<{ ok: boolean | null; steps: Array<{ valid: boolean | null; error: string }>; replica?: string }>(
                 replica, `/api/lab-tools/${encodeURIComponent(labId)}/rehearse/${encodeURIComponent(username)}/`, { steps });
             this.remember(username, got);
             return Array.isArray(got?.steps) ? got : null;
