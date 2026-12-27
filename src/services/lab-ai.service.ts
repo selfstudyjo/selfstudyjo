@@ -133,6 +133,33 @@ class LabAiService {
             lab, context);
     }
 
+    /**
+     * One completion over messages the caller built. The Claude app simulator
+     * uses it for each step of its loop. `fast` asks app 27 for its quick route.
+     */
+    async complete(messages: { role: 'system' | 'user' | 'assistant'; content: string }[]): Promise<TutorResult> {
+        if (!this.authToken) return { ok: false, error: 'The AI is not configured in this build.' };
+        const base = await this.replica();
+        if (!base) return { ok: false, error: 'No Self Study AI replica could be reached right now.' };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+        try {
+            const response = await fetch(`${base}/v1/chat/completions`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Token ${this.authToken}`, ...aiLanguageHeaders() },
+                body: JSON.stringify({ model: MODEL, messages, temperature: 0.2, max_tokens: 1600, fast: true }),
+                signal: controller.signal,
+            });
+            const body = await response.json().catch(() => ({}));
+            const text = body?.choices?.[0]?.message?.content;
+            return response.ok && text ? { ok: true, text: String(text) } : { ok: false, error: String(body?.error || `The AI answered ${response.status}.`) };
+        } catch (error: any) {
+            return { ok: false, error: error?.name === 'AbortError' ? 'The AI took too long.' : 'The AI could not be reached.' };
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     /** What is wrong with the environment right now. */
     async review(lab: Lab | null, context: string): Promise<TutorResult> {
         return this.ask(

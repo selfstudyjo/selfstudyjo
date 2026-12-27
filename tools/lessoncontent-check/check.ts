@@ -37,6 +37,9 @@ import {
     readingMinutes,
     type LessonBlock,
 } from '../../src/utils/lessonContent';
+import { Gfx } from '../../src/utils/labDocs2d/explainers';
+import { FILM_KINDS, buildFilm, parseFilm } from '../../src/utils/labDocs2d/film';
+import { buildStory } from '../../src/utils/labDocs2d/story';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -439,6 +442,25 @@ console.log('\n13. Tables, because half the DevOps write-ups are comparisons');
         stray.length === 0, stray);
     check('the table spends theme tokens rather than literals',
         /var\(--sfs-/.test(tableCss));
+}
+
+// ---------------------------------------------------------------------------
+console.log('\nA lesson film: the storyboard in an `animation` fence');
+{
+    const ctx: any = new Proxy({ measureText: (s: string) => ({ width: s.length * 9 }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
+        { get: (o: any, k) => k in o ? o[k] : (() => undefined), set: () => true });
+    const g = new Gfx(ctx, { ink: '#fff', muted: '#999', accent: '#667eea', accent2: '#f472b6', accent3: '#22d3ee', surface: '#fff', good: '#22c55e', bad: '#ef4444' } as any);
+    const args: Record<string, string> = { chat: 'user: hello ; tool: x', flow: 'A > B > C', loop: 'A > B @ c', stack: 'A 10, B 20 / 100 @ t', tokens: 'a|b', gate: 'A ? B ? C ! 1', compare: 'A: a, b / B: c',
+        bars: 'A 3, B 5 @ u', code: 'x = 1 ¦ y = 2', term: '$ ls ¦ a', tree: 'R > a, b', events: 'a, b_c', points: 'a ; b ; c ; d', big: '401 @ note' };
+    for (const kind of FILM_KINDS) {
+        const film = buildFilm('t', `${kind} ${args[kind]} || Said aloud.`);
+        let ok = !!film && film.beats.length === 1 && film.beats[0]!.caption === 'Said aloud.';
+        try { for (const k of [0, 0.3, 0.7, 1]) film!.draw(g, { t: 1 + k, beat: 0, k } as any); } catch { ok = false; }
+        check(`scene kind "${kind}" parses and draws at every moment`, ok);
+    }
+    check('an unknown kind, or a line with no narration, is skipped and never drawn', parseFilm('spiral A || x\nflow A > B\nflow A > B || ok').length === 1);
+    const story = buildStory({ title: 'T', blocks: blocks('Goal.\n\n```animation\nbig A @ b || First.\nbig C @ d || Second.\n```\n\nText.') } as any);
+    check('the lesson page plays the film when a lesson has one', story.beats.map(b => b.caption).join('|') === 'First.|Second.');
 }
 
 console.log(failures === 0

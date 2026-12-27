@@ -96,6 +96,9 @@ const learning: Catalogue = {
     // `formatNumber` avoids. See src/i18n/index.ts.
     '{v0} min read': 'قراءة {v0} دقيقة',
     '{v0} of {v1}': '{v0} من {v1}',
+    'Quiz {v0}': 'اختبار قصير {v0}',
+    'Animated lesson': 'درس متحرك',
+    'Final exams': 'الاختبارات النهائية',
     'Take Quiz': 'ابدأ الاختبار القصير',
     'Homework ({v0})': 'الواجبات ({v0})',
     'Comments': 'التعليقات',

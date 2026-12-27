@@ -119,12 +119,13 @@
           {{ $t('Source Code') }}
         </a>
 
-        <button v-if="quiz" type="button" class="lesson-res lesson-res--action" @click="openQuiz">
+        <button v-for="(quiz, at) in quizzes" :key="quiz.external_id" type="button" class="lesson-res lesson-res--action"
+                :title="quiz.title" @click="openQuiz(quiz.external_id)">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
             <path d="M4 22h16"></path>
           </svg>
-          {{ $t('Take Quiz') }}
+          {{ quizzes.length > 1 ? $t('Quiz {v0}', { v0: at + 1 }) : $t('Take Quiz') }}
         </button>
 
         <button v-if="homeworks.length" type="button" class="lesson-res lesson-res--action" @click="openHomework">
@@ -186,7 +187,7 @@
             -->
             <!-- A narrated, animated walk through this lesson, drawn with the teaching objects. -->
             <ExplainStory v-if="contentBlocks.length" id="lesson-story" :key="'story-' + lessonId" :title="$td(lesson)"
-                          :blocks="contentBlocks" :heading="$t('Animated lesson summary')" />
+                          :blocks="allBlocks" :heading="hasFilm ? $t('Animated lesson') : $t('Animated lesson summary')" />
             <div v-if="contentBlocks.length" class="lesson-body">
               <template v-for="(block, index) in contentBlocks" :key="index">
                 <h3 v-if="block.kind === 'heading'" class="lesson-h3">
@@ -488,6 +489,7 @@ import { useAuthStore } from '@/store/auth';
 import { paint } from '@/theme/contrast';
 import { blocks, mediaKind, outline, readingMinutes } from '@/utils/lessonContent';
 import ExplainStory from '@/components/labs/docs/ExplainStory.vue';
+import { isFilm } from '@/utils/labDocs2d/story';
 import { getSecureMediaUrl } from '@/utils/mediaUtils';
 import { browserStore, labPath, rememberOrigins } from '@/utils/learningTrail';
 
@@ -515,7 +517,8 @@ const interviewScope = computed(() => buildScope({
 const siblings = ref<Lesson[]>([]);
 const homeworks = ref<Homework[]>([]);
 const runbook = ref<Runbook | null>(null);
-const quiz = ref<{ external_id: string } | null>(null);
+/** A lesson may have several short quizzes, in title order. */
+const quizzes = ref<{ external_id: string; title: string }[]>([]);
 const comments = ref<Comment[]>([]);
 const imageFailed = ref(false);
 const copiedIndex = ref<number | null>(null);
@@ -554,8 +557,11 @@ const loginLink = computed(() => ({
 }));
 
 /** The write-up, in the reader's language, as blocks. */
-const contentBlocks = computed(() =>
+const allBlocks = computed(() =>
     lesson.value ? blocks(td(lesson.value, 'content')) : []);
+/** What is READ on the page: the film's storyboard is played, never printed. */
+const contentBlocks = computed(() => allBlocks.value.filter(b => !isFilm(b)));
+const hasFilm = computed(() => allBlocks.value.length !== contentBlocks.value.length);
 const headings = computed(() =>
     lesson.value ? outline(td(lesson.value, 'content')) : []);
 const minutes = computed(() =>
@@ -611,7 +617,7 @@ const labId = computed(() => lesson.value?.lab_id || '');
 const hasResources = computed(() => !!(
     (labId.value && authStore.hasLabAccess)
     || runbook.value || lesson.value?.reading_url || lesson.value?.source_code_url
-    || quiz.value || homeworks.value.length));
+    || quizzes.value.length || homeworks.value.length));
 
 const imageSrc = computed(() => {
     const url = lesson.value?.image_url;
@@ -709,13 +715,14 @@ const fetchLesson = async () => {
 };
 
 const loadQuiz = async () => {
-    quiz.value = null;
+    quizzes.value = [];
     try {
         const base = await quizService.getRandomQuizReplica();
         if (!base) return;
         const rows = await quizService.getQuizzesForLessons([lessonId.value], base);
-        const found = rows.find(row => row.lesson_id === lessonId.value);
-        if (found?.external_id) quiz.value = { external_id: found.external_id };
+        quizzes.value = rows.filter(row => row.lesson_id === lessonId.value && row.external_id)
+            .map(row => ({ external_id: row.external_id, title: row.title || '' }))
+            .sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }) || a.external_id.localeCompare(b.external_id));
     } catch {
         // A quiz badge that fails to load is a badge that is not drawn.
     }
@@ -916,12 +923,11 @@ const removeComment = async (id: string) => {
     }
 };
 
-const openQuiz = () => {
-    if (!quiz.value) return;
+const openQuiz = (quizId: string) => {
     router.push({
         path: '/take-quiz',
         query: {
-            quizId: quiz.value.external_id,
+            quizId,
             lessonId: lessonId.value,
             courseId: courseId.value,
         },

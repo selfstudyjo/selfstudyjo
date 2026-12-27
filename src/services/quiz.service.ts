@@ -165,7 +165,7 @@ class QuizService {
     async getQuizzesForCourseLight(
         courseId: string,
         baseUrl?: string
-    ): Promise<Pick<Quiz, 'external_id' | 'lesson_id' | 'course_id'>[]> {
+    ): Promise<(Pick<Quiz, 'external_id' | 'lesson_id' | 'course_id'> & { title?: string })[]> {
         const url = baseUrl || await this.getRandomQuizReplica();
         if (!url) throw new Error('No exam service replicas available');
 
@@ -182,6 +182,7 @@ class QuizService {
                     external_id: q.external_id,
                     lesson_id: q.lesson_id,
                     course_id: q.course_id,
+                    title: q.title,
                 }));
             }
         } catch (err) {
@@ -213,10 +214,10 @@ class QuizService {
     async getQuizzesForLessons(
         lessonIds: string[],
         baseUrl?: string
-    ): Promise<Pick<Quiz, 'external_id' | 'lesson_id'>[]> {
+    ): Promise<(Pick<Quiz, 'external_id' | 'lesson_id'> & { title?: string })[]> {
         const url = baseUrl || await this.getRandomQuizReplica();
         if (!url) return [];
-        const results: Pick<Quiz, 'external_id' | 'lesson_id'>[] = [];
+        const results: (Pick<Quiz, 'external_id' | 'lesson_id'> & { title?: string })[] = [];
         for (const lid of lessonIds) {
             try {
                 const resp = await apiService.get<any>(url, `/quizzes/?lesson_id=${encodeURIComponent(lid)}`);
@@ -224,6 +225,7 @@ class QuizService {
                 list.forEach(q => results.push({
                     external_id: q.external_id,
                     lesson_id: q.lesson_id || lid,
+                    title: q.title,
                 }));
             } catch (e) {
                 dwarn(`getQuizzesForLessons failed for lesson=${lid}`, e);

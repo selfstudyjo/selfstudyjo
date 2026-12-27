@@ -7,6 +7,21 @@ const dark = params.get('mode') !== 'light';
 const pal = dark ? { ink: '#e5e7eb', muted: '#9ca3af', accent: '#667eea', accent2: '#f472b6', accent3: '#22d3ee', surface: '#f8fafc', good: '#22c55e', bad: '#ef4444' }
   : { ink: '#1e293b', muted: '#475569', accent: '#1d4ed8', accent2: '#be185d', accent3: '#0e7490', surface: '#fff', good: '#059669', bad: '#dc2626' };
 const root = document.getElementById('g')!;
+/** ?film=1: every scene kind a lesson film can use (film.ts), one line each. */
+const FILM = `chat user: My jacket arrived with a torn sleeve ; claude: I am sorry. What is your order number? ; tool: get_order("A-1042") || A conversation with a tool call in it.
+flow Customer > DeskMate > Claude > Order tools > Answer || The request moves through the parts.
+loop Ask Claude > tool_use > Run the tool > Send result @ until end_turn || The agentic loop.
+stack System 12, Tools 18, History 50, Reply 14 / 100 @ Context window || Everything must fit.
+tokens Re|funds| take| five| working| days|. || One piece at a time.
+gate Request ? Deny rule ? Hook ? Ask a person ? Run ! 2 || The hook stops it.
+compare Workflow: fixed steps, cheap, easy to test / Agent: chooses steps, flexible, needs limits || Two designs.
+bars Opus 5.6 20, Sonnet 5.6 10, Haiku 5.5 0.5 @ dollars per million output tokens || Prices.
+code while True: ¦     r = client.messages.create(...) ¦     if r.stop_reason != "tool_use": ¦         break ¦     run_tools(r) || The loop in code.
+term $ claude -p "run the tests" ¦ Bash(pytest) denied ¦ $ claude -p "run the tests" --allowedTools "Bash" ¦ 12 passed || Say yes before the run.
+tree Coordinator > Reviews reader, Returns reader, Stock checker || Two directions.
+events message_start, content_block_start, content_block_delta, content_block_stop, message_delta, message_stop || The order of events.
+points Check stop_reason ; Parse the JSON ; Check the values || Three checks.
+big 401 @ Fix the key, do not retry || One status code.`;
 if (params.get('sheet')) {
   const c = document.createElement('canvas'); const cols = 24, cell = 120; const rows = Math.ceil(EDU_OBJECTS.length / cols);
   c.width = cols * cell; c.height = rows * cell;
@@ -16,7 +31,7 @@ if (params.get('sheet')) {
     g.at(x, y, 0.55, () => drawObject(g, o, 1.3, 0)); g.text(o.name.slice(0, 16), x, y + 50, { size: 10, weight: 600 }); });
   root.append(c);
 } else {
-  const samples = [
+  const samples = params.get('film') ? [{ title: 'Every film scene', blocks: [{ kind: 'code', language: 'animation', text: FILM }] }] : [
     { title: "Runbook: Orchestration - repairing a dbt incremental model", blocks: [
       { kind: "heading", text: "What this runbook is for" }, { kind: "paragraph", text: "Use this runbook when an incremental dbt model such as fct_orders has wrong or duplicated rows. It shows how to measure, fix and rebuild safely." },
       { kind: "heading", text: "Step 1 - Measure the damage" }, { kind: "paragraph", text: "Check the unique key and compare the model with its source for the affected dates before changing anything." },

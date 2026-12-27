@@ -335,6 +335,7 @@ const SYNONYMS: Record<string, string> = {
     'play-flask': 'flask',
     'play-ionic': 'ionic mobile app',
     'play-webdev': 'web developer workstation vscode',
+    'play-claude-studio': 'claude studio app connector artifact',
     'play-claude-api': 'claude api anthropic messages',
     'play-claude-code': 'claude code',
     'play-cowork': 'cowork',

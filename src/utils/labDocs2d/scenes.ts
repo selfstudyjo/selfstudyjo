@@ -36,6 +36,7 @@ export const TOOLS: Tool[] = [
     { id: 'mcp', name: 'Model Context Protocol', playground: 'play-mcp', color: '#d97757', words: ['mcp', 'model context protocol'] },
     { id: 'claudecode', name: 'Claude Code', playground: 'play-claude-code', color: '#d97757', words: ['claude code', 'claude.md', 'hooks', 'subagent'] },
     { id: 'cowork', name: 'Claude Cowork', playground: 'play-cowork', color: '#d97757', words: ['cowork'] },
+    { id: 'claudestudio', name: 'Claude Studio', playground: 'play-claude-studio', color: '#d97757', words: ['ccdv', 'deskmate', 'agent sdk', 'golden set', 'agentic loop'] },
     { id: 'claudeapi', name: 'Claude API', playground: 'play-claude-api', color: '#d97757', words: ['claude api', 'messages api', 'anthropic', 'tool use', 'prompt caching', 'bedrock', 'vertex'] },
     { id: 'agents', name: 'LLM agents', playground: 'play-agents', color: '#d97757', words: ['agent', 'agents', 'langgraph', 'crewai'] },
     { id: 'mlops', name: 'MLOps & MLflow', playground: 'play-mlops', color: '#0194e2', words: ['mlflow', 'mlops', 'model registry', 'experiment'] },

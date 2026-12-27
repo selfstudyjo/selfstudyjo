@@ -134,6 +134,12 @@
                   <span class="section-count">{{ lessons.length }}</span>
                 </div>
 
+                <!-- The course's own exams, by title. No questions travel here (see app 20's /assessment-titles/). -->
+                <div v-if="courseExams.length" class="course-exams">
+                  <span class="course-exams__label">{{ $t('Final exams') }}</span>
+                  <router-link v-for="exam in courseExams" :key="exam.external_id" class="course-exams__link"
+                               :to="{ path: '/exams', query: { q: exam.title } }">{{ $td(exam) }}</router-link>
+                </div>
                 <div class="lessons-list">
                   <div v-if="lessons.length === 0" class="empty-lessons">
                     <p>{{ $t('No lessons available for this course yet.') }}</p>
@@ -170,7 +176,8 @@
                           <span v-else :title="$t('Not available to you')">🔒 {{ $td(lesson) }}</span>
                         </h3>
                         <div class="lesson-badges">
-                          <div v-if="lesson.hasQuiz && isUserRegistered && mayUse('quizzes')" class="lesson-badge quiz-badge" @click="navigateToQuiz(lesson)">
+                          <template v-if="lesson.hasQuiz && isUserRegistered && mayUse('quizzes')">
+                          <div v-for="(quiz, at) in lesson.quizzes" :key="quiz.external_id" class="lesson-badge quiz-badge" :title="quiz.title" @click="navigateToQuiz(lesson, quiz)">
                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                               <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
                               <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
@@ -179,8 +186,9 @@
                               <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
                               <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
                             </svg>
-                            <span>{{ $t('Take Quiz') }}</span>
+                            <span>{{ (lesson.quizzes || []).length > 1 ? $t('Quiz {v0}', { v0: at + 1 }) : $t('Take Quiz') }}</span>
                           </div>
+                          </template>
 
                           <div v-if="lesson.hasHomework" class="lesson-badge homework-badge" @click="navigateToHomework(lesson)">
                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -480,6 +488,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { FlaskConical } from 'lucide-vue-next';
 import { courseService, type Course, type Lesson, type Comment, type Homework, type CourseRegistration } from '@/services/course.service';
 import { quizService, type Quiz } from '@/services/quiz.service';
+import { apiService } from '@/services/api';
 import { courseAccessService } from '@/services/courseAccess.service';
 import { canUse, OPEN_ACCESS, type CourseAccess, type CourseComponent } from '@/utils/courseAccess';
 import { runbookService, type Runbook } from '@/services/runbook.service';
@@ -511,7 +520,7 @@ courseAccessService.get(authStore.user?.id).then((a) => { courseAccess.value = a
 const course = ref<Course | null>(null);
 const lessons = ref<(Lesson & {
   hasQuiz: boolean;
-  quiz?: Quiz;
+  quizzes?: Quiz[];
   hasHomework: boolean;
   homeworkCount: number;
   runbook?: Runbook;
@@ -544,6 +553,7 @@ const handleResize = () => { windowWidth.value = window.innerWidth; };
 
 const courseReplicaBaseUrl = ref<string | null>(null);
 const quizReplicaBaseUrl = ref<string | null>(null);
+const courseExams = ref<{ external_id: string; title: string; course_id?: string }[]>([]);
 
 const allUsernames = ref<string[]>([]);
 const filteredUsernames = ref<string[]>([]);
@@ -682,8 +692,14 @@ const fetchCourseData = async () => {
     log('Course =', fetchedCourse);
     log('Lessons external_lesson_ids =', fetchedLessons.map(l => l.external_lesson_id));
 
+    // The exams of this course. A link row that fails to load is not drawn.
+    void apiService.get<any>(quizReplica, '/assessment-titles/').then((answer) => {
+      courseExams.value = ((answer?.exams || []) as any[]).filter(row => row.course_id === courseId)
+        .sort((a, b) => String(a.title).localeCompare(String(b.title), 'en', { numeric: true }));
+    }).catch(() => { courseExams.value = []; });
+
     // ---------- QUIZZES (with fallback to per-lesson) ----------
-    const quizzesByLessonId = new Map<string, Quiz>();
+    const quizzesByLessonId = new Map<string, Quiz[]>();
     try {
       let lightQuizzes = await quizService.getQuizzesForCourseLight(courseId, quizReplicaBaseUrl.value);
       log('Quizzes via course_id filter:', lightQuizzes.length);
@@ -698,7 +714,9 @@ const fetchCourseData = async () => {
 
       lightQuizzes.forEach(q => {
         if (q.lesson_id) {
-          quizzesByLessonId.set(q.lesson_id, { external_id: q.external_id, lesson_id: q.lesson_id } as Quiz);
+          const row = { external_id: q.external_id, lesson_id: q.lesson_id, title: q.title || '' } as Quiz;
+          quizzesByLessonId.set(q.lesson_id, [...(quizzesByLessonId.get(q.lesson_id) || []), row]
+            .sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true }) || a.external_id.localeCompare(b.external_id)));
         }
       });
       log('quizzesByLessonId keys:', Array.from(quizzesByLessonId.keys()));
@@ -761,12 +779,12 @@ const fetchCourseData = async () => {
 
     // ---------- Build final lessons array ----------
     lessons.value = fetchedLessons.map(lesson => {
-      const quiz = quizzesByLessonId.get(lesson.external_lesson_id);
+      const quizzes = quizzesByLessonId.get(lesson.external_lesson_id) || [];
       const lessonHomeworks = homeworksByLessonId.get(lesson.external_lesson_id) || [];
       return {
         ...lesson,
-        hasQuiz: !!quiz,
-        quiz,
+        hasQuiz: quizzes.length > 0,
+        quizzes,
         hasHomework: lessonHomeworks.length > 0,
         homeworkCount: lessonHomeworks.length,
         runbook: runbooksByLessonId.get(lesson.external_lesson_id)
@@ -982,13 +1000,12 @@ const deleteComment = async (commentId: string) => {
   }
 };
 
-const navigateToQuiz = (lesson: any) => {
-  if (!lesson.hasQuiz || !lesson.quiz) return;
-  try { sessionStorage.setItem(`quiz_${lesson.quiz.external_id}`, JSON.stringify(lesson.quiz)); } catch {}
+const navigateToQuiz = (lesson: any, quiz: Quiz) => {
+  try { sessionStorage.setItem(`quiz_${quiz.external_id}`, JSON.stringify(quiz)); } catch {}
   router.push({
     path: '/take-quiz',
     query: {
-      quizId: lesson.quiz.external_id,
+      quizId: quiz.external_id,
       lessonId: lesson.external_lesson_id,
       courseId: course.value?.external_course_id
     }

@@ -608,6 +608,8 @@ const FAMILY_LABELS: Record<string, string> = {
     // and a server rather than anybody's product.
     mcp: 'Model Context Protocol',
     claudecode: 'Claude Code',
+    // The Claude app, its MCP connectors and the developer Console.
+    claudeapp: 'Claude',
     cowork: 'Claude Cowork',
     // The AI engineering platform, agent orchestration, and the management
     // simulation. Three families rather than one `ai` family, because a lab

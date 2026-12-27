@@ -20,6 +20,7 @@ export default defineConfig({
   root: __dirname,
   base: './',
   plugins: [vue()],
+  envDir: root, // the live AI, for the skins that ask it (Claude)
   resolve: { alias: [{ find: '@', replacement: path.resolve(root, 'src') }] },
   build: { outDir: path.resolve(__dirname, 'dist'), emptyOutDir: true },
   server: { host: '127.0.0.1' },

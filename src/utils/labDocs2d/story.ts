@@ -19,6 +19,7 @@
  * Plain module; deterministic for a given page.
  */
 import { Gfx, W, H, ease, withAlpha, fit, type Beat, type Explainer, type Frame } from './explainers';
+import { buildFilm } from './film';
 import { EDU_BY_ID, findObjects, mentioned, drawObject, type EduObject } from './eduObjects';
 import { toolFor, codeKind, drawTerminal, drawSql, drawEditor, drawPortal, drawBoard, drawDialog, type Tool } from './scenes';
 
@@ -69,7 +70,13 @@ function fallbackObjects(title: string): EduObject[] {
     return pick(['people:student', 'people:document', 'code:function']);
 }
 
+/** The fence a lesson's film is written in (film.ts). */
+export const isFilm = (b: { kind: string; language?: string }) => b.kind === 'code' && b.language === 'animation';
+
 export function buildStory(src: StorySource): Story {
+    const film = src.blocks?.find(isFilm);
+    const authored = film ? buildFilm(clean(src.title || ''), film.text || '') : null;
+    if (authored) return { ...authored, tool: toolFor(`${src.title} ${(src.blocks || []).map((b) => b.text || '').join(' ')}`) };
     const title = clean(src.title || '');
     const max = src.max || MAX_BEATS;
     const blocks: StoryBlock[] = src.blocks ? [...src.blocks] : [];
