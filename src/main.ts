@@ -40,6 +40,8 @@ import './assets/css/rtl.css'
 import { bootstrapTheme } from './theme/apply'
 import { bootstrapLocale } from './i18n/apply'
 import { i18n, initLocale } from './i18n/runtime'
+import { installActivity } from './composables/useActivity'
+import { useAuthStore } from './store/auth'
 
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
@@ -86,6 +88,7 @@ const pinia = createPinia()
 app.use(pinia)
 app.use(i18n)
 app.use(router)
+installActivity(router, () => String(useAuthStore().user?.id || ''))
 
 // Brings the reactive locale into line with what `bootstrapLocale()` already
 // wrote onto the document, rather than applying it a second time.

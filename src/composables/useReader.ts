@@ -96,6 +96,11 @@ let turn = 0;
 
 let keepAlive: ReturnType<typeof setInterval> | null = null;
 let watchdog: ReturnType<typeof setTimeout> | null = null;
+/** Held while it speaks: Chrome may garbage-collect an utterance nobody refers to, and then
+ *  neither speaks the rest nor fires `onend`. */
+let speakingNow: SpeechSynthesisUtterance | null = null;
+/** When the engine was last cancelled. Speaking in the same instant is silently dropped by Chrome. */
+let cancelledAt = 0;
 
 /**
  * Web Audio, shared for the life of the tab.
@@ -257,6 +262,8 @@ function clearTimers(): void {
 function cancelSpeech(): void {
     clearTimers();
     audio.stop();
+    speakingNow = null;
+    cancelledAt = Date.now();
     try { window.speechSynthesis?.cancel(); } catch { /* no engine here */ }
 }
 
@@ -279,10 +286,18 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
         // settles -- which is what took the Job Interview room down and is why
         // that file, this one and `AssistantDock` all order declarations first.
         let settled = false;
+        // THIS utterance's own timers. A cancelled utterance reports its end a moment
+        // LATER, when the next one is already speaking: clearing the shared timers then
+        // left the new one with no watchdog, and pressing Play after Pause went silent.
+        let mineAlive: ReturnType<typeof setInterval> | null = null;
+        let mineDog: ReturnType<typeof setTimeout> | null = null;
         const finish = () => {
             if (settled) return;
             settled = true;
-            clearTimers();
+            if (mineAlive) clearInterval(mineAlive);
+            if (mineDog) clearTimeout(mineDog);
+            if (keepAlive === mineAlive) keepAlive = null;
+            if (watchdog === mineDog) watchdog = null;
             resolve();
         };
 
@@ -311,7 +326,7 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
         // it is still playing. The pause/resume pair is the documented
         // workaround; the watchdog is sized to the text because "should" is not
         // a guarantee and the cost of being wrong is a dead reader.
-        keepAlive = setInterval(() => {
+        mineAlive = keepAlive = setInterval(() => {
             try {
                 window.speechSynthesis.pause();
                 window.speechSynthesis.resume();
@@ -321,14 +336,21 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
         }, 9000);
 
         const budget = estimateDurationMs(passage.text, passage.lang, rate.value);
-        watchdog = setTimeout(finish, Math.max(8000, budget * 2 + 6000));
+        mineDog = watchdog = setTimeout(finish, Math.max(8000, budget * 2 + 6000));
 
-        try {
-            window.speechSynthesis.speak(utterance);
-        } catch {
-            finish();
-        }
-        if (mine !== turn) finish();
+        const speak = () => {
+            if (mine !== turn) { finish(); return; }
+            try {
+                speakingNow = utterance;
+                // an engine left paused accepts speak() and says nothing
+                window.speechSynthesis.resume();
+                window.speechSynthesis.speak(utterance);
+            } catch {
+                finish();
+            }
+        };
+        const since = Date.now() - cancelledAt;
+        if (since < 120) setTimeout(speak, 120 - since); else speak();
     });
 }
 
@@ -456,7 +478,7 @@ function finishRead(): void {
  * no error, no event, a section that reads in complete silence. `prime()` is
  * the unlock, and it is the first thing this does for that reason.
  */
-async function read(id: string, next: ReadingPlan): Promise<void> {
+async function read(id: string, next: ReadingPlan, from = 0): Promise<void> {
     cancelSpeech();
     turn++;
     const mine = turn;
@@ -474,13 +496,15 @@ async function read(id: string, next: ReadingPlan): Promise<void> {
     plan = next;
     section.value = id;
     markReading(true);
-    index.value = 0;
+    // `from`: play again after a stop, or a jump to a step, carries on from there
+    const first = Math.max(0, Math.min(from, next.passages.length - 1));
+    index.value = first;
     total.value = next.passages.length;
     state.value = 'loading';
 
     await probe(next.languages);
     if (mine !== turn) return;
-    await run(mine, 0);
+    await run(mine, first);
 }
 
 /** Stop and forget. Safe to call when nothing is reading. */

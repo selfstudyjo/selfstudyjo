@@ -26,6 +26,8 @@
  * whatever it had. A lab where the tools work and the tick marks are stale is
  * usable; one that shows an error card instead of the console is not.
  */
+import type { PlaygroundActions } from '@/utils/playgroundActions';
+import { note } from '@/composables/useActivity';
 import { apiService } from './api';
 import { serviceRegistry } from './config';
 import type { FileExport } from '@/utils/zipArchive';
@@ -300,6 +302,41 @@ class LabsService {
         return this.playgroundInflight;
     }
 
+    private actionCache = new Map<string, Promise<PlaygroundActions | null>>();
+
+    /** What can be done in one playground, proved line by line (app 11). Null when it has no list. */
+    getPlaygroundActions(id: string): Promise<PlaygroundActions | null> {
+        const known = this.actionCache.get(id);
+        if (known) return known;
+        const job = (async () => {
+            const replica = await this.catalogueReplica();
+            if (!replica) return null;
+            try {
+                const got = await apiService.get<PlaygroundActions>(replica, `/api/labs/playgrounds/${encodeURIComponent(id)}/actions/`);
+                return Array.isArray(got?.tasks) ? got : null;
+            } catch { return null; }
+        })();
+        this.actionCache.set(id, job);
+        void job.then(got => { if (!got) this.actionCache.delete(id); });
+        return job;
+    }
+
+    /**
+     * Would these lines work in THIS student's playground? They run on a throwaway copy.
+     * Null when the service could not answer, which is not the same as "no".
+     */
+    async rehearse(username: string, labId: string, steps: Array<{ tool: string; command: string }>):
+            Promise<{ ok: boolean | null; steps: Array<{ valid: boolean | null; error: string }> } | null> {
+        const replica = await this.replicaFor(username);
+        if (!replica) return null;
+        try {
+            const got = await apiService.post<{ ok: boolean | null; steps: Array<{ valid: boolean | null; error: string }> }>(
+                replica, `/api/lab-tools/${encodeURIComponent(labId)}/rehearse/${encodeURIComponent(username)}/`, { steps });
+            this.remember(username, got);
+            return Array.isArray(got?.steps) ? got : null;
+        } catch { return null; }
+    }
+
     async getTools(): Promise<LabTool[]> {
         const replica = await this.catalogueReplica();
         if (!replica) return [];
@@ -437,6 +474,9 @@ class LabsService {
                 `/api/lab-tools/${encodeURIComponent(labId)}/${encodeURIComponent(toolId)}/${encodeURIComponent(username)}/`,
                 payload);
             this.remember(username, result);
+            const line = String(payload.command || payload.query || '').trim();
+            // the learner's own commands, for the assistant ("why did that fail?"); never an assessment's
+            if (line && !labId.endsWith('--assess')) note({ kind: 'command', text: `"${line.split('\n')[0]}"`, ok: result?.ok !== false, to: labId.startsWith('play-') ? `/playground/${labId}` : `/lab/${labId}` });
             return result;
         } catch (error: any) {
             return { ok: false, error: this.explain(error, 'That could not be run') };

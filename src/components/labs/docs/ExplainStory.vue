@@ -1,5 +1,5 @@
 <template>
-  <section class="exs" :class="{ 'is-open': open }">
+  <section ref="root" class="exs" :class="{ 'is-open': open, 'is-full': fs.active.value, 'is-overlay': fs.active.value && !fs.native.value }">
     <div class="exs__bar">
       <span class="exs__title">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-6l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm6 3.5v6l5-3-5-3Z" /></svg>
@@ -15,12 +15,17 @@
           {{ voiceOn && mode === 'example' ? $t('Stop voice') : $t('Watch a practical example') }}
         </button>
         <button v-if="!open" type="button" class="exs__btn" @click="watch('story')">{{ $t('Watch') }}</button>
-        <button v-else type="button" class="exs__btn exs__btn--ghost" :aria-label="$t('Close')" @click="close">✕</button>
+        <button v-if="open" type="button" class="exs__btn exs__btn--ghost" :aria-pressed="fs.active.value"
+                :aria-label="fs.active.value ? $t('Exit full screen') : $t('Full screen')" :title="fs.active.value ? $t('Exit full screen') : $t('Full screen')" @click="fs.toggle()">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+            :d="fs.active.value ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'" /></svg>
+        </button>
+        <button v-if="open" type="button" class="exs__btn exs__btn--ghost" :aria-label="$t('Close')" @click="close">✕</button>
       </span>
     </div>
     <div v-if="open" class="exs__body">
       <div ref="stage" class="exs__stage" dir="ltr">
-        <canvas ref="canvas" class="exs__canvas" :style="{ aspectRatio: stageW + ' / ' + H }" role="img" :aria-label="caption" />
+        <canvas ref="canvas" class="exs__canvas" :style="{ aspectRatio: stageW + ' / ' + H, '--exs-ar': stageW / H }" role="img" :aria-label="caption" />
       </div>
       <p class="exs__caption" dir="auto" aria-live="polite">{{ caption }}</p>
       <div class="exs__controls">
@@ -63,7 +68,7 @@
  * cached; a failure keeps the English (an English sentence in an English voice,
  * never English words in another language's voice).
  */
-import { computed, onBeforeUnmount, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
 import { Gfx, H, W, locate, beatStart, type Explainer } from '@/utils/labDocs2d/explainers';
 import { buildStory } from '@/utils/labDocs2d/story';
 import { buildExample, NARROW, type PracticalExample } from '@/utils/labDocs2d/example';
@@ -71,15 +76,23 @@ import type { StoryBlock } from '@/utils/labDocs2d/storyBlocks';
 import type { Tool } from '@/utils/labDocs2d/scenes';
 import { themePalette } from './themePalette';
 import { useReader } from '@/composables/useReader';
+import { useFullscreen } from '@/composables/useFullscreen';
 import { plain, detectLang, emptyPlan, type ReadingPlan, type ReaderLang } from '@/utils/reader';
 import { localeId, t } from '@/i18n/runtime';
 import { languagesService } from '@/services/languages.service';
+import { note as noteActivity } from '@/composables/useActivity';
 
 const props = defineProps<{ id: string; title: string; text?: string; steps?: string[]; blocks?: StoryBlock[];
-  example?: string; ask?: string; heading?: string; translate?: boolean }>();
+  example?: string; ask?: string; heading?: string; translate?: boolean;
+  /** Start by itself, with the voice: the assistant opens an example the student chose. */
+  autoplay?: 'story' | 'example' }>();
+const emit = defineEmits<{ (e: 'done'): void }>();
 const source = () => ({ title: props.title, text: props.text || '', steps: props.steps, blocks: props.blocks, example: props.example, ask: props.ask });
 
 const reader = useReader();
+const root = ref<HTMLElement | null>(null);
+/** The whole player goes full screen, controls and caption included. */
+const fs = useFullscreen(root);
 const open = ref(false);
 const playing = ref(false);
 const beat = ref(0);
@@ -119,6 +132,8 @@ const beats = () => story.value?.beats || [];
 const caption = computed(() => (captions.value?.[beat.value]) || story.value?.beats[beat.value]?.caption || '');
 /** The reader pressed something that ends the voice, as opposed to it finishing or failing. */
 let asked = false;
+/** This show was started WITH the voice, so Play after a pause or a stop brings the voice back. */
+let withVoice = false;
 const hush = () => { asked = true; reader.stop(); };
 const running = computed(() => (voiceOn.value ? reader.state.value !== 'paused' : playing.value));
 const voiceOn = computed(() => reader.isReading(readId.value) && reader.state.value !== 'idle');
@@ -187,7 +202,8 @@ function resize() {
   const logical = mode.value === 'example' && w < 600 ? NARROW : W;
   stageW.value = logical;
   if (mode.value === 'example') (story.value as PracticalExample | null)?.setWidth(logical);
-  el.width = Math.round(w * dpr); el.height = Math.round(w * (H / logical) * dpr);
+  const px = Math.min(Math.round(w * dpr), 1920);   // a 4K screen must not mean a 4K canvas
+  el.width = px; el.height = Math.round(px * (H / logical));
   draw();
 }
 
@@ -197,6 +213,7 @@ function release() {
 }
 
 async function show() {
+  if (!open.value) noteActivity({ kind: 'watch', text: `${mode.value === 'example' ? 'the practical example of' : 'the animated lesson'} "${props.title}"`, to: window.location.pathname });
   open.value = true;
   await nextTick();
   release();   // the canvas is a new element each time the panel opens
@@ -210,6 +227,7 @@ async function show() {
 }
 
 async function watch(m: Mode) {
+  withVoice = false;
   load(m);
   await show();
   playing.value = !reduced;
@@ -217,21 +235,26 @@ async function watch(m: Mode) {
 }
 
 function close() {
+  if (fs.active.value) void fs.exit();
   if (voiceOn.value) hush();
   playing.value = false; stopLoop(); release(); open.value = false;
 }
 
 function toggle() {
-  if (voiceOn.value) { reader.toggle(); return; }
+  if (voiceOn.value) {
+    if (reader.state.value === 'paused') { reader.resume(); playing.value = true; start(); } else reader.pause();
+    return;
+  }
+  if (withVoice) { void speakFrom(time >= length() - 0.01 ? 0 : beat.value); return; }
   playing.value = !playing.value;
   if (playing.value && time >= length() - 0.01) { time = 0; beat.value = 0; }
   if (playing.value) start(); else stopLoop();
 }
 
 function jump(i: number) {
+  if (voiceOn.value) { void speakFrom(i); return; }   // the voice moves to the step, it does not stop
   beat.value = i;
   time = beatStart(beats(), i) + 0.01;
-  if (voiceOn.value) hush();
   draw();
 }
 function step(d: number) { jump(Math.max(0, Math.min(beats().length - 1, beat.value + d))); }
@@ -253,9 +276,22 @@ async function localised(lines: string[]): Promise<string[]> {
   }
 }
 
+/** Read the show aloud from one step. Called inside a click: the reader primes audio there. */
+async function speakFrom(i: number) {
+  const said = captions.value || beats().map((b) => b.caption);
+  const fallback = (localeId.value || 'en') as ReaderLang;
+  const passages = said.map((s) => ({ text: plain(s), lang: detectLang(s, fallback) }));
+  const plan: ReadingPlan = { passages, skippedCode: 0, languages: Array.from(new Set(passages.map((p) => p.lang))),
+                              chars: passages.reduce((n, p) => n + p.text.length, 0) };
+  beat.value = i; time = beatStart(beats(), i) + 0.001;
+  playing.value = true; start();
+  await reader.read(readId.value, plan, i);
+}
+
 /** Must run from the click: the reader primes audio inside the gesture. */
 async function playWithVoice(m: Mode) {
   if (voiceOn.value) { const same = mode.value === m; hush(); if (same) return; }
+  withVoice = true;
   load(m);
   const id = readId.value;
   const lines = beats().map((b) => b.caption);
@@ -267,12 +303,7 @@ async function playWithVoice(m: Mode) {
   const said = await localised(lines);
   if (mode.value !== m || !open.value) return;   // closed, or the other show was pressed meanwhile
   captions.value = said === lines ? null : said;
-  const fallback = (localeId.value || 'en') as ReaderLang;
-  const passages = said.map((s) => ({ text: plain(s), lang: detectLang(s, fallback) }));
-  const plan: ReadingPlan = { passages, skippedCode: 0, languages: Array.from(new Set(passages.map((p) => p.lang))),
-                              chars: passages.reduce((n, p) => n + p.text.length, 0) };
-  beat.value = 0; time = 0;
-  await reader.read(id, plan);
+  await speakFrom(0);
 }
 
 // the picture follows the voice
@@ -287,10 +318,11 @@ vwatch(voiceOn, (on, was) => {
   const done = beat.value >= beats().length - 1, byReader = asked;
   asked = false;
   if (!done && !byReader) { start(); return; }
-  if (done && !byReader) time = length() - 0.001;
+  if (done && !byReader) { time = length() - 0.001; emit('done'); }
   playing.value = false; stopLoop(); draw();
 });
 
+onMounted(() => { if (props.autoplay) void playWithVoice(props.autoplay); });
 onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop(); });
 </script>
 
@@ -319,6 +351,13 @@ onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop();
 .exs__count { font-variant-numeric: tabular-nums; color: var(--sfs-text-muted, inherit); direction: ltr; unicode-bidi: isolate; }
 .exs__live { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.6rem; }
 .exs__try { display: inline-block; margin-top: 0.5rem; font-weight: 700; color: var(--sfs-accent-text, #667eea); }
+/* full screen: the picture takes the room, the caption and controls stay on screen */
+.exs.is-full { display: flex; flex-direction: column; margin: 0; border: 0; border-radius: 0; width: 100%; height: 100%; background: var(--sfs-space, #0b1020); overflow: auto; }
+.exs.is-overlay { position: fixed; inset: 0; z-index: 2147483000; height: 100dvh; }
+.exs.is-full .exs__body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.exs.is-full .exs__stage { display: grid; justify-items: center; }
+.exs.is-full .exs__canvas { width: min(100%, calc((100dvh - 15.5rem) * var(--exs-ar, 2.18))); min-width: min(100%, 16rem); }
+.exs.is-full .exs__caption { text-align: center; font-size: clamp(1.02rem, 1.6vw, 1.7rem); min-height: 2.9em; }
 .exs__note { margin: 0.4rem 0 0; font-size: 0.85rem; color: var(--sfs-text-muted, inherit); }
 @media (max-width: 560px) { .exs__caption { font-size: 0.95rem; } }
 </style>

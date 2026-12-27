@@ -50,6 +50,7 @@ import { labsService } from './labs.service';
 import { runbookService } from './runbook.service';
 import { subscriptionService } from './subscription.service';
 import { aiLanguage, aiLanguageHeaders, td } from '@/i18n/runtime';
+import { LOCALES } from '@/i18n/locales';
 import {
     bestAttempts, emptySnapshot,
     type Attempt, type CatalogueEntry, type SnapshotSection, type StudentSnapshot,
@@ -166,7 +167,23 @@ class AssistantService {
         }
     }
 
-    async ask(turns: ChatTurn[], maxTokens = 1800, fast = true, temperature = 0.25): Promise<string> {
+    /**
+     * Short lines in another language, same length and order; [] when that could not be done.
+     * A JSON array, because the translate endpoint gives several lines back as one.
+     */
+    async translateLines(lines: string[], to: string): Promise<string[]> {
+        const name = LOCALES.find(l => l.id === to)?.aiName || to;
+        const raw = await this.ask([
+            { role: 'system', content: `You translate for a technical learning site. Translate every string of the JSON array into ${name}. `
+                + 'Keep commands, product names and numbers as they are. Answer with ONLY a JSON array of the same length and order.' },
+            { role: 'user', content: JSON.stringify(lines) }], 1400, true, 0.1, to).catch(() => '');
+        try {
+            const out = JSON.parse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1));
+            return Array.isArray(out) && out.length === lines.length && out.every(x => typeof x === 'string' && x.trim()) ? out.map(x => x.trim()) : [];
+        } catch { return []; }
+    }
+
+    async ask(turns: ChatTurn[], maxTokens = 1800, fast = true, temperature = 0.25, lang?: string): Promise<string> {
         const base = await this.aiBase();
         const response = await apiService.post<{
             choices?: Array<{ message?: { content?: string } }>;
@@ -176,7 +193,7 @@ class AssistantService {
             max_tokens: maxTokens,   // 1800: room for a visual lesson; the fast path asks for ~600
             // app 27: one low-latency Groq call first (~1 s), the full chain only if it fails
             fast,
-        }, aiLanguageHeaders());
+        }, lang ? { 'X-SFS-Language': lang } : aiLanguageHeaders());
         return response?.choices?.[0]?.message?.content || '';
     }
 

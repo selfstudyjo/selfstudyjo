@@ -192,6 +192,12 @@ export class UiDriver {
     }
 
     /** Run one step. Answers false when the thing to act on was not found (the caller says so and moves on). */
+    /** Until nothing visible is still "Running..." - a real person reads the answer before typing on. */
+    private async settled(r: HTMLElement): Promise<void> {
+        const busy = () => Array.from(r.querySelectorAll<HTMLElement>('[data-busy]')).some(visible);
+        for (let i = 0; i < 80 && busy() && this.hooks.alive(); i++) await sleep(250);
+    }
+
     async step(st: DriveStep): Promise<boolean> {
         const r = this.root();
         if (!r || !this.hooks.alive()) return false;
@@ -242,7 +248,9 @@ export class UiDriver {
                 // A console inside a <form> runs on SUBMIT; a synthetic Enter never triggers
                 // the browser's implicit submission, so ask the form directly.
                 if (input.form) input.form.requestSubmit(); else this.pressEnter(input);
-                await sleep(1300);
+                await sleep(500);
+                await this.settled(r);       // the RESULT first, then the next line
+                await sleep(500);
                 break;
             }
             case 'write': ok = await this.writeCode(st.text); break;

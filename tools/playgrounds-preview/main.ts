@@ -16,12 +16,14 @@ import '@/assets/css/tour.css';
 import '@/assets/css/assistant.css';
 import '@/assets/css/rtl.css';
 import { THEMES, applyTheme } from '@/theme/apply';
-import { i18n, setLocale } from '@/i18n/runtime';
+import { i18n, initLocale } from '@/i18n/runtime';
 import type { LocaleId } from '@/i18n/locales';
 
 const params = new URLSearchParams(location.search);
 applyTheme(THEMES.find(t => t.id === params.get('theme')) ?? THEMES[0]);
-setLocale((params.get('lang') || 'en') as LocaleId);
+// stored first, then read as the site does: setLocale RELOADS the page on a change, for ever here
+try { localStorage.setItem('sfs-locale', (params.get('lang') || 'en') as LocaleId); } catch { /* fine */ }
+await initLocale();
 try { sessionStorage.removeItem('sfs-playgrounds'); } catch { /* fresh list each load */ }
 
 const router = createRouter({

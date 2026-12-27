@@ -85,7 +85,7 @@
         <span v-if="line.kind === 'cmd'" class="sl-console__prompt">{{ line.at || prompt }}</span><span
         >{{ line.text }}</span>
       </div>
-      <div v-if="busy" class="sl-console__line sl-console__line--note">
+      <div data-busy v-if="busy" class="sl-console__line sl-console__line--note">
         {{ $t('Running...') }}
       </div>
       <!-- Type-ahead, as a real terminal has it: lines entered while a command

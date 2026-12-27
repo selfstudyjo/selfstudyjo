@@ -12,20 +12,26 @@
   -->
   <section v-if="show.kind !== 'page'" class="sfs-bot-stage" :dir="dir" :aria-label="show.title">
     <header class="sfs-bot-stage__head">
-      <span class="sfs-bot-stage__badge">{{ show.kind === 'lesson' ? $t('Lesson') : $t('Noor is operating this') }}</span>
+      <span class="sfs-bot-stage__badge">{{ show.kind === 'lesson' ? $t('Lesson') : show.kind === 'example' ? $t('Practical example') : $t('Noor is operating this') }}</span>
       <h3 class="sfs-bot-stage__title">{{ show.title }}</h3>
       <span class="sfs-bot-stage__spacer" />
-      <button v-if="show.kind !== 'lesson' && !running" type="button" class="sfs-bot-stage__btn" @click="replay">
+      <button v-if="show.kind !== 'lesson' && show.kind !== 'example' && !running" type="button" class="sfs-bot-stage__btn" @click="replay">
         <RotateCcw :size="16" /> {{ $t('Replay') }}</button>
       <button v-if="running" type="button" class="sfs-bot-stage__btn" @click="stopRun">
         <Square :size="16" /> {{ $t('Stop') }}</button>
       <button v-if="show.kind === 'playground' && show.script?.playground" type="button" class="sfs-bot-stage__btn" @click="openMyself">
         <ExternalLink :size="16" /> {{ $t('Open it myself') }}</button>
+      <router-link v-if="show.kind === 'example'" class="sfs-bot-stage__btn" :to="show.to"><ExternalLink :size="16" /> {{ $t('Open the full page') }}</router-link>
       <button type="button" class="sfs-bot-stage__btn sfs-bot-stage__btn--close" :aria-label="$t('Close')" :title="$t('Close')" @click="$emit('close')"><X :size="18" /></button>
     </header>
 
     <div ref="bodyEl" class="sfs-bot-stage__body">
       <TeachBoard v-if="show.kind === 'lesson' && show.lesson" :lesson="show.lesson" :speak="speak" :dir="dir" :autoplay="autoplay" @done="$emit('done')" />
+
+      <!-- our own lesson, runbook or lab, solved step by step in the animated player -->
+      <div v-else-if="show.kind === 'example'" class="sfs-bot-stage__example">
+        <ExplainStory :id="'assistant-' + show.to" :key="show.to" :title="show.title" :blocks="show.blocks" :heading="$t('Practical example')" autoplay="example" @done="$emit('done')" />
+      </div>
 
       <template v-else-if="show.kind === 'playground'">
         <LabWorkspace v-if="canUseLabs && show.script?.playground" :key="show.script.playground + ':' + nonce"
@@ -44,7 +50,7 @@
       </div>
 
       <!-- the shield: she operates, the student watches -->
-      <div v-if="show.kind !== 'lesson'" class="sfs-bot-stage__shield" aria-hidden="true" />
+      <div v-if="show.kind !== 'lesson' && show.kind !== 'example'" class="sfs-bot-stage__shield" aria-hidden="true" />
     </div>
     <p v-if="status" class="sfs-bot-stage__status" role="status">{{ status }}</p>
   </section>
@@ -61,23 +67,28 @@ import { useRouter } from 'vue-router';
 import { ExternalLink, Lock, RotateCcw, Square, X } from 'lucide-vue-next';
 import TeachBoard from './TeachBoard.vue';
 import type { Lesson } from '@/utils/teachLesson';
+import type { StoryBlock } from '@/utils/labDocs2d/storyBlocks';
 import type { DriveScript, DriveStep } from '@/utils/realDemos';
 import { UiDriver, findByText, screenSnapshot } from '@/utils/uiDriver';
 import { useAuthStore } from '@/store/auth';
 import { t } from '@/i18n/runtime';
 import '@/assets/css/netsim.css';
 
+const ExplainStory = defineAsyncComponent(() => import('@/components/labs/docs/ExplainStory.vue'));
 const LabWorkspace = defineAsyncComponent(() => import('@/views/LabWorkspace.vue'));
 const DevicePalette = defineAsyncComponent(() => import('@/components/netsim/DevicePalette.vue'));
 const NetworkCanvas = defineAsyncComponent(() => import('@/components/netsim/NetworkCanvas.vue'));
 
 export type StageShow =
     | { kind: 'lesson'; title: string; lesson: Lesson; script?: undefined }
+    | { kind: 'example'; title: string; to: string; blocks: StoryBlock[]; script?: undefined; lesson?: undefined }
     | { kind: 'playground' | 'netsim' | 'page'; title: string; script: DriveScript; lesson?: undefined };
 
 export type Plan = { say: string; step: DriveStep | null; done: boolean } | null;
 export type Planner = (goal: string, screen: string, history: string[]) => Promise<Plan>;
-const props = defineProps<{ show: StageShow; speak: (text: string) => Promise<void>; dir?: string; autoplay?: boolean; planner?: Planner }>();
+const props = defineProps<{ show: StageShow; speak: (text: string) => Promise<void>; dir?: string; autoplay?: boolean; planner?: Planner;
+    /** Asked before anything is typed: would this line work here? `why` tells the planner what to change. */
+    vet?: (step: DriveStep) => Promise<{ ok: boolean; why: string }> }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'done'): void }>();
 
 const authStore = useAuthStore();
@@ -117,7 +128,7 @@ function driverRoot(): HTMLElement | null {
 }
 
 async function runScript() {
-    if (props.show.kind === 'lesson') return;
+    if (props.show.kind === 'lesson' || props.show.kind === 'example') return;
     const script = props.show.script;
     const mine = ++run;
     running.value = true;
@@ -143,6 +154,11 @@ async function runScript() {
         let missed = 0;
         for (const st of script.steps) {
             if (mine !== run) return;
+            // a line a model wrote is checked first; one that would fail is left out, never typed
+            if (!script.proven && props.vet) {
+                const v = await props.vet(st);
+                if (!v.ok) { console.info('[stage] left out', JSON.stringify(st).slice(0, 120), v.why); continue; }
+            }
             const ok = await driver.step(st);
             if (!ok) { missed++; console.info('[stage] could not show', JSON.stringify(st).slice(0, 120)); }
         }
@@ -159,7 +175,7 @@ async function runScript() {
  */
 async function runAgent(goal: string, driver: UiDriver, mine: number): Promise<boolean> {
     const history: string[] = [];
-    let failures = 0, planned = 0, lastWrite = false, ranAfterWrite = true;
+    let failures = 0, planned = 0, refused = 0, lastWrite = false, ranAfterWrite = true;
     let planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
     for (let turn = 0; turn < 18 && mine === run; turn++) {
         const plan = await planP.catch(() => null);
@@ -176,6 +192,19 @@ async function runAgent(goal: string, driver: UiDriver, mine: number): Promise<b
             history.push(`REFUSED ${JSON.stringify(plan.step).slice(0, 120)} - already tried ${tries} times without effect. Do something different, or finish with a summary.`);
             planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
             continue;
+        }
+        // WOULD IT WORK HERE? Checked before she says or types it. A refusal goes back to the
+        // planner with the reason, so she corrects herself instead of showing an error.
+        if (plan.step && props.vet) {
+            const v = await props.vet(plan.step);
+            if (mine !== run) return true;
+            if (!v.ok) {
+                console.info('[stage] refused', JSON.stringify(plan.step).slice(0, 120), v.why.slice(0, 160));
+                if (++refused > 4) return false;
+                history.push(`REFUSED ${JSON.stringify(plan.step).slice(0, 160)} - it would fail here: ${v.why.slice(0, 260)}. Use a command from the list.`);
+                planP = props.planner!(goal, screenSnapshot(driverRoot()), history);
+                continue;
+            }
         }
         const speech = plan.say ? props.speak(plan.say) : Promise.resolve();
         if (plan.step) {

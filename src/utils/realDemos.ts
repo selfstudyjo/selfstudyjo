@@ -47,6 +47,8 @@ export interface DriveScript {
     goal?: string;
     /** Screen-grounded mode only: what runs if the planner cannot answer (the playground's own verified steps). */
     fallback?: DriveStep[];
+    /** Every line was rehearsed in this student's playground: nothing is checked again while it plays. */
+    proven?: boolean;
 }
 
 export const MAX_DRIVE_STEPS = 30;

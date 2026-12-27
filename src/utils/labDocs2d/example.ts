@@ -189,7 +189,7 @@ export function buildExample(src: StorySource, words: ExampleWords = ENGLISH): P
             // an untagged block of plain commands after a terminal step is more of the same terminal
             if (last?.code.win === 'terminal' && !b.language && code.win === 'editor' && code.raw.split('\n').every((l) => !l.trim() || /^(#|[a-z][\w./-]*(\s+[^=({]|$))/.test(l))) { code.win = 'terminal'; code.file = ''; }
             // two listings under one heading are two steps: the second is named by its own sentence
-            jobs.push({ code, lead: said || heading || title, label: heading && !jobs.some((j) => j.label === heading) ? heading : said || heading || title, at: blocks.indexOf(b) });
+            jobs.push({ code, lead: said || heading || title, label: heading && !jobs.some((j) => j.label === heading) ? heading : said || code.raw.split('\n').find((l) => l.trim() && !/^\s*#/.test(l))?.trim() || heading || title, at: blocks.indexOf(b) });
             gap = 0; said = '';
         }
     }

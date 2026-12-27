@@ -34,6 +34,9 @@ import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
 import { isPersonal, memoryKey, recall, remember } from '../../src/utils/assistantMemory';
+import { buildChoices, pickChoice } from '../../src/utils/assistantChoices';
+import { activityPrompt, asksActivity, logActivity, readActivity, resumeLinks } from '../../src/utils/activityLog';
+import { actionsPrompt, knownCommand, matchTask, taskScript, type PlaygroundActions } from '../../src/utils/playgroundActions';
 import { solveProblem } from '../../src/utils/skills/solver';
 import { partialElement, tipAt, durationOf } from '../../src/utils/penAnimation';
 import { route, formulaSketch, SKILL_LIST, FORMULA_LIST, matchFormula, skillPrompt, skillsPackage } from '../../src/utils/skills/router';
@@ -1308,6 +1311,53 @@ section('Every playground (matchPlayground / genericScript)');
     const txt = { element_id: 't', kind: 'text', z: 1, data: { x: 0, y: 0, text: 'x = 4', fontSize: 40 } } as any;
     check('text is written letter by letter', partialElement(txt, 0.4)!.data.text === 'x =' || partialElement(txt, 0.4)!.data.text === 'x ');
     check('longer strokes take longer, but never forever', durationOf(box) > durationOf(line) && durationOf({ ...txt, data: { ...txt.data, text: 'a'.repeat(500) } }) <= 2600);
+}
+
+
+{ // THE ACTION LIST, THE CHOICES AND THE ACTIVITY LOG
+    const dirA = resolve(process.cwd(), '../selfstudyuserlab/utils/labs/actions');
+    const load = (id: string): PlaygroundActions | null => { try { return JSON.parse(readFileSync(`${dirA}/${id}.json`, 'utf8')); } catch { return null; } };
+    const aws = load('play-aws'), docker = load('play-docker'), k8s = load('play-kubernetes');
+    if (!aws || !docker || !k8s) console.log('  skip  the action lists (selfstudyuserlab is not beside this repo)');
+    else {
+        const t1 = matchTask('How does an EC2 instance work on AWS?', aws);
+        check('"How does an EC2 instance work on AWS?" finds the launch task', t1?.title === 'Launch an EC2 instance', t1?.title);
+        check('a bucket question finds the S3 task', /S3 bucket/i.test(matchTask('show me how to make an s3 bucket', aws)?.title || ''));
+        check('"How does Docker work?" shows its first recipe', matchTask('How does Docker work?', docker)?.source === 'recipe');
+        check('scaling finds the scale task', /scale/i.test(matchTask('how do I scale an application in kubernetes', k8s)?.title || ''));
+        check('what is done decides over what is listed', /scale/i.test(matchTask('show me how to list the running pods and scale the web deployment to 4 replicas', k8s)?.title || ''));
+        check('no stored task ends on an empty list of pods', !k8s.tasks.some((t) => t.steps.length === 1 && t.steps[0]!.command === 'kubectl get pods'));
+        check('a question about something else finds nothing', matchTask('what is the capital of France', aws) === null);
+        const cat = Object.fromEntries(aws.tools.map(x => [x.id, { id: x.id, label: x.label, kind: x.kind, family: x.id === 'terminal' ? 'shell' : 'aws' }]));
+        const sc = taskScript(t1!, aws, cat as any, f => f, 'play-aws', { intro: 'i', portal: 'In {v0}' });
+        check('the demonstration opens the tool, runs every line, and ends in the portal', sc.steps[0].do === 'tab' && sc.steps.filter(x => x.do === 'run').length === t1!.steps.length
+            && sc.steps.some(x => x.do === 'tab' && /Console/.test(x.text)), sc.steps.map(x => x.do).join());
+        check('kubectl is not typed in the AWS console', !knownCommand('kubectl get pods', 'awscli', aws) && knownCommand('aws s3 ls', 'awscli', aws) && knownCommand('ls -la', 'awscli', aws));
+        const pr = actionsPrompt('launch an ec2 instance', aws);
+        check('the planner is given the task, the lines and the strict rule', /run-instances/.test(pr) && /STRICT/.test(pr) && pr.length < 9000, pr.length);
+    }
+    const hit = (k: string, t: string, coverage: number) => ({ doc: { k, t, u: '/' + k + '/1', x: '' }, score: 1, coverage, norm: 1 }) as any;
+    const all = buildChoices({ playground: { id: 'play-aws', title: 'AWS' }, hits: [hit('lesson', 'EC2', 0.9), hit('lab', 'EC2 lab', 0.8), hit('runbook', 'EC2 book', 0.7)], canLab: true, canRunbook: true });
+    check('a technical question offers the playground, an example, a spoken lesson and the lab', all.slice(0, 4).map(c => c.kind).join() === 'playground,example,explain,open', all.map(c => c.kind));
+    check('what is already on screen is not offered again', !buildChoices({ playground: { id: 'a', title: 'A' }, hits: [], canLab: true, canRunbook: true, already: 'playground' }).some(c => c.kind === 'playground'));
+    check('unrelated material is never offered', buildChoices({ playground: null, hits: [hit('lesson', 'X', 0.2)], canLab: true, canRunbook: true }).length === 0);
+    check('a learner without labs is not sent to one', !buildChoices({ playground: null, hits: [hit('lab', 'X', 0.9)], canLab: false, canRunbook: false }).some(c => c.to === '/lab/1'));
+    check('a choice can be said, in English and Arabic', pickChoice('the playground please', all)?.kind === 'playground' && pickChoice('مثال', all)?.kind === 'example' && pickChoice('the second one', all)?.kind === 'example');
+    check('a new question is not mistaken for a choice', pickChoice('what is an example of a primary key in SQL?', all) === null);
+    const mem: Record<string, string> = {}; const st = { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => { mem[k] = v; }, removeItem: (k: string) => { delete mem[k]; } } as any;
+    const now = 1e12;
+    logActivity(st, 'u', { kind: 'page', text: 'EC2 lesson', to: '/course/a/lesson/b' }, now);
+    logActivity(st, 'u', { kind: 'command', text: '"aws nope"', ok: false, to: '/playground/play-aws' }, now + 1000);
+    logActivity(st, 'u', { kind: 'command', text: 'mysql --password=hunter2' }, now + 1500);
+    logActivity(st, 'u', { kind: 'page', text: 'Exam', to: '/take-exam' }, now + 2000);
+    logActivity(st, 'other', { kind: 'page', text: 'Mine', to: '/courses' }, now);
+    const rows = readActivity(st, 'u', now + 3000);
+    check('activity is kept per account, without exams or secrets', rows.length === 2 && !JSON.stringify(rows).includes('hunter2'), rows);
+    check('a failed command is told to the assistant as failed, with its address', /FAILED\) \[\/playground\/play-aws\]/.test(activityPrompt(rows, now + 3000)));
+    check('"where did I stop?" is recognised, a normal question is not', asksActivity('Where did I stop?') && asksActivity('أين توقفت') && !asksActivity('What did Newton discover?'));
+    check('and answers with the pages, not this one', resumeLinks(rows, '/x').length === 1 && resumeLinks(rows, '/course/a/lesson/b').length === 0);
+    const story = readFileSync('src/components/labs/docs/ExplainStory.vue', 'utf8');
+    check('Play after Pause resumes the voice, and after Stop brings it back', /reader\.resume\(\)/.test(story) && /withVoice\) \{ void speakFrom/.test(story) && !/reader\.toggle\(\)/.test(story));
 }
 
 console.log(failures ? `\n${failures} failed` : '\nAll checks passed.');

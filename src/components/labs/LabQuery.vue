@@ -33,7 +33,7 @@
       @run="submit"
     />
 
-    <div v-if="busy" class="sl-query__status">{{ $t('Running...') }}</div>
+    <div v-if="busy" data-busy class="sl-query__status">{{ $t('Running...') }}</div>
 
     <div v-else-if="error" class="sl-query__error" dir="ltr">
       <AlertTriangle class="sl-i" />

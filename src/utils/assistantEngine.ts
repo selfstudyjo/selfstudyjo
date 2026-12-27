@@ -57,6 +57,8 @@
  * nowhere.
  */
 
+import type { Choice } from './assistantChoices';
+import type { StoryBlock } from './labDocs2d/storyBlocks';
 import { drivingPrompt, normaliseScript, type DriveScript } from './realDemos';
 import { normaliseLesson, teachingPrompt, type Lesson } from './teachLesson';
 import { normaliseSketch, sketchPrompt, type Sketch } from './assistantSketch';
@@ -1083,6 +1085,10 @@ export interface AssistantMessage {
     drive?: DriveScript | null;
     /** A drawing she made; opened on the drawing sheet. */
     sketch?: Sketch | null;
+    /** The buttons under the answer: what the learner may see next (assistantChoices.ts). */
+    choices?: Choice[];
+    /** An animated example from our own lessons, played on the stage. */
+    example?: { title: string; to: string; blocks: StoryBlock[] } | null;
     at: number;
 }
 

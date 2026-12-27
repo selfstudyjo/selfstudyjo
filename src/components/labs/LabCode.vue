@@ -34,7 +34,7 @@
 
     <div class="sl-code__out" dir="ltr">
       <div class="sl-code__outhead">{{ $t('Output') }}</div>
-      <pre v-if="busy" class="sl-code__pre">{{ $t('Running...') }}</pre>
+      <pre v-if="busy" data-busy class="sl-code__pre">{{ $t('Running...') }}</pre>
       <pre v-else-if="output" class="sl-code__pre">{{ output }}</pre>
       <pre v-else-if="error" class="sl-code__pre sl-code__pre--err">{{ error }}</pre>
       <pre v-else class="sl-code__pre sl-code__pre--quiet">{{ $t('Nothing yet.') }}</pre>

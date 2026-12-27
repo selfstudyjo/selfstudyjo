@@ -789,3 +789,18 @@ html.sfs-bot-lock body { overflow: hidden; }
     .sfs-bot-stage { inset-inline: 0.4rem; inset-block: 0.4rem calc(44dvh + 0.8rem); }
 }
 @media (prefers-reduced-motion: reduce) { .sfs-bot-stage { animation: none; } .sfs-bot-cursor { transition: none; } }
+
+/* THE CHOICES under an answer: what the learner may see next. */
+.sfs-bot__choices { display: grid; gap: 0.35rem; margin-block-start: 0.55rem; max-inline-size: 100%; }
+.sfs-bot__choices-q { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--sfs-text-muted, #a5b0cc); }
+.sfs-bot__choice { display: flex; align-items: center; gap: 0.5rem; min-block-size: max(2.4rem, 40px); padding: 0.4rem 0.8rem; border-radius: 0.8rem; min-inline-size: 0;
+    border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.25); background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08);
+    color: var(--sfs-text, #eef2ff); font: inherit; font-size: 0.9rem; font-weight: 600; text-align: start; cursor: pointer; }
+.sfs-bot__choice span { min-inline-size: 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.sfs-bot__choice svg { flex: 0 0 auto; }
+.sfs-bot__choice.is-playground { background: var(--sfs-accent, #667eea); border-color: transparent; color: var(--sfs-on-accent, #fff); }
+.sfs-bot__choice:hover:not(:disabled), .sfs-bot__choice:focus-visible { border-color: var(--sfs-accent, #667eea); outline: 2px solid var(--sfs-accent, #667eea); outline-offset: 1px; }
+.sfs-bot__choice:disabled { opacity: 0.6; cursor: default; }
+.sfs-bot-stage__example { block-size: 100%; overflow: auto; padding: 0.4rem 0.9rem; }
+/* a long title wraps or is cut inside the panel, never pushes it sideways */
+.sfs-bot__row > div { min-inline-size: 0; max-inline-size: 100%; }

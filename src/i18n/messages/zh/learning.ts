@@ -714,6 +714,21 @@ const learning: Catalogue = {
     'Look at the highlighted line: {v0}': '请看高亮的这一行：{v0}',
     'We open the page in the browser and check what the user sees.': '我们在浏览器中打开页面，检查用户看到的内容。',
     'Done. These are the steps we followed. Now try it yourself.': '完成。这就是我们的操作步骤。现在请你自己试一试。',
+    'Show me in the {v0} playground': '在 {v0} 练习场中演示给我看',
+    'Watch an example: {v0}': '观看示例：{v0}',
+    'Teach me with a spoken lesson': '用语音课程教我',
+    'Open the lab: {v0}': '打开实验：{v0}',
+    'Open the runbook: {v0}': '打开操作手册：{v0}',
+    'Open the lesson: {v0}': '打开课程：{v0}',
+    'What would you like to see?': '您想看什么？',
+    'Practical example': '实操示例',
+    'Open the full page': '打开完整页面',
+    'Clear my activity': '清除我的活动',
+    'Your recent activity is kept on this device only and helps me answer. Press to clear it.': '您最近的活动仅保存在此设备上，用于帮助我回答。点击即可清除。',
+    'Here is a practical example from "{v0}".': '这是来自“{v0}”的实操示例。',
+    'These are the pages you used most recently. Choose one to continue.': '这些是您最近使用的页面。请选择一个继续。',
+    'Your activity on this device has been cleared.': '此设备上的活动已清除。',
+    'And here it is in the {v0}.': '这是它在 {v0} 中的样子。',
 };
 
 export default learning;

@@ -17,6 +17,7 @@ const root = path.resolve(__dirname, '../..');
 export default defineConfig({
   root: __dirname,
   base: './',
+  envDir: root,        // the services that are not stubbed read the site's own .env
   plugins: [vue(), {
     // labs.service.ts (and only it) imports `./api` and `./config` RELATIVELY, which no
     // alias sees - so they are redirected by resolved path, or every request

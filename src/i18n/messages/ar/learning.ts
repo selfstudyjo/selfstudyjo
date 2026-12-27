@@ -740,6 +740,21 @@ const learning: Catalogue = {
     'Look at the highlighted line: {v0}': 'انظر إلى السطر المميّز: {v0}',
     'We open the page in the browser and check what the user sees.': 'نفتح الصفحة في المتصفح ونتحقق مما يراه المستخدم.',
     'Done. These are the steps we followed. Now try it yourself.': 'انتهينا. هذه هي الخطوات التي اتبعناها. جرّبها الآن بنفسك.',
+    'Show me in the {v0} playground': 'أرني في ساحة تدريب {v0}',
+    'Watch an example: {v0}': 'شاهد مثالًا: {v0}',
+    'Teach me with a spoken lesson': 'علّمني بدرس صوتي',
+    'Open the lab: {v0}': 'افتح المختبر: {v0}',
+    'Open the runbook: {v0}': 'افتح دليل التشغيل: {v0}',
+    'Open the lesson: {v0}': 'افتح الدرس: {v0}',
+    'What would you like to see?': 'ماذا تودّ أن ترى؟',
+    'Practical example': 'مثال عملي',
+    'Open the full page': 'افتح الصفحة الكاملة',
+    'Clear my activity': 'امسح نشاطي',
+    'Your recent activity is kept on this device only and helps me answer. Press to clear it.': 'يُحفظ نشاطك الأخير على هذا الجهاز فقط ويساعدني على الإجابة. اضغط لمسحه.',
+    'Here is a practical example from "{v0}".': 'إليك مثالًا عمليًا من «{v0}».',
+    'These are the pages you used most recently. Choose one to continue.': 'هذه هي الصفحات التي استخدمتها مؤخرًا. اختر واحدة للمتابعة.',
+    'Your activity on this device has been cleared.': 'تم مسح نشاطك على هذا الجهاز.',
+    'And here it is in the {v0}.': 'وهنا هو في {v0}.',
 };
 
 export default learning;
