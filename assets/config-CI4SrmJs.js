@@ -1,0 +1,1 @@
+import{no as e}from"./index-B8THKLCF.js";export{e as serviceRegistry};
