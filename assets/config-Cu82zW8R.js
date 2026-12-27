@@ -1,0 +1,1 @@
+import{qa as e}from"./index-CublmZTn.js";export{e as serviceRegistry};

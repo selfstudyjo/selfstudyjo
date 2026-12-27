@@ -1,0 +1,1 @@
+import{Ao as e,Go as t,Ro as n,Ut as r}from"./index-CublmZTn.js";var i=n({__name:`HardwareStudio`,setup(n){return(n,i)=>(t(),e(r,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};
