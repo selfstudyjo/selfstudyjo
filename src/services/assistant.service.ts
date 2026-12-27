@@ -212,7 +212,11 @@ class AssistantService {
      * the caller counts them; one that took the whole handler down would stop
      * the recording loop for the rest of the session.
      */
+    /** The last recording could not be sent or read (as opposed to: it held no words). */
+    transcribeFailed = false;
+
     async transcribe(blob: Blob): Promise<string> {
+        this.transcribeFailed = false;
         if (blob.size < 1000) return '';
         try {
             const base = await this.aiBase();
@@ -229,10 +233,11 @@ class AssistantService {
                 mode: 'cors',
                 credentials: 'omit',
             });
-            if (!response.ok) return '';
+            if (!response.ok) { this.transcribeFailed = true; return ''; }
             const result = await response.json();
             return String(result?.text || '').trim();
         } catch {
+            this.transcribeFailed = true;
             return '';
         }
     }

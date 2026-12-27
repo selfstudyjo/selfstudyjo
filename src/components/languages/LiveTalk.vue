@@ -98,6 +98,7 @@ import { newsService } from '@/services/news.service';
 import { platformCaster, warmPlatformVoices } from '@/services/platformVoices.service';
 import { serverRatio, utteranceTune, type PlatformVoice } from '@/utils/platformVoices';
 import { createSpeechAudio } from '@/utils/speechAudio';
+import { browserRecognizer } from '@/utils/webSpeech';
 const pvAudio = createSpeechAudio();
 warmPlatformVoices();
 let partnerVoice: PlatformVoice | null = null;
@@ -187,7 +188,7 @@ async function openMic(): Promise<boolean> {
 const canListen = () => alive && micOn.value && !aiSpeaking.value && !busy.value && phase.value === 'live';
 
 function startBrowserRecognition(): boolean {
-    const Rec: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const Rec: any = browserRecognizer();
     if (!Rec) return false;
     try {
         recog = new Rec();
@@ -235,11 +236,14 @@ let chunks: Blob[] = [];
 let voiceAt = 0;
 let quietSince = 0;
 let discardSegment = false;
+let roomNoise = 0.008;
 function vadStep(rms: number) {
     if (!stream || typeof MediaRecorder === 'undefined') return;
     const t0 = performance.now();
-    const loud = rms > 0.025;
     if (!canListen()) return;
+    // Speech stands well above the room, however quiet the microphone is.
+    roomNoise = rms < roomNoise ? rms : Math.min(0.012, roomNoise * 1.002 + 1e-6);
+    const loud = rms > Math.max(0.005, roomNoise * 3);
     if (loud) {
         quietSince = 0;
         if (!mrec || mrec.state === 'inactive') {

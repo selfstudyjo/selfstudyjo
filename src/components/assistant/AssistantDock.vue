@@ -304,6 +304,8 @@ import { newsService } from '@/services/news.service';
 import { assistantService, isServiceRefusal, type ChatTurn } from '@/services/assistant.service';
 import { useTeleportTarget } from '@/composables/useFullscreen';
 import { createSpeechAudio } from '@/utils/speechAudio';
+import { MicCapture } from '@/utils/micCapture';
+import { browserRecognizer } from '@/utils/webSpeech';
 import { spokenEnergy } from '@/stage3d/figures';
 import {
     NO_SERVER, describe as describeSpeech, planSpeech, serverVoicesFor,
@@ -393,7 +395,6 @@ const micSupported = typeof navigator !== 'undefined'
 /* -------------------------- module plumbing ------------------------- */
 
 let audioStream: MediaStream | null = null;
-let recorder: MediaRecorder | null = null;
 let recordingLoop = false;
 /** Bumped on every cancel, so a stale `onend` cannot start the next thing. */
 let speechTurn = 0;
@@ -1628,91 +1629,89 @@ function preferredMimeType(): string {
     return '';
 }
 
-function recordChunk(ms: number): Promise<void> {
-    return new Promise<void>(resolve => {
-        const tracks = audioStream?.getAudioTracks() || [];
-        if (!tracks.length) { resolve(); return; }
-        // A NEW MediaStream over the same tracks. Naming a `const` after the
-        // module-level `audioStream` here would put every read of it above in
-        // that constant's temporal dead zone — the fault that left the
-        // interview's transcript box on "Listening…" for ever.
-        const chunkStream = new MediaStream(tracks);
-        const mimeType = preferredMimeType();
-        let active: MediaRecorder;
-        try {
-            active = mimeType
-                ? new MediaRecorder(chunkStream, { mimeType, audioBitsPerSecond: 64000 })
-                : new MediaRecorder(chunkStream);
-        } catch { resolve(); return; }
+/** One phrase after another: recordings are cut at the reader's own pauses, never mid-word. */
+let capture: MicCapture | null = null;
+let micSpeaking = false;
+let transcribing = 0;
+let dropSegments = false;
+/** The reader pressed the microphone to finish: their last phrase still counts. */
+let keepLast = false;
+let heardChain: Promise<void> = Promise.resolve();
 
-        const parts: Blob[] = [];
-        let stopTimer: ReturnType<typeof setTimeout> | null = null;
-        active.ondataavailable = event => {
-            if (event.data && event.data.size > 0) parts.push(event.data);
-        };
-        active.onstop = () => {
-            if (stopTimer) clearTimeout(stopTimer);
-            if (parts.length) {
-                void heard(new Blob(parts, { type: active.mimeType || 'audio/webm' }));
-            }
-            recorder = null;
-            resolve();
-        };
-        recorder = active;
-        try { active.start(); } catch { resolve(); return; }
-        stopTimer = setTimeout(() => {
-            if (active.state === 'recording') { try { active.stop(); } catch { /* gone */ } }
-        }, ms);
+function heard(blob: Blob) {
+    if (dropSegments) return;
+    transcribing++;
+    // Asked for at once, applied in the order they were spoken.
+    const words = assistantService.transcribe(blob);
+    heardChain = heardChain.then(async () => {
+        const text = await words;
+        transcribing--;
+        if ((!listening.value && !keepLast) || (live.value && micMuted.value)) return;
+        if (!text) {
+            if (assistantService.transcribeFailed) warning.value = t('Your recording could not be transcribed. You can type your answer instead.');
+            return;
+        }
+        warning.value = '';
+        // Appended to the box rather than replacing it, so anything typed by hand
+        // survives, and the reader can correct a false start before it is sent.
+        draft.value = draft.value ? `${draft.value} ${text}` : text;
+        lastGrowthAt = Date.now();
+        lastHeard = draft.value;
     });
 }
 
-async function heard(blob: Blob) {
-    if (speaking.value || (live.value && micMuted.value)) return;
-    const text = await assistantService.transcribe(blob);
-    if (!text || !listening.value || speaking.value) return;
-    // Appended to the box rather than replacing it, so anything typed by hand
-    // survives — and so the reader can correct a false start before it is sent,
-    // which is what Whisper transcribing a restart faithfully makes necessary.
-    draft.value = draft.value ? `${draft.value} ${text}` : text;
-    lastGrowthAt = Date.now();
-    lastHeard = draft.value;
-}
-
 /**
- * Record until the reader stops talking, then send.
+ * Listen until the microphone is switched off; send after a pause.
  *
- * `try/finally` around the loop, because `recordingLoop` is a latch: without
- * it one thrown chunk leaves it true for the rest of the session and the guard
- * at the top silently refuses every later attempt. That is what turned a single
- * `ReferenceError` in the interview room into "the transcript never appears
- * again".
+ * `try/finally`, because `recordingLoop` is a latch: one thrown error would leave it true
+ * and every later attempt would be refused in silence.
  */
 async function listen() {
-    if (recordingLoop) return;
+    if (recordingLoop || !audioStream) return;
     recordingLoop = true;
+    keepLast = false;
     lastGrowthAt = Date.now();
     lastHeard = draft.value;
+    const mine = new MicCapture(audioStream, {
+        onSegment: segment => heard(segment.blob),
+        onLevel: (_level, isSpeaking) => {
+            micSpeaking = isSpeaking;
+            if (isSpeaking) lastGrowthAt = Date.now();
+            if (live.value) hearing.value = isSpeaking;
+        },
+    });
+    capture = mine;
     try {
         while (listening.value) {
-            await recordChunk(live.value ? 1600 : 2500);
+            // She must not hear herself: closed while she thinks or speaks.
+            const busy = thinking.value || speaking.value;
+            if (busy && mine.isRunning) { dropSegments = true; await mine.pause(); micSpeaking = false; dropSegments = false; }
+            else if (!busy && !mine.isRunning) { await mine.start(); lastGrowthAt = Date.now(); }
+            await new Promise(resolve => setTimeout(resolve, 120));
             if (!listening.value) break;
             if (draft.value !== lastHeard) { lastGrowthAt = Date.now(); lastHeard = draft.value; }
-            // Hands-free: a pause long enough to be the end of a question sends
-            // it. The threshold is in the engine, where it can be checked —
-            // too short cuts somebody off mid-sentence and too long reads as
-            // "she is not listening".
             const quiet = Date.now() - lastGrowthAt;
-            const done = live.value ? draft.value.trim().length >= 2 && quiet >= 1300 : shouldAutoSend(draft.value, quiet);
+            const done = !micSpeaking && !transcribing
+                && (live.value ? draft.value.trim().length >= 2 && quiet >= 500 : shouldAutoSend(draft.value, quiet));
             if (!thinking.value && !speaking.value && done) {
                 const question = draft.value;
                 draft.value = '';
                 lastHeard = '';
+                dropSegments = true; await mine.pause(); dropSegments = false;
                 await ask(question);
                 lastGrowthAt = Date.now();
             }
         }
     } finally {
+        dropSegments = !keepLast;
+        await mine.pause();
+        mine.dispose();
+        dropSegments = false;
+        if (capture === mine) capture = null;
+        micSpeaking = false;
         recordingLoop = false;
+        // Switched off and on again while the last turn was ending.
+        if (listening.value && audioStream) void listen();
     }
 }
 
@@ -1735,20 +1734,25 @@ async function startMic() {
     void listen();
 }
 
-function stopMic() {
+function stopMic(finish = false) {
+    keepLast = finish;
     listening.value = false;
-    try { recorder?.stop(); } catch { /* already stopped */ }
-    recorder = null;
     audioStream?.getTracks().forEach(track => { try { track.stop(); } catch { /* gone */ } });
     audioStream = null;
 }
 
 function toggleMic() {
     if (listening.value) {
-        stopMic();
+        stopMic(true);
         // Send whatever they had said when they switched it off. Somebody who
         // stops the microphone mid-question has finished the question.
-        if (draft.value.trim()) void ask(draft.value);
+        void (async () => {
+            for (let i = 0; i < 40 && recordingLoop; i++) await new Promise(resolve => setTimeout(resolve, 50));
+            await heardChain;
+            keepLast = false;
+            const said = draft.value.trim();
+            if (said && !listening.value && !thinking.value) { draft.value = ''; void ask(said); }
+        })();
         return;
     }
     void startMic();
@@ -1787,8 +1791,7 @@ function isBargeIn(heard: string): boolean {
     const mine = new Set(ssmTokens(speakingText));
     return h.filter(w => mine.has(w)).length / h.length < 0.5;
 }
-const RecognitionCtor: any = typeof window !== 'undefined'
-    ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
+const RecognitionCtor: any = browserRecognizer();
 const recognitionSupported = !!RecognitionCtor;
 const hasLesson = computed(() => messages.value.some(m => m.lesson));
 let recognition: any = null;
@@ -2051,6 +2054,7 @@ async function sendVoiceNote(blob: Blob) {
     if (msg) msg.audio = url;
     const text = await assistantService.transcribe(blob);
     if (!msg) return;
+    if (!text && assistantService.transcribeFailed) { msg.content = t('Your recording could not be transcribed. You can type your answer instead.'); msg.failed = true; return; }
     if (!text) { msg.content = t('Voice message - I could not hear any words in it.'); msg.failed = true; return; }
     msg.content = text;
     await ask(text, { voiceId: id });

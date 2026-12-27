@@ -498,6 +498,7 @@
 </template>
 
 <script setup lang="ts">
+import { browserRecognizer } from '@/utils/webSpeech';
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/store/auth';
@@ -903,7 +904,7 @@ function checkSpeech() {
 }
 async function recordSpeech() {
     speakError.value = ''; heard.value = ''; speakResult.value = '';
-    const Rec: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const Rec: any = browserRecognizer();
     if (Rec) {
         try {
             const r = new Rec();

@@ -707,7 +707,7 @@ async function toggleMic() {
       media.getTracks().forEach((t) => t.stop());
       cmdNote.value = 'Reading what you said…';
       const t = await assistantService.transcribe(new Blob(chunks, { type: 'audio/webm' }));
-      if (t) { cmd.value = t; void runCommand(t); } else cmdNote.value = 'Could not hear a command (speech needs the online AI). Type it instead.';
+      if (t) { cmd.value = t; void runCommand(t); } else cmdNote.value = 'I could not hear a command. Try again, or type it.';
     };
     recorder.start(); listening.value = true; cmdNote.value = 'Listening… press ⏹ when you finish.';
   } catch { cmdNote.value = 'No microphone. Type the command instead.'; }

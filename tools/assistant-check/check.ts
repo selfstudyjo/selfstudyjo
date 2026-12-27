@@ -30,6 +30,7 @@
 //    `check:i18n` cannot see the literal; `ASSISTANT_KEYS` is what it verifies
 //    against and it is derived from the constants rather than written twice.
 
+import { browserRecognizer } from '../../src/utils/webSpeech';
 import { readFileSync } from 'node:fs';
 import { FAQ, SSM_KEYS, buildIndex, decide, search as searchModel, summarise, type ModelDoc, type PageRef } from '../../src/utils/ssmModel';
 import { DOCS, MAX_SCENES, TEACH_ICON_IDS, docLink, normaliseLesson, resolveIcon, teachingPrompt } from '../../src/utils/teachLesson';
@@ -827,7 +828,17 @@ section('Source rules');
         + 'and only a real interruption (words not in what she is saying) stops her',
         /const liveCanHear = \(\) => live\.value && !micMuted\.value && !thinking\.value\s*&& \(!speaking\.value \|\| liveEngine === 'browser'\)/.test(script)
         && /if \(speaking\.value\) \{[\s\S]{0,200}if \(!isBargeIn\(heardNow\)\)/.test(script)
-        && /async function heard[\s\S]{0,120}if \(speaking\.value \|\| \(live\.value && micMuted\.value\)\) return/.test(script));
+        // the recorder is closed, and what it held dropped, while she thinks or speaks; muted is never heard
+        && /const busy = thinking\.value \|\| speaking\.value;\s*if \(busy && mine\.isRunning\) \{ dropSegments = true; await mine\.pause\(\)/.test(script)
+        && /function heard[\s\S]{0,700}live\.value && micMuted\.value\)\) return/.test(script));
+    check('speech is cut at the reader\'s pauses (MicCapture), never on a clock: a fixed 1.6 s chunk cuts words in half',
+        /new MicCapture\(audioStream/.test(script) && !/recordChunk/.test(script));
+    check('the desktop app never tries the browser recogniser (Electron has none behind it)',
+        browserRecognizer({ navigator: { userAgent: 'x Electron/38.8' }, webkitSpeechRecognition: class {} }) === null
+        && browserRecognizer({ navigator: { userAgent: 'Chrome/140' }, webkitSpeechRecognition: String }) === String
+        && script.includes('RecognitionCtor: any = browserRecognizer()'));
+    check('a recording that could not be read is not reported as "no words"',
+        /if \(!text && assistantService\.transcribeFailed\)/.test(script));
     check('the local JSON model answers first; the online AI only when it decides "ai"',
         /localDecision\(question\);\s*if \(local && local\.kind !== 'ai'\)/.test(script));
     check('a lesson is drawn with {{ }} and TeachBoard, never v-html, and its links open with noopener',
