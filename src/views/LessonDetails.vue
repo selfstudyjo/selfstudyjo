@@ -470,7 +470,7 @@
  *    is the other half of the same bug: the comment lands on the course and
  *    vanishes from the page it was typed on.
  */
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { FlaskConical } from 'lucide-vue-next';
 
@@ -488,10 +488,12 @@ import { userService, type UserProfile } from '@/services/user.service';
 import { useAuthStore } from '@/store/auth';
 import { paint } from '@/theme/contrast';
 import { blocks, mediaKind, outline, readingMinutes } from '@/utils/lessonContent';
-import ExplainStory from '@/components/labs/docs/ExplainStory.vue';
-import { isFilm } from '@/utils/labDocs2d/story';
+import { isFilm } from '@/utils/labDocs2d/storyBlocks';
 import { getSecureMediaUrl } from '@/utils/mediaUtils';
 import { browserStore, labPath, rememberOrigins } from '@/utils/learningTrail';
+
+// The player and its drawings are their own chunk (working rule 47): the lesson's text never waits for them.
+const ExplainStory = defineAsyncComponent(() => import('@/components/labs/docs/ExplainStory.vue'));
 
 const route = useRoute();
 const router = useRouter();

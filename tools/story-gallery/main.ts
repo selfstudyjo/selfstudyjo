@@ -1,6 +1,8 @@
 // The teaching objects and the generated stories, posed - `npx vite tools/story-gallery` (?mode=light, ?sheet=1)
 import { Gfx, beatStart } from '../../src/utils/labDocs2d/explainers';
 import { buildStory } from '../../src/utils/labDocs2d/story';
+import { buildExample, NARROW } from '../../src/utils/labDocs2d/example';
+import { blocks } from '../../src/utils/lessonContent';
 import { EDU_OBJECTS, drawObject } from '../../src/utils/labDocs2d/eduObjects';
 const params = new URLSearchParams(location.search);
 const dark = params.get('mode') !== 'light';
@@ -22,7 +24,20 @@ tree Coordinator > Reviews reader, Returns reader, Stock checker || Two directio
 events message_start, content_block_start, content_block_delta, content_block_stop, message_delta, message_stop || The order of events.
 points Check stop_reason ; Parse the JSON ; Check the values || Three checks.
 big 401 @ Fix the key, do not retry || One status code.`;
-if (params.get('sheet')) {
+/** ?example=1 (&narrow=1): the practical example of every page in ./sample.json ([{title, content}]), one tile per beat. */
+if (params.get('example')) {
+  const narrow = !!params.get('narrow'), w = narrow ? NARROW : 960, at = Number(params.get('k') || 0.7);
+  const pages: Array<{ title: string; content: string }> = await fetch('./sample.json').then((r) => r.json());
+  for (const page of pages) {
+    const ex = buildExample({ title: page.title, blocks: blocks(page.content) as any }); ex.setWidth(w);
+    ex.beats.forEach((b, i) => {
+      const wrap = document.createElement('div'), c = document.createElement('canvas'); c.width = w * 1.5; c.height = 660; c.style.width = `${w / 2}px`;
+      const g = new Gfx(c.getContext('2d')!, pal); g.ctx.scale(1.5, 1.5);
+      g.background(); ex.draw(g, { t: 1.2, beat: i, k: at });
+      const p = document.createElement('p'); p.textContent = `${b.kind}: ${b.caption}`; wrap.append(c, p); root.append(wrap);
+    });
+  }
+} else if (params.get('sheet')) {
   const c = document.createElement('canvas'); const cols = 24, cell = 120; const rows = Math.ceil(EDU_OBJECTS.length / cols);
   c.width = cols * cell; c.height = rows * cell;
   const g = new Gfx(c.getContext('2d')!, pal);

@@ -6,43 +6,38 @@
         {{ heading || $t('Animated explanation') }}
       </span>
       <span class="exs__actions">
-        <button type="button" class="exs__btn exs__btn--voice" :aria-pressed="voiceOn" @click="playWithVoice">
+        <button type="button" class="exs__btn exs__btn--voice" :aria-pressed="voiceOn && mode === 'story'" @click="playWithVoice('story')">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4Zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Zm-2.5-8.7v2.1a7 7 0 0 1 0 13.2v2.1a9 9 0 0 0 0-17.4Z" /></svg>
-          {{ voiceOn ? $t('Stop voice') : $t('Listen and watch') }}
+          {{ voiceOn && mode === 'story' ? $t('Stop voice') : $t('Listen and watch') }}
         </button>
-        <button v-if="!open" type="button" class="exs__btn" @click="watch">{{ $t('Watch') }}</button>
+        <button type="button" class="exs__btn" :class="{ 'is-on': open && mode === 'example' }" :aria-pressed="voiceOn && mode === 'example'" @click="playWithVoice('example')">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v1.5H8V19h3v-2H4a1 1 0 0 1-1-1V5Zm3.2 3.3 2.6 2.4-2.6 2.4 1.1 1.2 3.9-3.6-3.9-3.6-1.1 1.2ZM12 13v1.5h5V13h-5Z" /></svg>
+          {{ voiceOn && mode === 'example' ? $t('Stop voice') : $t('Watch a practical example') }}
+        </button>
+        <button v-if="!open" type="button" class="exs__btn" @click="watch('story')">{{ $t('Watch') }}</button>
         <button v-else type="button" class="exs__btn exs__btn--ghost" :aria-label="$t('Close')" @click="close">✕</button>
       </span>
     </div>
     <div v-if="open" class="exs__body">
-      <div class="exs__stage" dir="ltr">
-        <canvas ref="canvas" class="exs__canvas" role="img" :aria-label="caption" />
+      <div ref="stage" class="exs__stage" dir="ltr">
+        <canvas ref="canvas" class="exs__canvas" :style="{ aspectRatio: stageW + ' / ' + H }" role="img" :aria-label="caption" />
       </div>
       <p class="exs__caption" dir="auto" aria-live="polite">{{ caption }}</p>
       <div class="exs__controls">
         <button type="button" class="exs__ctl" :aria-label="$t('Previous step')" @click="step(-1)">‹</button>
-        <button type="button" class="exs__ctl exs__ctl--play" :aria-label="playing ? $t('Pause') : $t('Play')" @click="toggle">{{ playing ? '❚❚' : '▶' }}</button>
+        <button type="button" class="exs__ctl exs__ctl--play" :aria-label="running ? $t('Pause') : $t('Play')" @click="toggle">{{ running ? '❚❚' : '▶' }}</button>
         <button type="button" class="exs__ctl" :aria-label="$t('Next step')" @click="step(1)">›</button>
         <ol class="exs__dots">
-          <li v-for="(b, i) in story.beats" :key="i">
+          <li v-for="(b, i) in story?.beats || []" :key="i">
             <button type="button" class="exs__dot" :class="{ 'is-on': i === beat, 'is-done': i < beat }" :aria-label="b.caption" @click="jump(i)" />
           </li>
         </ol>
-        <span class="exs__count">{{ beat + 1 }} / {{ story.beats.length }}</span>
+        <span class="exs__count">{{ beat + 1 }} / {{ story?.beats.length || 0 }}</span>
       </div>
-      <div class="exs__live">
-        <button v-if="liveTool && (liveTool.playground || liveTool.netsim)" type="button" class="exs__btn exs__btn--voice" @click="startDemo">
-          ▶ {{ $t('Show it in the real {v0}', { v0: liveTool.name }) }}
-        </button>
-        <router-link v-if="liveTool" class="exs__try" :to="liveTool.route || '/playground/' + liveTool.playground">
+      <div v-if="liveTool" class="exs__live">
+        <router-link class="exs__try" :to="liveTool.route || '/playground/' + liveTool.playground">
           {{ $t('Try it in the {v0} playground', { v0: liveTool.name }) }} →
         </router-link>
-        <router-link class="exs__try" to="/draw">{{ $t('Draw it on Drawing Papers') }} →</router-link>
-      </div>
-      <!-- THE LIVE DEMO: the page's own commands running in the student's real playground
-           (or the real Network Simulator), with the assistant's visible cursor. -->
-      <div v-if="demo" class="exs__demo">
-        <AssistantStage :show="demo" :speak="speakOnce" :autoplay="true" @close="demo = null" @done="onDemoDone" />
       </div>
       <p v-if="note" class="exs__note">{{ note }}</p>
     </div>
@@ -57,27 +52,29 @@
  * current beat IS the passage being spoken, so they cannot drift apart. Without the
  * voice it plays on its own timer and can be stepped.
  *
+ * TWO SHOWS, ONE PLAYER. `story` explains the page; `example` (labDocs2d/example.ts) solves
+ * its problem step by step in a simulated terminal, query editor, file editor or browser.
+ * The example replaced the live demo that drove the student's real playground inside the
+ * page: nothing here contacts a server or loads a tool, and neither show starts the other.
+ * A show is built on the first press, so a page nobody plays costs nothing.
+ *
  * `translate` is for English-only sources (the lab glossary): the captions are put
  * into the reader's language through app 27 before they are drawn and spoken, and
  * cached; a failure keeps the English (an English sentence in an English voice,
  * never English words in another language's voice).
  */
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
-import { demoScript } from '@/utils/labDocs2d/storyDemo';
-import { labsService } from '@/services/labs.service';
-import { familyLabel } from '@/utils/labCatalogue';
-import { t } from '@/i18n/runtime';
-import type { PgRow, PgTool } from '@/utils/realDemos';
-import type { StageShow } from '@/components/assistant/AssistantStage.vue';
-import { Gfx, H, W, locate, beatStart } from '@/utils/labDocs2d/explainers';
-import { buildStory, type StoryBlock } from '@/utils/labDocs2d/story';
+import { computed, onBeforeUnmount, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
+import { Gfx, H, W, locate, beatStart, type Explainer } from '@/utils/labDocs2d/explainers';
+import { buildStory } from '@/utils/labDocs2d/story';
+import { buildExample, NARROW, type PracticalExample } from '@/utils/labDocs2d/example';
+import type { StoryBlock } from '@/utils/labDocs2d/storyBlocks';
+import type { Tool } from '@/utils/labDocs2d/scenes';
 import { themePalette } from './themePalette';
 import { useReader } from '@/composables/useReader';
 import { plain, detectLang, emptyPlan, type ReadingPlan, type ReaderLang } from '@/utils/reader';
-import { localeId } from '@/i18n/runtime';
+import { localeId, t } from '@/i18n/runtime';
 import { languagesService } from '@/services/languages.service';
 
-const AssistantStage = defineAsyncComponent(() => import('@/components/assistant/AssistantStage.vue'));
 const props = defineProps<{ id: string; title: string; text?: string; steps?: string[]; blocks?: StoryBlock[];
   example?: string; ask?: string; heading?: string; translate?: boolean }>();
 const source = () => ({ title: props.title, text: props.text || '', steps: props.steps, blocks: props.blocks, example: props.example, ask: props.ask });
@@ -89,78 +86,70 @@ const beat = ref(0);
 const note = ref('');
 const canvas = ref<HTMLCanvasElement | null>(null);
 const captions = ref<string[] | null>(null);
-const story = shallowRef(buildStory(source()));
-/** The tool this page is about: its real playground runs the live demo. */
-const liveTool = computed(() => story.value.tool);
-const demo = shallowRef<StageShow | null>(null);
-let rowsP: Promise<PgRow[]> | null = null;
-let toolsP: Promise<Record<string, PgTool>> | null = null;
-async function startDemo() {
-  const tool = liveTool.value;
-  if (!tool) return;
-  if (voiceOn.value) reader.stop();
-  void reader.read(props.id + '-demo', emptyPlan());   // prime audio inside the click
-  rowsP = rowsP || labsService.getPlaygrounds().then((r) => r as unknown as PgRow[]).catch(() => { rowsP = null; return []; });
-  toolsP = toolsP || labsService.getTools().then((l) => Object.fromEntries(l.map((x) => [x.id, { id: x.id, label: x.label, kind: x.kind, family: x.family } as PgTool])))
-    .catch(() => { toolsP = null; return {}; });
-  const [rows, catalogue] = await Promise.all([rowsP, toolsP]);
-  const row = rows.find((r) => r.id === tool.playground) || null;
-  const script = demoScript(story.value, row, catalogue, (f) => t(familyLabel(f)), {
-    intro: t('Now the same steps in the real {v0}.', { v0: tool.name }),
-    run: '', write: '', portal: t('And here it is in the {v0}.'),
-  });
-  if (!script) { note.value = t('This page has no live demo yet.'); return; }
-  demo.value = { kind: script.target === 'netsim' ? 'netsim' : 'playground', title: tool.name, script } as StageShow;
+type Mode = 'story' | 'example';
+const mode = ref<Mode>('story');
+/** The show on screen. Null until something is played. */
+const story = shallowRef<(Explainer & { tool: Tool | null }) | null>(null);
+const built: Partial<Record<Mode, Explainer & { tool: Tool | null }>> = {};
+/** The logical width drawn: a phone gets a narrower stage with larger words. */
+const stageW = ref(W);
+const stage = ref<HTMLElement | null>(null);
+/** The tool this page is about: offered as a plain link, for practising afterwards. */
+const liveTool = computed(() => { const x = story.value?.tool; return x && (x.route || x.playground) ? x : null; });
+function exampleWords() {
+  return {
+    task: t('Practical example: {v0}.'), plan: t('This is our plan.'),
+    command: t('We type the command in the terminal and press Enter.'), query: t('We write the query in the editor.'),
+    file: t('We write the code in the file and save it.'), result: t('We run it and read the result.'),
+    columns: t('We run the query. The result has these columns: {v0}.'), look: t('Look at the highlighted line: {v0}'),
+    page: t('We open the page in the browser and check what the user sees.'),
+    done: t('Done. These are the steps we followed. Now try it yourself.'),
+    run: t('Run'), saved: t('Saved'), output: t('Output'), steps: t('Steps'),
+  };
 }
-function onDemoDone() { /* the stage stays open with Replay, so the student can watch it again */ }
-/** One sentence through the one reader; resolves when it has been spoken. */
-function speakOnce(text: string): Promise<void> {
-  if (!text) return Promise.resolve();
-  const lang = (localeId.value || 'en') as ReaderLang;
-  const plan: ReadingPlan = { passages: [{ text: plain(text), lang: detectLang(text, lang) }], skippedCode: 0, languages: [lang], chars: text.length };
-  const id = props.id + '-demo';
-  return new Promise((resolve) => {
-    void reader.read(id, plan).then(() => {
-      const stop = vwatch(() => [reader.state.value, reader.section.value], ([st, sec]) => {
-        if (st === 'idle' || sec !== id) { stop(); resolve(); }
-      }, { immediate: true });
-      setTimeout(() => { stop(); resolve(); }, 30000);
-    });
-  });
-}
-/** The real tool behind the step on screen: offered as "Try it in the playground". */
-const tryTool = computed(() => {
-  const tool = story.value.tool;
-  const scene = story.value.beats[beat.value]?.scene;
-  return tool && scene && ['portal', 'terminal', 'sql', 'editor'].includes(scene) ? tool : null;
-});
-const caption = computed(() => (captions.value?.[beat.value]) || story.value.beats[beat.value]?.caption || '');
-const voiceOn = computed(() => reader.isReading(props.id) && reader.state.value !== 'idle');
-
-vwatch(() => [props.title, props.text, props.steps, props.blocks, props.example], () => {
-  story.value = buildStory(source());
+function load(m: Mode) {
+  if (story.value && mode.value === m) return;
+  mode.value = m;
+  story.value = built[m] || (built[m] = m === 'example' ? buildExample(source(), exampleWords()) : buildStory(source()));
   captions.value = null; beat.value = 0; time = 0;
+}
+/** One id per show, so each button knows whether IT is the one being read. */
+const readId = computed(() => (mode.value === 'example' ? props.id + '-example' : props.id));
+const beats = () => story.value?.beats || [];
+const caption = computed(() => (captions.value?.[beat.value]) || story.value?.beats[beat.value]?.caption || '');
+/** The reader pressed something that ends the voice, as opposed to it finishing or failing. */
+let asked = false;
+const hush = () => { asked = true; reader.stop(); };
+const running = computed(() => (voiceOn.value ? reader.state.value !== 'paused' : playing.value));
+const voiceOn = computed(() => reader.isReading(readId.value) && reader.state.value !== 'idle');
+
+vwatch(() => [props.title, props.text, props.steps, props.blocks, props.example, localeId.value], () => {
+  delete built.story; delete built.example;
+  if (!open.value) { story.value = null; return; }
+  const m = mode.value; story.value = null; load(m); resize();
 });
 
 const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 let time = 0, last = 0, raf = 0;
 let gfx: Gfx | null = null;
 let ro: ResizeObserver | null = null;
+let io: IntersectionObserver | null = null;
+let onScreen = true;
 
 function draw() {
   const el = canvas.value;
-  if (!el) return;
+  if (!el || !story.value) return;
   if (!gfx) { const ctx = el.getContext('2d'); if (!ctx) return; gfx = new Gfx(ctx, themePalette()); }
   const ctx = gfx.ctx;
-  const beats = story.value.beats;
+  const list = beats();
   let k: number;
   if (voiceOn.value) {
-    k = Math.min(1, (time - beatStart(beats, beat.value)) / Math.max(1, beats[beat.value]?.dur || 3));
+    k = Math.min(1, (time - beatStart(list, beat.value)) / Math.max(1, list[beat.value]?.dur || 3));
     k = Math.max(0, k);
   } else {
-    const at = locate(beats, time); beat.value = at.beat; k = at.k;
+    const at = locate(list, time); beat.value = at.beat; k = at.k;
   }
-  ctx.setTransform(el.width / W, 0, 0, el.height / H, 0, 0);
+  ctx.setTransform(el.width / stageW.value, 0, 0, el.height / H, 0, 0);
   ctx.clearRect(0, 0, W, H);
   ctx.save();
   gfx.background();
@@ -169,18 +158,24 @@ function draw() {
 
 function tick(now: number) {
   raf = 0;
-  if (!playing.value || document.hidden) { last = 0; return; }
-  const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+  if (!playing.value || document.hidden || !onScreen) { last = 0; return; }   // wake() resumes
+  // 30 pictures a second is smooth for this and half the work of 60
+  if (last && now - last < 30) { raf = requestAnimationFrame(tick); return; }
+  const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
   last = now;
-  time += dt;
+  if (!(voiceOn.value && reader.state.value === 'paused')) time += dt;
   if (voiceOn.value) {   // hold on the spoken beat; idle motion keeps going
-    const b0 = beatStart(story.value.beats, beat.value), b1 = b0 + (story.value.beats[beat.value]?.dur || 3);
+    const b0 = beatStart(beats(), beat.value), b1 = b0 + (beats()[beat.value]?.dur || 3);
     if (time >= b1) time = b1 - 0.001;
     if (time < b0) time = b0;
+  } else if (time >= length()) {   // the show ends on its last picture; Play starts it again
+    time = length() - 0.001; playing.value = false; draw(); return;
   }
   draw();
   raf = requestAnimationFrame(tick);
 }
+const length = () => beatStart(beats(), beats().length);
+const wake = () => start();
 function start() { if (!raf && playing.value) { last = 0; raf = requestAnimationFrame(tick); } }
 function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
 
@@ -189,41 +184,57 @@ function resize() {
   if (!el) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(220, el.clientWidth);
-  el.width = Math.round(w * dpr); el.height = Math.round(w * (H / W) * dpr);
+  const logical = mode.value === 'example' && w < 600 ? NARROW : W;
+  stageW.value = logical;
+  if (mode.value === 'example') (story.value as PracticalExample | null)?.setWidth(logical);
+  el.width = Math.round(w * dpr); el.height = Math.round(w * (H / logical) * dpr);
   draw();
+}
+
+function release() {
+  ro?.disconnect(); io?.disconnect(); ro = null; io = null; gfx = null; onScreen = true;
+  document.removeEventListener('visibilitychange', wake);
 }
 
 async function show() {
   open.value = true;
   await nextTick();
-  if (canvas.value && !ro) { ro = new ResizeObserver(resize); ro.observe(canvas.value); }
+  release();   // the canvas is a new element each time the panel opens
+  if (canvas.value) {
+    ro = new ResizeObserver(resize); ro.observe(canvas.value);
+    io = new IntersectionObserver((e) => { onScreen = e[e.length - 1]!.isIntersecting; if (onScreen) wake(); });
+    io.observe(stage.value || canvas.value);
+    document.addEventListener('visibilitychange', wake);
+  }
   resize();
 }
 
-async function watch() {
+async function watch(m: Mode) {
+  load(m);
   await show();
   playing.value = !reduced;
   start();
 }
 
 function close() {
-  if (voiceOn.value) reader.stop();
-  playing.value = false; stopLoop(); open.value = false;
+  if (voiceOn.value) hush();
+  playing.value = false; stopLoop(); release(); open.value = false;
 }
 
 function toggle() {
   if (voiceOn.value) { reader.toggle(); return; }
   playing.value = !playing.value;
+  if (playing.value && time >= length() - 0.01) { time = 0; beat.value = 0; }
   if (playing.value) start(); else stopLoop();
 }
 
 function jump(i: number) {
   beat.value = i;
-  time = beatStart(story.value.beats, i) + 0.01;
-  if (voiceOn.value) reader.stop();
+  time = beatStart(beats(), i) + 0.01;
+  if (voiceOn.value) hush();
   draw();
 }
-function step(d: number) { jump(Math.max(0, Math.min(story.value.beats.length - 1, beat.value + d))); }
+function step(d: number) { jump(Math.max(0, Math.min(beats().length - 1, beat.value + d))); }
 
 const CACHE = 'sfs-explain-tr:';
 async function localised(lines: string[]): Promise<string[]> {
@@ -243,38 +254,44 @@ async function localised(lines: string[]): Promise<string[]> {
 }
 
 /** Must run from the click: the reader primes audio inside the gesture. */
-async function playWithVoice() {
-  if (voiceOn.value) { reader.stop(); return; }
-  const lines = story.value.beats.map((b) => b.caption);
+async function playWithVoice(m: Mode) {
+  if (voiceOn.value) { const same = mode.value === m; hush(); if (same) return; }
+  load(m);
+  const id = readId.value;
+  const lines = beats().map((b) => b.caption);
   // prime audio INSIDE the click (an empty plan does exactly that), then fetch the translation
-  void reader.read(props.id, emptyPlan());
+  void reader.read(id, emptyPlan());
   await show();
   playing.value = true;
   start();
   const said = await localised(lines);
+  if (mode.value !== m || !open.value) return;   // closed, or the other show was pressed meanwhile
   captions.value = said === lines ? null : said;
   const fallback = (localeId.value || 'en') as ReaderLang;
   const passages = said.map((s) => ({ text: plain(s), lang: detectLang(s, fallback) }));
   const plan: ReadingPlan = { passages, skippedCode: 0, languages: Array.from(new Set(passages.map((p) => p.lang))),
                               chars: passages.reduce((n, p) => n + p.text.length, 0) };
   beat.value = 0; time = 0;
-  await reader.read(props.id, plan);
+  await reader.read(id, plan);
 }
 
 // the picture follows the voice
 vwatch(() => reader.index.value, (i) => {
   if (!voiceOn.value) return;
-  if (i !== beat.value) { beat.value = Math.min(i, story.value.beats.length - 1); time = beatStart(story.value.beats, beat.value) + 0.01; }
+  if (i !== beat.value) { beat.value = Math.min(i, beats().length - 1); time = beatStart(beats(), beat.value) + 0.01; }
 });
+// The voice ended. Stopped by the reader, or finished: hold the picture - nothing else
+// starts by itself. Failed half way (no voice for this language): play on in silence.
 vwatch(voiceOn, (on, was) => {
-  if (was && !on && open.value) {
-    playing.value = !reduced; start();
-    // the narration finished on its last step: continue straight into the live demo
-    if (beat.value >= story.value.beats.length - 1 && liveTool.value && !demo.value) void startDemo();
-  }
+  if (!was || on) return;
+  const done = beat.value >= beats().length - 1, byReader = asked;
+  asked = false;
+  if (!done && !byReader) { start(); return; }
+  if (done && !byReader) time = length() - 0.001;
+  playing.value = false; stopLoop(); draw();
 });
 
-onBeforeUnmount(() => { stopLoop(); ro?.disconnect(); if (voiceOn.value) reader.stop(); });
+onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop(); });
 </script>
 
 <style scoped>
@@ -284,11 +301,12 @@ onBeforeUnmount(() => { stopLoop(); ro?.disconnect(); if (voiceOn.value) reader.
 .exs__actions { display: inline-flex; gap: 0.4rem; flex-wrap: wrap; }
 .exs__btn { display: inline-flex; gap: 0.35rem; align-items: center; min-height: max(2.25rem, 36px); padding: 0.35rem 0.8rem; border-radius: 999px; border: 1px solid var(--sfs-accent, #667eea); background: transparent; color: var(--sfs-accent-text, #667eea); font-weight: 700; cursor: pointer; }
 .exs__btn--voice { background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); }
+.exs__btn.is-on { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.16); }
 .exs__btn--ghost { border-color: transparent; color: var(--sfs-text-muted, inherit); }
 .exs__btn:focus-visible, .exs__ctl:focus-visible, .exs__dot:focus-visible { outline: 2px solid var(--sfs-accent, #667eea); outline-offset: 2px; }
 .exs__body { padding: 0 0.8rem 0.8rem; }
 .exs__stage { border-radius: 10px; overflow: hidden; }
-.exs__canvas { display: block; width: 100%; aspect-ratio: 960 / 440; }
+.exs__canvas { display: block; width: 100%; }
 .exs__caption { margin: 0.6rem 0 0.4rem; font-size: 1.02rem; line-height: 1.5; color: var(--sfs-text, inherit); min-height: 3em; unicode-bidi: plaintext; }
 .exs__controls { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .exs__ctl { min-width: max(2.25rem, 36px); min-height: max(2.25rem, 36px); border-radius: 8px; border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.3)); background: transparent; color: var(--sfs-text, inherit); cursor: pointer; }
@@ -300,8 +318,6 @@ onBeforeUnmount(() => { stopLoop(); ro?.disconnect(); if (voiceOn.value) reader.
 .exs__dot.is-on { background: var(--sfs-accent, #667eea); }
 .exs__count { font-variant-numeric: tabular-nums; color: var(--sfs-text-muted, inherit); direction: ltr; unicode-bidi: isolate; }
 .exs__live { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.6rem; }
-.exs__demo { margin-top: 0.8rem; min-height: min(70vh, 640px); display: grid; border-radius: 12px; overflow: hidden; border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.25)); }
-.exs__demo :deep(.sfs-bot-stage) { position: relative; inset: auto; width: 100%; height: min(70vh, 640px); }
 .exs__try { display: inline-block; margin-top: 0.5rem; font-weight: 700; color: var(--sfs-accent-text, #667eea); }
 .exs__note { margin: 0.4rem 0 0; font-size: 0.85rem; color: var(--sfs-text-muted, inherit); }
 @media (max-width: 560px) { .exs__caption { font-size: 0.95rem; } }

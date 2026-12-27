@@ -729,11 +729,17 @@ const learning: Catalogue = {
     'Try it in the {v0} playground': 'جرّبه في ساحة تدريب {v0}',
     'How does {v0} work in practice?': 'كيف يعمل {v0} عمليًا؟',
     'Listen and watch: this lab explained': 'استمع وشاهد: شرح هذا المختبر',
-    'Show it in the real {v0}': 'اعرضه في {v0} الحقيقي',
-    'Draw it on Drawing Papers': 'ارسمه على أوراق الرسم',
-    'Now the same steps in the real {v0}.': 'والآن الخطوات نفسها في {v0} الحقيقي.',
-    'And here it is in the {v0}.': 'وهنا هو في {v0}.',
-    'This page has no live demo yet.': 'لا يوجد عرض مباشر لهذه الصفحة بعد.',
+    'Watch a practical example': 'شاهد مثالًا عمليًا',
+    'Practical example: {v0}.': 'مثال عملي: {v0}.',
+    'This is our plan.': 'هذه خطتنا.',
+    'We type the command in the terminal and press Enter.': 'نكتب الأمر في الطرفية ثم نضغط Enter.',
+    'We write the query in the editor.': 'نكتب الاستعلام في المحرر.',
+    'We write the code in the file and save it.': 'نكتب الشيفرة في الملف ثم نحفظه.',
+    'We run it and read the result.': 'نشغّله ونقرأ النتيجة.',
+    'We run the query. The result has these columns: {v0}.': 'نشغّل الاستعلام. تحتوي النتيجة على هذه الأعمدة: {v0}.',
+    'Look at the highlighted line: {v0}': 'انظر إلى السطر المميّز: {v0}',
+    'We open the page in the browser and check what the user sees.': 'نفتح الصفحة في المتصفح ونتحقق مما يراه المستخدم.',
+    'Done. These are the steps we followed. Now try it yourself.': 'انتهينا. هذه هي الخطوات التي اتبعناها. جرّبها الآن بنفسك.',
 };
 
 export default learning;

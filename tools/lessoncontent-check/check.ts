@@ -39,6 +39,7 @@ import {
 } from '../../src/utils/lessonContent';
 import { Gfx } from '../../src/utils/labDocs2d/explainers';
 import { FILM_KINDS, buildFilm, parseFilm } from '../../src/utils/labDocs2d/film';
+import { buildExample, columnsOf, pageItems, NARROW } from '../../src/utils/labDocs2d/example';
 import { buildStory } from '../../src/utils/labDocs2d/story';
 
 let failures = 0;
@@ -461,6 +462,28 @@ console.log('\nA lesson film: the storyboard in an `animation` fence');
     check('an unknown kind, or a line with no narration, is skipped and never drawn', parseFilm('spiral A || x\nflow A > B\nflow A > B || ok').length === 1);
     const story = buildStory({ title: 'T', blocks: blocks('Goal.\n\n```animation\nbig A @ b || First.\nbig C @ d || Second.\n```\n\nText.') } as any);
     check('the lesson page plays the film when a lesson has one', story.beats.map(b => b.caption).join('|') === 'First.|Second.');
+
+    // THE PRACTICAL EXAMPLE (example.ts): simulated, from the page's own code and output.
+    const page = 'We count the orders.\n\n## Look at the table\nCount the rows per day:\n\n```sql\nSELECT day, COUNT(*) AS orders FROM shop.orders GROUP BY day -- one row for each day\n```\n\n| day | orders |\n|---|---|\n| Mon | 12 |\n\n## Run the report\nStart the script.\n\n```bash\n$ python report.py\n```\n\n```\nMon 12 orders\n```\n\n```animation\nbig A @ b || First.\n```\n';
+    const ex = buildExample({ title: 'Orders', blocks: blocks(page) as any });
+    check('an example sets the task, does each step, shows its result and closes', ex.beats.map(b => b.kind).join(' ') === 'task write look run write run done', ex.beats.map(b => b.kind).join(' '));
+    const grid = ex.beats.find(b => b.view === 'grid'), out = ex.beats.find(b => b.view === 'out');
+    check("a query's result is the table the page prints", grid?.code?.rows[0]?.join() === 'Mon,12');
+    check("a command's output is the block the page prints after it", out?.code?.out.join() === 'Mon 12 orders' && out.code.win === 'terminal');
+    const bare = buildExample({ title: 'T', blocks: blocks('Go.\n\n```sql\nSELECT a.id, SUM(b) AS total FROM t\n```') as any }).beats.find(b => b.view === 'grid');
+    check('a query with no printed result shows its real columns and invents no rows', bare?.code?.head.join() === 'id,total' && bare.code.rows.length === 0);
+    check('columns that cannot be read off the query are not guessed', columnsOf('SELECT * FROM t').length === 0 && columnsOf('UPDATE t SET a = 1').length === 0);
+    check('an HTML listing is reduced to what a visitor sees', pageItems('<h1>Shop</h1><input placeholder="Name"><button>Buy</button>').map(i => i.tag + i.text).join() === 'h1Shop,inputName,buttonBuy');
+    const plainEx = buildExample({ title: 'T', blocks: blocks('Why it matters.\n\n1. Open the settings page\n2. Switch the option on\n3. Save the change here\n4. Check that it worked') as any });
+    check('a page with no code carries out its own numbered steps', plainEx.beats.filter(b => b.kind === 'do').length === 4 && plainEx.steps[0] === 'Open the settings page');
+    let drew = true;
+    try { for (const e of [ex, plainEx]) for (const w of [960, NARROW]) { e.setWidth(w); e.beats.forEach((_, i) => { for (const k of [0, 0.2, 0.5, 0.9, 1]) e.draw(g, { t: 1, beat: i, k }); }); } } catch { drew = false; }
+    check('every step of an example draws at every moment, on a desktop and a phone', drew);
+    const player = readFileSync('src/components/labs/docs/ExplainStory.vue', 'utf8');
+    check('the player never opens a real playground, the assistant stage or Drawing Papers', !/AssistantStage|labsService|to="\/draw"/.test(player));
+    const eager = ['LessonDetails', 'RunbookDetails', 'LabWorkspace'].filter(v => /^import .*(ExplainStory\.vue|labDocs2d\/(story|example|scenes|explainers)')/m.test(readFileSync(`src/views/${v}.vue`, 'utf8')));
+    check('no page loads the player or its drawings up front', eager.length === 0, eager.join());
+    check('the tab icon is an absolute address, so deep pages have it too', /rel="icon"[^>]*href="\/favicon\.png"/.test(readFileSync('index.html', 'utf8')));
 }
 
 console.log(failures === 0

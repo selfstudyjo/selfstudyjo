@@ -703,11 +703,17 @@ const learning: Catalogue = {
     'Try it in the {v0} playground': '在 {v0} 练习场中试一试',
     'How does {v0} work in practice?': '{v0} 在实际中如何运作？',
     'Listen and watch: this lab explained': '边听边看：本实验讲解',
-    'Show it in the real {v0}': '在真实的 {v0} 中演示',
-    'Draw it on Drawing Papers': '在绘图纸上画出来',
-    'Now the same steps in the real {v0}.': '现在在真实的 {v0} 中执行相同的步骤。',
-    'And here it is in the {v0}.': '这就是它在 {v0} 中的样子。',
-    'This page has no live demo yet.': '此页面暂时没有现场演示。',
+    'Watch a practical example': '观看实操示例',
+    'Practical example: {v0}.': '实操示例：{v0}。',
+    'This is our plan.': '这是我们的计划。',
+    'We type the command in the terminal and press Enter.': '我们在终端中输入命令，然后按回车键。',
+    'We write the query in the editor.': '我们在编辑器中编写查询。',
+    'We write the code in the file and save it.': '我们在文件中编写代码并保存。',
+    'We run it and read the result.': '我们运行它并查看结果。',
+    'We run the query. The result has these columns: {v0}.': '我们运行查询。结果包含以下列：{v0}。',
+    'Look at the highlighted line: {v0}': '请看高亮的这一行：{v0}',
+    'We open the page in the browser and check what the user sees.': '我们在浏览器中打开页面，检查用户看到的内容。',
+    'Done. These are the steps we followed. Now try it yourself.': '完成。这就是我们的操作步骤。现在请你自己试一试。',
 };
 
 export default learning;

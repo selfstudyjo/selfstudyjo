@@ -9,7 +9,7 @@
  *            the page's OWN code typed into the platform's console, query editor or file
  *            editor - verbatim, never invented, so every command shown is the real one
  *   portal   the product screen (AWS, Azure, Airflow, Jenkins, Terraform, Kubernetes...) the
- *            page is about, once, with "Try it in the playground" offered on that step
+ *            page is about, once
  *   board    a list from the page written out on a whiteboard, point by point
  *   dialog   a role-play: the student asks, the mentor answers with the page's example
  *
@@ -20,10 +20,12 @@
  */
 import { Gfx, W, H, ease, withAlpha, fit, type Beat, type Explainer, type Frame } from './explainers';
 import { buildFilm } from './film';
+import { isFilm, type StoryBlock } from './storyBlocks';
 import { EDU_BY_ID, findObjects, mentioned, drawObject, type EduObject } from './eduObjects';
 import { toolFor, codeKind, drawTerminal, drawSql, drawEditor, drawPortal, drawBoard, drawDialog, type Tool } from './scenes';
 
-export interface StoryBlock { kind: string; text?: string; items?: string[]; language?: string; rows?: string[][] }
+export { isFilm, blocksFromSections } from './storyBlocks';
+export type { StoryBlock } from './storyBlocks';
 
 export interface StorySource {
     title: string;
@@ -46,21 +48,23 @@ export interface Story extends Explainer { beats: StoryBeat[]; objects: EduObjec
 const MAX_BEATS = 16;
 const MAX_CAPTION = 190;
 
-const clean = (s: string) => (s || '')
+export const clean = (s: string) => (s || '')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/\*\*|__|[#>|]+/g, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/ ([,;:.!?])(?=\s|$)/g, '$1')      // a removed ** leaves "word ,"
     .trim();
 const cut = (s: string) => (s.length > MAX_CAPTION ? `${s.slice(0, MAX_CAPTION - 1).replace(/\s+\S*$/, '')}…` : s);
 /** Sentences, without a lookbehind (a parse error on Safari < 16.4). */
 export function sentences(s: string): string[] {
-    return (clean(s).match(/[^.!?。！？؟]+[.!?。！？؟]*/g) || []).map((x) => x.trim()).filter((x) => x.length > 3);
+    // a full stop inside a word (models.py, 3.5) does not end the sentence
+    return (clean(s).match(/(?:[^.!?。！？؟]|[.!?](?=[^\s.!?]))+[.!?。！？؟]*/g) || []).map((x) => x.trim()).filter((x) => x.length > 3);
 }
 const dur = (s: string, min = 3.2) => Math.min(11, Math.max(min, s.split(/\s+/).length * 0.42));
 
-function fallbackObjects(title: string): EduObject[] {
+export function fallbackObjects(title: string): EduObject[] {
     const t = title.toLowerCase();
     const pick = (ids: string[]) => ids.map((i) => EDU_BY_ID[i]).filter(Boolean) as EduObject[];
     if (/secur|attack|threat|soc|incident/.test(t)) return pick(['people:student', 'sec:security-alert', 'sec:siem']);
@@ -69,9 +73,6 @@ function fallbackObjects(title: string): EduObject[] {
     if (/cloud|deploy|server/.test(t)) return pick(['code:source-code', 'devops:build-server', 'aws:aws-region']);
     return pick(['people:student', 'people:document', 'code:function']);
 }
-
-/** The fence a lesson's film is written in (film.ts). */
-export const isFilm = (b: { kind: string; language?: string }) => b.kind === 'code' && b.language === 'animation';
 
 export function buildStory(src: StorySource): Story {
     const film = src.blocks?.find(isFilm);
@@ -207,17 +208,6 @@ export function buildStory(src: StorySource): Story {
     }
 
     return { beats, draw, objects, tool };
-}
-
-/** Blocks from a runbook's sections: each a heading, then its prose or its code. */
-export function blocksFromSections(sections: ReadonlyArray<{ title: string; content: string; code: boolean }>): StoryBlock[] {
-    const out: StoryBlock[] = [];
-    for (const s of sections) {
-        if (s.title) out.push({ kind: 'heading', text: s.title });
-        if (s.code) out.push({ kind: 'code', text: s.content });
-        else if (s.content) out.push({ kind: 'paragraph', text: s.content });
-    }
-    return out;
 }
 
 /** The spoken steps of a source (for checks and callers that only need the words). */

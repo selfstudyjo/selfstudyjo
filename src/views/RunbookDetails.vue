@@ -151,11 +151,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { computed, defineAsyncComponent, ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ReadAloud from '@/components/ReadAloud.vue';
-import ExplainStory from '@/components/labs/docs/ExplainStory.vue';
-import { blocksFromSections } from '@/utils/labDocs2d/story';
+import { blocksFromSections } from '@/utils/labDocs2d/storyBlocks';
 import LessonTrail from '@/components/LessonTrail.vue';
 import RunbookDocument from '@/components/runbook/RunbookDocument.vue';
 import { td } from '@/i18n/runtime';
@@ -180,6 +179,8 @@ function stepParts(section: RunBookSection): string[] {
     return parts.filter(Boolean);
 }
 
+// The player and its drawings are their own chunk (working rule 47).
+const ExplainStory = defineAsyncComponent(() => import('@/components/labs/docs/ExplainStory.vue'));
 const route = useRoute();
 const router = useRouter();
 const runbook = ref<Runbook | null>(null);

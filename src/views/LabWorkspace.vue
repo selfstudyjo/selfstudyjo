@@ -269,7 +269,7 @@
               </div>
             </div>
             <!-- A narrated, animated walk through this lab: its brief (commands typed into the lab's
-                 own tools), what it teaches, and its tasks - with the matching playground offered. -->
+                 own tools), what it teaches, and its tasks - and its practical example, simulated. -->
             <ExplainStory :id="'lab-story-' + lab.id" :key="'lab-story-' + lab.id" :title="$td(lab)"
                           :blocks="labStoryBlocks" :heading="$t('Listen and watch: this lab explained')" />
             <LabBrief :text="$td(lab, 'brief')" />
@@ -666,12 +666,12 @@ import {
   type ToolPane, type LabSummary, labNeighbours,
 } from '@/utils/labCatalogue';
 import LabBrief from '@/components/labs/LabBrief.vue';
-import ExplainStory from '@/components/labs/docs/ExplainStory.vue';
 import { blocks as parseBlocks } from '@/utils/lessonContent';
 import LabLessonModal from '@/components/labs/LabLessonModal.vue';
 import LabResetConfirm from '@/components/labs/LabResetConfirm.vue';
 // The Definitions window is the largest lab component most visits never open:
 // its own chunk, mounted on the first press (working rule 47).
+const ExplainStory = defineAsyncComponent(() => import('@/components/labs/docs/ExplainStory.vue'));
 const LabDefinitions = defineAsyncComponent(() => import('@/components/labs/docs/LabDefinitions.vue'));
 import LabCode from '@/components/labs/LabCode.vue';
 import LabConsole from '@/components/labs/LabConsole.vue';
