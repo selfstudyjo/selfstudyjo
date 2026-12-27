@@ -95,7 +95,7 @@ export class Gfx {
 
     rr(x: number, y: number, w: number, h: number, r: number) {
         const { ctx } = this;
-        r = Math.min(r, w / 2, h / 2);
+        r = Math.max(0, Math.min(r, w / 2, h / 2));   // a negative radius throws and stops the player
         ctx.beginPath();
         ctx.moveTo(x + r, y);
         ctx.arcTo(x + w, y, x + w, y + h, r);

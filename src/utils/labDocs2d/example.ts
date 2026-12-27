@@ -381,8 +381,9 @@ export function buildExample(src: StorySource, words: ExampleWords = ENGLISH): P
             g.rr(bx, f.y + 5, 104, 26, 6); g.fillStroke(running || c.win === 'sql' || saved ? '#15803d' : '#475569', running && k < 0.25 ? '#fff' : '', 1.5);
             label(g, saved ? `✓ ${words.saved}` : `▶ ${words.run}`, bx + 5, f.y + 18, 94, 13, 1, { weight: 800, color: '#fff', center: true });
         }
-        if (result > 0.02) {
-            const y0 = upper.y + upper.h + 4, h0 = f.y + f.h - y0 - 6, pad = { x: f.x + 8, y: y0, w: f.w - 16, h: h0 };
+        const y0 = upper.y + upper.h + 4, h0 = f.y + f.h - y0 - 6;
+        if (result > 0 && h0 > 16) {
+            const pad = { x: f.x + 8, y: y0, w: f.w - 16, h: h0 };
             g.ctx.save(); g.ctx.beginPath(); g.ctx.rect(pad.x, pad.y, pad.w, pad.h); g.ctx.clip();
             g.rr(pad.x, pad.y, pad.w, pad.h, 8); g.fillStroke('#020617', '#334155', 1.5);
             label(g, words.output, pad.x + 12, pad.y + 14, pad.w - 24, 12, 1, { weight: 800, color: '#86efac' });

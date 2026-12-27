@@ -479,6 +479,14 @@ console.log('\nA lesson film: the storyboard in an `animation` fence');
     let drew = true;
     try { for (const e of [ex, plainEx]) for (const w of [960, NARROW]) { e.setWidth(w); e.beats.forEach((_, i) => { for (const k of [0, 0.2, 0.5, 0.9, 1]) e.draw(g, { t: 1, beat: i, k }); }); } } catch { drew = false; }
     check('every step of an example draws at every moment, on a desktop and a phone', drew);
+    // a real canvas THROWS on a negative radius, which stops the player: the result pane did it while opening
+    let strict = '';
+    const real: any = new Proxy({ globalAlpha: 1, measureText: (s: string) => ({ width: s.length * 8 }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }),
+        arcTo: (...a: number[]) => { if (a[4]! < 0) throw new Error('arcTo radius ' + a[4]); }, arc: (...a: number[]) => { if (a[2]! < 0) throw new Error('arc radius ' + a[2]); } },
+        { get: (o: any, k) => k in o ? o[k] : (() => undefined), set: () => true });
+    const rg = new Gfx(real, { ink: '#fff', muted: '#999', accent: '#667eea', accent2: '#f472b6', accent3: '#22d3ee', surface: '#fff', good: '#22c55e', bad: '#ef4444' } as any);
+    try { for (const e of [ex, plainEx]) for (const w of [960, NARROW]) { e.setWidth(w); e.beats.forEach((_, i) => { for (let k = 0; k <= 1; k += 0.005) e.draw(rg, { t: k * 5, beat: i, k }); }); } } catch (e) { strict = String(e); }
+    check('no frame asks the canvas for a shape it refuses', !strict, strict);
     const player = readFileSync('src/components/labs/docs/ExplainStory.vue', 'utf8');
     check('the player never opens a real playground, the assistant stage or Drawing Papers', !/AssistantStage|labsService|to="\/draw"/.test(player));
     const eager = ['LessonDetails', 'RunbookDetails', 'LabWorkspace'].filter(v => /^import .*(ExplainStory\.vue|labDocs2d\/(story|example|scenes|explainers)')/m.test(readFileSync(`src/views/${v}.vue`, 'utf8')));
