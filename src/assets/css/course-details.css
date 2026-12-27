@@ -1206,7 +1206,7 @@
 }
 
 /* The course's exams, above its lessons. */
-.course-details-page .course-exams { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 1rem; }
+.course-details-page .course-exams { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: clamp(0.9rem, 2.2vw, 1.4rem) clamp(0.9rem, 2.2vw, 1.4rem) 0; }
 .course-details-page .course-exams__label { font-weight: 700; color: var(--sfs-text, #fff); }
 .course-details-page .course-exams__link { min-width: 0; overflow-wrap: anywhere; padding: 0.35rem 0.8rem; border-radius: 999px; border: 1px solid var(--sfs-accent, #667eea); color: var(--sfs-accent-text, #a3b1ff); font-weight: 600; text-decoration: none; }
 .course-details-page .course-exams__link:hover { background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); }
