@@ -94,8 +94,8 @@
         </div>
         <p v-if="!parts.length" class="hb-muted">{{ catalogError || 'Loading the parts room...' }}</p>
         <ul class="hb-list">
-          <li v-for="p in filteredParts" :key="p.id" class="hb-part" :class="{ 'is-sel': roomPick === p.id }" draggable="true"
-              @dragstart="onDragStart($event, p.id)" @dragend="onDragEnd" @click="roomPick = p.id">
+          <li v-for="p in filteredParts" :key="p.id" class="hb-part" :class="{ 'is-sel': roomPick === p.id }"
+              @pointerdown="onPartDown($event, p.id)" @click="roomPick = p.id">
             <span class="hb-part__icon" :data-cat="p.cat" aria-hidden="true">{{ catGlyph(p.cat) }}</span>
             <span class="hb-part__text">
               <strong>{{ p.name }}</strong>
@@ -113,7 +113,11 @@
 
       <!-- ===== The 3D bench ===== -->
       <section v-show="!narrow || pane === 'bench'" class="hb-stage" aria-label="3D workbench">
-        <div ref="canvasHost" class="hb-canvas" @dragover.prevent="onDragOver" @drop.prevent="onDrop" @dragleave="hover = ''" />
+        <div ref="canvasHost" class="hb-canvas" />
+        <div v-if="carrying" class="hb-carry" role="status">
+          <span>Carrying <strong>{{ carrying }}</strong></span>
+          <button type="button" class="hb-btn hb-btn--sm hb-btn--ghost">Press R to turn it</button>
+        </div>
         <div class="hb-labels" aria-hidden="true">
           <span v-for="(l, i) in labels" :key="i" class="hb-label" :style="{ left: l.x + 'px', top: l.y + 'px' }">{{ l.text }}</span>
         </div>
@@ -141,7 +145,7 @@
             <button type="button" aria-label="Dismiss" @click="api.dismiss(f.id)">×</button>
           </div>
         </div>
-        <p class="hb-help">Left-drag a part to move it · Move tool: green arrow lifts / lowers · Rotate tool: three rings, any direction · drag on empty space to box-select, Shift+click to add · right-drag orbits, middle-drag pans, wheel zooms · R rotates · Del deletes · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicates · F frames the selection · drop on a <span class="hb-glow">glowing</span> slot to install</p>
+        <p class="hb-help">Left-drag a part to move it · Move tool: green arrow lifts / lowers · Rotate tool: three rings, any direction · drag on empty space to box-select, Shift+click to add · right-drag orbits, middle-drag pans, wheel zooms · R rotates · Del deletes · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicates · F frames the selection · while carrying a part, R turns it · drop on a <span class="hb-glow">green</span> slot to install</p>
       </section>
 
       <!-- ===== Status, assistant, tools ===== -->
@@ -282,6 +286,10 @@
               <template v-if="selectedItem.cat === 'case_fan'">
                 <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'intake' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'intake'])">Intake (in)</button>
                 <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'exhaust' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'exhaust'])">Exhaust (out)</button>
+              </template>
+              <template v-else-if="selectedItem.cat === 'psu'">
+                <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'down' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'down'])">Fan to its vent</button>
+                <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'up' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'up'])">Fan into the case</button>
               </template>
               <template v-else>
                 <button type="button" class="hb-toggle" :class="{ on: selectedItem.dir === 'rear' }" :disabled="busy" @click="run(['hw', 'orient', selectedItem.iid, 'rear'])">Blows to the rear</button>
@@ -643,25 +651,75 @@ function exitInspect() {
   scene.value?.setDevice(active.value, mat.value);
 }
 
-function onDragStart(e: DragEvent, id: string) {
-  exitInspect();
-  e.dataTransfer?.setData('text/plain', id);
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
-  scene.value?.beginRoomDrag(id);
+/**
+ * Dragging out of the parts room with pointer events, not HTML5 drag and drop:
+ * a browser sends no key events during a native drag, so R could not turn the part,
+ * and a touch screen has no native drag at all.
+ */
+let press: { id: string; x: number; y: number; pointer: number; on: boolean } | null = null;
+const carrying = ref('');
+
+function onPartDown(e: PointerEvent, id: string) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input, select')) return;
+  press = { id, x: e.clientX, y: e.clientY, pointer: e.pointerId, on: false };
+  window.addEventListener('pointermove', onPartMove);
+  window.addEventListener('pointerup', onPartUp);
+  window.addEventListener('pointercancel', onPartCancel);
 }
 
-function onDragOver(e: DragEvent) {
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+function onPartMove(e: PointerEvent) {
+  if (!press || e.pointerId !== press.pointer) return;
+  if (!press.on) {
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 7) return;
+    press.on = true;
+    roomPick.value = press.id;
+    carrying.value = partById.value.get(press.id)?.name || press.id;
+    exitInspect();
+    window.getSelection()?.removeAllRanges();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (narrow.value) pane.value = 'bench';
+    scene.value?.beginRoomDrag(press.id);
+  }
+  e.preventDefault();
   scene.value?.dragOver(e.clientX, e.clientY);
 }
 
-function onDrop(e: DragEvent) {
-  scene.value?.endDrag(true, e.clientX, e.clientY);
+function stopPress() {
+  window.removeEventListener('pointermove', onPartMove);
+  window.removeEventListener('pointerup', onPartUp);
+  window.removeEventListener('pointercancel', onPartCancel);
+  press = null;
+  carrying.value = '';
 }
 
-function onDragEnd() {
-  scene.value?.endDrag(false);
+function onPartUp(e: PointerEvent) {
+  if (!press || e.pointerId !== press.pointer) return;
+  if (press.on) {
+    const r = canvasHost.value?.getBoundingClientRect();
+    const inside = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    scene.value?.endDrag(inside, e.clientX, e.clientY);
+  }
+  stopPress();
+}
+
+function onPartCancel() {
+  if (press?.on) scene.value?.endDrag(false);
+  stopPress();
   hover.value = '';
+}
+
+const fitCache = new Map<string, any[]>();
+async function fitsFor(part: string, moving = '') {
+  const dev = active.value;
+  if (!dev) return null;
+  const key = [dev.name, part, moving, dev.opened, (dev.items || []).map((i: any) => i.iid + i.slot).join()].join('|');
+  if (fitCache.has(key)) return fitCache.get(key)!;
+  const res = await props.api.exec(cli(['hw', 'fits', part], { '--json': true, ...(moving ? { '--moving': moving } : {}) }), { unlogged: true, quiet: true, lazy: true });
+  const rows = (res?.data as any)?.slots;
+  if (!res.ok || !Array.isArray(rows)) return null;
+  if (fitCache.size > 60) fitCache.clear();
+  fitCache.set(key, rows);
+  return rows;
 }
 
 async function copyQuestion() {
@@ -710,7 +768,7 @@ onMounted(async () => {
     const s = new HardwareScene(canvasHost.value, {
       select: (id) => { selected.value = id && !id.startsWith('__') ? id : null; },
       hover: (t) => { hover.value = t; },
-      drop: (partId, slot) => { install(partId, slot); },
+      fits: (partId, moving) => fitsFor(partId, moving),
       dropMat: (partId, x, z) => { run(['hw', 'mat', 'add', partId], { '--x': x, '--z': z }); },
       move: async (iid, slot, x, z) => {
         const it = active.value?.items?.find((i: any) => i.iid === iid);
@@ -759,6 +817,7 @@ watch(explode, v => scene.value?.setExplode(v));
 watch(activeName, () => { selected.value = null; });
 
 onBeforeUnmount(() => {
+  stopPress();
   ro?.disconnect();
   scene.value?.destroy();
 });
@@ -817,7 +876,7 @@ onBeforeUnmount(() => {
 .hb-chips button { background: var(--hb-panel2); border: 1px solid var(--hb-line); border-radius: 12px; padding: 2px 8px; font-size: 11px; cursor: pointer; }
 .hb-chips button.on { background: #12324a; border-color: #1f6d9b; color: #bfe9ff; }
 .hb-list { list-style: none; margin: 0; padding: 4px; }
-.hb-part { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px; border-radius: 6px; cursor: grab; border: 1px solid transparent; }
+.hb-part { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px; border-radius: 6px; cursor: grab; border: 1px solid transparent; touch-action: pan-y; user-select: none; }
 .hb-part:hover { background: var(--hb-panel2); }
 .hb-part.is-sel { background: #142636; border-color: #1f4f70; }
 .hb-part__icon { width: 38px; height: 30px; display: grid; place-items: center; border-radius: 5px; background: #0d3b28; color: #9ff0c4; font: 700 10px/1 Consolas, monospace; }
@@ -836,6 +895,7 @@ onBeforeUnmount(() => {
 .hb-label { position: absolute; transform: translate(-50%, -120%); background: rgba(10, 16, 22, .86); border: 1px solid #2d6f96; color: #d9f1ff; font-size: 11px; padding: 2px 7px; border-radius: 10px; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .hb-label::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 1px; height: 6px; background: #2d6f96; }
 .hb-hover { position: absolute; left: 10px; top: 10px; background: rgba(8, 12, 16, .85); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--hb-line); pointer-events: none; }
+.hb-carry { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; align-items: center; max-width: calc(100% - 20px); background: rgba(8, 20, 30, .92); border: 1px solid #1f6d9b; border-radius: 8px; padding: 6px 12px; pointer-events: none; }
 .hb-loading, .hb-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 10px; color: var(--hb-mute); padding: 20px; }
 .hb-empty { pointer-events: none; }
 .hb-empty button { pointer-events: auto; }

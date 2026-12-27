@@ -1,9 +1,10 @@
-import { apiService } from './api';
+import { ApiError, apiService, withReplicas } from './api';
 import { serviceRegistry } from './config';
 import { paymentService, type Payment } from './payment.service';
 import { notificationService } from './notification.service';
 import { decodeNotificationMessage } from '@/utils/notificationMeta';
 import type { TranslationMap } from '@/i18n/records';
+import { expandFeatures, offerFeatures, offerIsFull, rememberedOffer } from '@/utils/plans';
 
 /**
  * Free mode (2026-11-21): the operator made the whole platform free until
@@ -19,10 +20,14 @@ export interface FreeMode {
     ends_at: string;
     note: string;
     remaining_seconds: number;
+    /** What the offer is called, in the operator's words. */
+    title: string;
+    /** The features it opens. Empty = every feature of every plan. */
+    features: string[];
 }
 
 export const FREE_MODE_OFF: FreeMode = {
-    active: false, enabled: false, starts_at: '', ends_at: '', note: '', remaining_seconds: 0,
+    active: false, enabled: false, starts_at: '', ends_at: '', note: '', remaining_seconds: 0, title: '', features: [],
 };
 
 export interface Feature {
@@ -127,6 +132,8 @@ export function isFreeTrialSubscription(sub: Subscription | null | undefined): b
     return !sub.subscription_type && sub.title === FREE_TRIAL_SUBSCRIPTION_TITLE;
 }
 
+/** The last offer app 22 reported, for when it does not answer. */
+const OFFER_KEY = 'sfs-offer';
 const SELECTED_SUB_KEY_PREFIX = 'selected_subscription_';
 const EXPIRY_NOTIFIED_KEY_PREFIX = 'sub_expiry_notified_';
 // Notify when a subscription expires within this window
@@ -155,24 +162,34 @@ class SubscriptionService {
     private _freeMode: { at: number; value: Promise<FreeMode> } | null = null;
 
     /**
-     * Is the whole platform free right now? Cached for a minute (the promise, so
-     * concurrent callers share one request). A failure answers OFF - free mode
-     * is a gift, never something a cold replica should hand out by accident -
-     * and is cached only 15 s so it is asked again soon.
+     * The free offer, if one is running. Cached for a minute (the promise, so
+     * concurrent callers share one request) and asked of every replica in turn.
+     *
+     * When NONE of them answers, an offer this browser read earlier still stands
+     * until its own end date: otherwise a cold service would send a student with a
+     * free year to the payment page. An offer never seen before is not invented, and
+     * a replica that answers "off" is believed at once.
      */
     async getFreeMode(force = false): Promise<FreeMode> {
         const now = Date.now();
         if (!force && this._freeMode && now - this._freeMode.at < 60_000) return this._freeMode.value;
         const value = (async (): Promise<FreeMode> => {
             try {
-                const baseUrl = await serviceRegistry.getRandomSubscriptionReplica();
-                if (!baseUrl) return FREE_MODE_OFF;
-                const data = await apiService.get<Partial<FreeMode>>(baseUrl, '/free-mode/');
-                return { ...FREE_MODE_OFF, ...(data || {}), active: !!data?.active };
-            } catch {
-                // An older app 22 answers 404 here: that is "off", not an error.
-                this._freeMode = { at: Date.now() - 45_000, value: Promise.resolve(FREE_MODE_OFF) };
-                return FREE_MODE_OFF;
+                const data = await withReplicas(22, 'subscription', (base) =>
+                    apiService.get<Partial<FreeMode>>(base, '/free-mode/'));
+                const offer: FreeMode = { ...FREE_MODE_OFF, ...(data || {}), active: !!data?.active,
+                    features: Array.isArray(data?.features) ? data!.features! : [] };
+                try { localStorage.setItem(OFFER_KEY, JSON.stringify(offer)); } catch { /* private mode */ }
+                return offer;
+            } catch (error) {
+                let offer: FreeMode | null = null;
+                // An older app 22 answers 404 here: that is "off", not an outage.
+                if (!(error instanceof ApiError && error.status === 404)) {
+                    try { offer = rememberedOffer(JSON.parse(localStorage.getItem(OFFER_KEY) || 'null'), Date.now()); } catch { /* none */ }
+                }
+                const settled = offer || FREE_MODE_OFF;
+                this._freeMode = { at: Date.now() - 45_000, value: Promise.resolve(settled) };
+                return settled;
             }
         })();
         this._freeMode = { at: now, value };
@@ -495,8 +512,10 @@ class SubscriptionService {
             for (const sub of usable) {
                 sub.subscription_type?.features?.forEach(f => featureSet.add(f.name));
             }
-            // Free mode: every feature of every plan, for as long as it lasts.
-            if (free.active) {
+            // The free offer: its benefits, for as long as it lasts. The names come from
+            // the build first, so a feature list that fails to load cannot lock anybody out.
+            offerFeatures(free).forEach(name => featureSet.add(name));
+            if (offerIsFull(free)) {
                 try {
                     (await this.getFeatures()).forEach(f => featureSet.add(f.name));
                 } catch { /* the plans' own features below still apply */ }
@@ -506,7 +525,7 @@ class SubscriptionService {
                     }
                 } catch { /* best effort */ }
             }
-            return Array.from(featureSet);
+            return expandFeatures(featureSet);
         } catch (error) {
             console.error('Failed to get all user features:', error);
             return [];

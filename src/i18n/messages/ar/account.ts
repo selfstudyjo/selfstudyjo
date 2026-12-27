@@ -21,6 +21,52 @@
 import type { Catalogue } from '../../index';
 
 const account: Catalogue = {
+    // Plans, the free offer and the comparison table (2026-12-28).
+    'That page needs: {v0}.': 'تحتاج تلك الصفحة إلى: {v0}.',
+    'The lowest-priced plan with it is {v0}.': 'أقل الخطط سعراً التي تتضمنها هي {v0}.',
+    'Free offer, active now': 'عرض مجاني، ساري الآن',
+    'Everything on SelfStudyJo is free right now': 'كل شيء على SelfStudyJo مجاني الآن',
+    'These benefits are free right now': 'هذه المزايا مجانية الآن',
+    'Create an account, sign in and start. No subscription and no payment are needed until {v0}.': 'أنشئ حساباً وسجّل الدخول وابدأ. لا حاجة إلى اشتراك ولا إلى دفع حتى {v0}.',
+    'After that date you need a plan to keep using them, unless you already have one.': 'بعد هذا التاريخ تحتاج إلى خطة لمواصلة استخدامها، إلا إذا كانت لديك خطة بالفعل.',
+    'Create a free account': 'أنشئ حساباً مجانياً',
+    'I already have an account': 'لدي حساب بالفعل',
+    'Included in the offer': 'ما يشمله العرض',
+    'Everything included': 'يشمل كل شيء',
+    'Most popular': 'الأكثر طلباً',
+    'About {v0} a year, billed once a year': 'نحو {v0} في السنة، تُدفع مرة واحدة سنوياً',
+    'Everything in this plan is free until {v0}.': 'كل ما في هذه الخطة مجاني حتى {v0}.',
+    'Use it free': 'استخدمها مجاناً',
+    'Subscribe anyway (the year starts today)': 'اشترك على أي حال (تبدأ السنة اليوم)',
+    'Starting...': 'جارٍ البدء...',
+    'Start Free Trial': 'ابدأ التجربة المجانية',
+    'Select Plan': 'اختر الخطة',
+    'Compare the plans': 'قارن بين الخطط',
+    'Benefit': 'الميزة',
+    'Included': 'مشمول',
+    'Not included': 'غير مشمول',
+    'Free with any account, no plan needed: every course and lesson, languages, roadmaps, drawing papers, messages and the newscast.': 'مجاني مع أي حساب دون خطة: جميع المساقات والدروس، واللغات، وخرائط التعلم، وأوراق الرسم، والرسائل، ونشرة الأخبار.',
+    'for {v0} days': 'لمدة {v0} أيام',
+    'a year': 'في السنة',
+    'Runbooks and study guides': 'الأدلة العملية وأدلة الدراسة',
+    'Exams, quizzes and certificates': 'الامتحانات والاختبارات القصيرة والشهادات',
+    'Labs and playgrounds': 'المختبرات وساحات التدريب',
+    'Career tools': 'أدوات المسار المهني',
+    'Public speaking': 'التحدث أمام الجمهور',
+    'AI assistants': 'مساعدو الذكاء الاصطناعي',
+    'Desktop applications': 'تطبيقات سطح المكتب',
+    'Step-by-step guides for every course': 'أدلة خطوة بخطوة لكل مساق',
+    'Practice papers, booked exams with a proctor, and a certificate when you pass': 'أوراق تدريبية، وامتحانات محجوزة بإشراف مراقب، وشهادة عند النجاح',
+    'Linux, cloud, DevOps, data, networks, security, the hardware workbench and self-driving cars': 'لينكس والسحابة وDevOps والبيانات والشبكات والأمن وورشة العتاد والسيارات ذاتية القيادة',
+    'Mock job interviews with feedback, and the CV Builder': 'مقابلات عمل تجريبية مع ملاحظات، ومنشئ السيرة الذاتية',
+    'Speech meetings with an evaluation of every talk': 'لقاءات خطابة مع تقييم لكل كلمة تلقيها',
+    'AI Chat that remembers your projects, with the career, creator and desktop tools': 'محادثة ذكية تتذكر مشاريعك، مع أدوات المسار المهني والإبداع وسطح المكتب',
+    'Build maps, vehicles and items for your own games': 'ابنِ خرائط ومركبات وعناصر لألعابك',
+    'SelfStudyCode, Video Editor, Office, Studio DB, Interview Helper and more': 'SelfStudyCode ومحرر الفيديو وOffice وStudio DB ومساعد المقابلات وغيرها',
+    'Projects, a library and an AI writer for academic papers': 'مشاريع ومكتبة وكاتب ذكي للأبحاث الأكاديمية',
+    'Needs a plan with career tools': 'يحتاج إلى خطة تشمل أدوات المسار المهني',
+    'Needs a plan with the creator studio': 'يحتاج إلى خطة تشمل استوديو المبدعين',
+
     /* ---------------------------------------------------------------- *
      * Sign in
      * ---------------------------------------------------------------- */
@@ -142,8 +188,6 @@ const account: Catalogue = {
      * Plans
      * ---------------------------------------------------------------- */
     'Choose Your Plan': 'اختر خطتك',
-    'Every plan is free right now': 'جميع الخطط مجانية الآن',
-    'All features of every plan are open to every account at no cost until {v0}. No payment is needed. After that date the normal plans apply again.': 'جميع ميزات كل الخطط متاحة لكل الحسابات مجاناً حتى {v0}. لا حاجة لأي دفع. بعد هذا التاريخ تعود الخطط المعتادة.',
     'Unlock your learning potential with the perfect plan tailored for your journey':
         'أطلق قدرتك على التعلّم مع الخطة الأنسب لمسارك',
     'Loading plans...': 'جارٍ تحميل الخطط...',

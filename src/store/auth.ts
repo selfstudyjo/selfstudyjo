@@ -1,5 +1,6 @@
 import { IS_DESKTOP } from '@/utils/desktop';
 import { hasPaidAiPlan } from '@/utils/products';
+import { offerCovers } from '@/utils/plans';
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { authService } from '@/services/auth.service';
@@ -694,7 +695,10 @@ export const useAuthStore = defineStore('auth', () => {
 
     const hasAiAccess = computed(() => hasFeature('ai_feature'));
     /** A PAID plan with ai_feature: the desktop products (the free trial is not enough). */
-    const hasPaidAiAccess = computed(() => IS_DESKTOP || freeModeActive.value || hasPaidAiPlan(activeSubscriptions.value));
+    const hasPaidAiAccess = computed(() => IS_DESKTOP || offerCovers(freeMode.value, ['desktop_feature']) || hasPaidAiPlan(activeSubscriptions.value));
+    /** Mock interviews and the CV Builder; the Roblox studio. Both are part of ai_feature. */
+    const hasCareerAccess = computed(() => hasFeature('career_feature'));
+    const hasCreatorAccess = computed(() => hasFeature('creator_feature'));
     const hasRunbookAccess = computed(() => hasFeature('runbook_feature'));
     const hasExamFeature = computed(() => hasFeature('exam_feature'));
     const hasResearchFlowAccess = computed(() => hasFeature('research_flow_feature'));
@@ -708,7 +712,7 @@ export const useAuthStore = defineStore('auth', () => {
      */
     const hasActiveSubscription = computed(() => {
         if (IS_DESKTOP) return true;
-        if (freeModeActive.value && user.value?.id) return true;
+        if (user.value?.id && offerCovers(freeMode.value, ['exam_feature'])) return true;
         if (activeSubscriptions.value.length > 0) return true;
         if (activeSubscription.value) return true;
         if (userFeatures.value.length > 0) return true;
@@ -743,6 +747,8 @@ export const useAuthStore = defineStore('auth', () => {
         hasLabAccess,
         hasLabFeature,
         hasAiAccess,
+        hasCareerAccess,
+        hasCreatorAccess,
         hasPaidAiAccess,
         hasRunbookAccess,
         hasExamFeature,

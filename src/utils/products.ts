@@ -52,10 +52,11 @@ export function isPaidSubscription(sub: unknown): boolean {
     return Number.isFinite(price) && price > 0;
 }
 
-/** True when any usable subscription is paid AND includes ai_feature. */
+/** True when any usable subscription is paid AND includes the desktop apps: named on
+ *  their own (desktop_feature), or as part of ai_feature, which has always had them. */
 export function hasPaidAiPlan(subs: unknown[]): boolean {
     return (subs || []).some((s: any) => isPaidSubscription(s)
-        && ((s?.subscription_type?.features || []) as any[]).some((f) => (f?.name ?? f) === 'ai_feature'));
+        && ((s?.subscription_type?.features || []) as any[]).some((f) => ['ai_feature', 'desktop_feature'].includes(f?.name ?? f)));
 }
 
 export const PRODUCT_IDS = ['selfstudycode', 'interview-helper', 'video-editor', 'protection', 'browser', 'vpn', 'wifi', 'office', 'editor', 'studio-db', 'jobs-helper', 'usb-tool', 'mobile-os-helper', 'app-store', 'elearning', 'football', 'sound', 'selfstudy-os', 'admin-desktop'] as const;

@@ -633,25 +633,25 @@ const routes = [
                 path: 'job-interview',
                 name: 'JobInterview',
                 component: JobInterview,
-                meta: { title: 'Job Interview', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+                meta: { title: 'Job Interview', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['career_feature'] }
             },
             {
                 path: 'job-interview/pre-session',
                 name: 'JobInterviewPreSession',
                 component: JobInterviewPreSession,
-                meta: { title: 'Prepare Interview', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+                meta: { title: 'Prepare Interview', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['career_feature'] }
             },
             {
                 path: 'job-interview/session',
                 name: 'JobInterviewSession',
                 component: JobInterviewSession,
-                meta: { title: 'Job Interview Session', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+                meta: { title: 'Job Interview Session', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['career_feature'] }
             },
             {
                 path: 'job-interview/results',
                 name: 'JobInterviewResults',
                 component: JobInterviewResults,
-                meta: { title: 'My Interview Results', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+                meta: { title: 'My Interview Results', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['career_feature'] }
             },
 
             // Roblox Tool (gated by ai_feature)
@@ -659,7 +659,7 @@ const routes = [
                 path: 'roblox-tool',
                 name: 'RobloxTool',
                 component: RobloxTool,
-                meta: { title: 'Roblox Creator Studio', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+                meta: { title: 'Roblox Creator Studio', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['creator_feature'] }
             },
 
             // The Conflict: the Roblox game's download and guides. The page itself refuses non-admins,
@@ -676,13 +676,13 @@ const routes = [
                 path: 'cv-builder',
                 name: 'CvBuilder',
                 component: CvBuilder,
-                meta: { title: 'CV Builder', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] }
+                meta: { title: 'CV Builder', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['career_feature'] }
             },
             {
                 path: 'cv-builder/editor/:id',
                 name: 'CvBuilderEditor',
                 component: CvBuilderEditor,
-                meta: { title: 'CV Builder', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['ai_feature'] },
+                meta: { title: 'CV Builder', requiresAuth: true, requiresSubscription: true, requiredFeatures: ['career_feature'] },
                 props: true
             },
 

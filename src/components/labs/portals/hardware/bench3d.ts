@@ -10,6 +10,10 @@
  *    box (PSU stood upright at the bottom-rear, drives front-bottom, an AIO
  *    radiator inside the front wall), and a final pass grows the drawn case if
  *    anything would still poke out, so nothing is ever half in, half out
+ *  - PLACEMENT GUIDE: picking a part up asks the engine which slots take it
+ *    (`hw fits`). Good ones glow green, bad ones red with the reason, and over a
+ *    slot a ghost shows the part exactly where and HOW it will sit. R turns it:
+ *    a fan flips its airflow, a keyed part (CPU, RAM, card) turns until it lines up
  *  - LOOSE PARTS on the mat: grab any of them and move it, press R to rotate,
  *    drop it on a glowing slot to install it; drag an installed part onto the
  *    mat (Move parts mode) to take it out
@@ -22,8 +26,9 @@
 import type * as THREE_NS from 'three';
 import {
     Kit, boardAnchors, boardSize, buildPart, LAPTOP_ANCHORS, phoneAnchors,
-    laptopChassis, caseModel, monitorModel, phoneFrame, caseFanModel, airArrow, type PartRow, type Anchor,
+    laptopChassis, monitorModel, phoneFrame, type PartRow, type Anchor,
 } from './models';
+import { arrowAlong, caseFanModel, caseModel, fanSpots, flowAt, FAN_DEPTH, type FanSpot } from './chassis';
 import { ScreenPainter, type ScreenData } from './screen';
 
 type T3 = typeof THREE_NS;
@@ -37,12 +42,40 @@ export interface DeviceView {
     battery_connected: boolean; powered?: boolean; monitor?: string; screen?: ScreenData;
     monitor_cable?: string; mains?: boolean; monitor_power?: boolean; ports?: Record<string, number>;
 }
+/** One row of `hw fits PART --json`. */
+export interface FitRow { slot: string; label: string; ok: boolean; why: string; dir: string }
+interface Held {
+    kind: 'room' | 'part' | 'loose';
+    partId: string;
+    cat: string;
+    iid?: string;
+    lid?: string;
+    /** The part under the pointer while it is over no slot (parts room only). */
+    ghost?: THREE_NS.Object3D;
+    /** The part as it would sit in the slot under the pointer. */
+    preview?: THREE_NS.Object3D;
+    previewKey?: string;
+    /** Quarter turns from the right way round (a fan only knows 0 and 2). */
+    turn: number;
+    fits: Map<string, FitRow> | null;
+    moved?: boolean;
+    x?: number;
+    y?: number;
+}
+const OPPOSITE: Record<string, string> = { intake: 'exhaust', exhaust: 'intake', rear: 'front', front: 'rear', down: 'up', up: 'down' };
+const DIR_TEXT: Record<string, string> = {
+    intake: 'pulls cool air IN', exhaust: 'pushes warm air OUT', rear: 'blows toward the rear exhaust',
+    front: 'blows toward the front', down: 'faces its vent', up: 'faces away from its vent',
+};
+const GOOD = 0x31d07a, BAD = 0xff4d4d, TAKEN = 0xf5a623;
+
 export type BenchTool = 'select' | 'move' | 'rotate';
 export interface LabelPos { text: string; x: number; y: number }
 export interface BenchEvents {
     select(id: string | null): void;
     hover(text: string): void;
-    drop(partId: string, slot: string): void;
+    /** Which slots take this part, from the engine. `moving` = it is installed now. */
+    fits(partId: string, moving?: string): Promise<FitRow[] | null>;
     dropMat(partId: string, x: number, z: number): void;
     move(iid: string, slot: string | null, x?: number, z?: number): void;
     moveLoose(lid: string, slot: string | null, x: number, z: number): void;
@@ -93,7 +126,7 @@ export class HardwareScene {
     private explode = 0;
     private explodeShown = 0;
     private selected: string | null = null;
-    private dragging: { kind: 'room' | 'part' | 'loose'; partId: string; iid?: string; lid?: string; cat: string; ghost?: THREE_NS.Object3D; moved?: boolean } | null = null;
+    private dragging: Held | null = null;
     private hoverTarget: THREE_NS.Mesh | null = null;
     private frame = 0;
     private destroyed = false;
@@ -282,6 +315,14 @@ export class HardwareScene {
         return { w: dm[0], h: dm[1], d: dm[2] };
     }
 
+    /** Fan positions of the case as it is drawn. */
+    private spots(view: DeviceView): Record<string, FanSpot> {
+        const item = view.items.find(i => i.cat === 'case');
+        const p = item ? this.part(item.part) : null;
+        const cd = this.caseBox || this.caseDims(view);
+        return cd ? fanSpots(cd, Number(p?.spec.fans || 0)) : {};
+    }
+
     /** World anchors for every slot of the current device. */
     private anchors(view: DeviceView): Record<string, Anchor> {
         const out: Record<string, Anchor> = {};
@@ -292,15 +333,17 @@ export class HardwareScene {
             const cd = this.caseDims(view);
             let bc: [number, number, number];
             if (cd) {
-                bc = [-cd.w / 2 + 1.5 + W / 2, 1.2, -cd.d / 2 + 2.5 + D / 2];
+                // The I/O ports and the card brackets have to reach the rear wall.
+                bc = [-cd.w / 2 + 0.35 + W / 2, 1.2, -cd.d / 2 + 2.5 + D / 2];
                 out.case = { pos: [0, 0, 0], size: [cd.w, 2, cd.d] };
                 out.psu = { pos: [-cd.w / 2 + 8.5, 0.3, cd.d / 2 - 6], size: [15, 15, 9] };
                 for (let i = 0; i < 6; i++) out[`drive${i + 1}`] = { pos: [cd.w / 2 - 9, 0.3 + i * 3.2, cd.d / 2 - 9], size: [11, 3, 15] };
                 out.monitor = { pos: [cd.w / 2 + 30, 0, -8], size: [40, 30, 20] };
-                const fs = 12.5;
-                for (let i = 0; i < 3; i++) out[`fan_front${i + 1}`] = { pos: [cd.w / 2 - 2, cd.h / 2 - fs / 2, -cd.d / 2 + 6 + fs / 2 + i * (fs + 0.5)], size: [2.6, fs, fs] };
-                out.fan_rear1 = { pos: [-cd.w / 2 + 2, cd.h / 2 - fs / 2, -cd.d / 2 + 8], size: [2.6, fs, fs] };
-                for (let i = 0; i < 2; i++) out[`fan_top${i + 1}`] = { pos: [-cd.w / 2 + 12 + i * 15, cd.h / 2 - fs / 2, -cd.d / 2 + 2], size: [fs, fs, 2.6] };
+                for (const [id, spot] of Object.entries(this.spots(view))) {
+                    const size = 12.4;
+                    const flat = spot.face === 'top';
+                    out[id] = { pos: [spot.pos[0], spot.pos[1] - size / 2, spot.pos[2]], size: flat ? [size, size, 2.7] : [2.7, size, size] };
+                }
             } else {
                 bc = [0, 5.4, 0];
                 out.case = { pos: [0, 0, 0], size: [44, 1, 40] };
@@ -328,18 +371,20 @@ export class HardwareScene {
         return out;
     }
 
-    private bbox(o: THREE_NS.Object3D) {
-        o.updateMatrixWorld(true);
-        return new this.T.Box3().setFromObject(o);
-    }
-
     /** Bounding box of the solid part only (airflow arrows stick out). */
     private solidBox(o: THREE_NS.Object3D) {
         o.updateMatrixWorld(true);
         const box = new this.T.Box3();
-        o.traverse((m: any) => { if (m.isMesh && !m.userData.airArrow) box.expandByObject(m); });
-        return box;
+        o.traverse((m: any) => {
+            if (!m.isMesh || m.userData.airArrow) return;
+            if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+            if (m.isInstancedMesh) { if (!m.boundingBox) m.computeBoundingBox(); box.union(m.boundingBox.clone().applyMatrix4(m.matrixWorld)); }
+            else box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld));
+        });
+        return box.isEmpty() ? box.setFromObject(o) : box;
     }
+
+    private bbox(o: THREE_NS.Object3D) { return this.solidBox(o); }
 
     /** Force a redraw from the engine's state (after a refused command). */
     /** Forget held poses: the next state from the engine is authoritative. */
@@ -392,16 +437,24 @@ export class HardwareScene {
                 const len = ((p.spec.m2 || 2280) % 100) / 10 || 8;
                 anchor = { ...anchor, pos: [anchor.pos[0] + len / 2 - 4.1, anchor.pos[1], anchor.pos[2]] };
             }
-            if (item.cat === 'storage' && view.type === 'desktop' && !item.slot.startsWith('m2_')) model.rotation.y = Math.PI / 2;
+            this.mountPose(model, item.cat, item.slot, item.dir || '');
             if (!item.seated) model.rotation.z += 0.12;
             const holder = this.place(item, model, anchor, EXPLODE[item.cat] || 0, !fresh && !this.known.has(item.iid));
             if (item.cat === 'psu' && cd) {
-                model.quaternion.setFromAxisAngle(new T.Vector3(1, 1, 1).normalize(), PSU_TURN);
-                this.snap(holder, { minX: -cd.w / 2 + 1, minY: 0.3, maxZ: cd.d / 2 - 1 });
+                // Its rear end fills the opening in the back wall, its fan the bottom vent.
+                this.snap(holder, { minX: -cd.w / 2 - 0.3, minY: 0.3, maxZ: cd.d / 2 - 0.1 });
+                const b = this.bbox(holder);
+                const up = item.dir === 'up';
+                const cx = (b.min.x + b.max.x) / 2 - holder.position.x, cy = (b.min.y + b.max.y) / 2 - holder.position.y;
+                const arrows = [
+                    arrowAlong(this.kit, 7, up ? '+z' : '-z', true, [cx, cy, (up ? b.min.z - 7.6 : b.max.z + 8.4) - holder.position.z]),
+                    arrowAlong(this.kit, 6, '-x', false, [b.min.x - holder.position.x - 0.6, cy - 3, (b.min.z + b.max.z) / 2 - holder.position.z]),
+                ];
+                for (const a of arrows) { a.traverse((o: any) => { o.userData.owner = item.iid; }); holder.add(a); }
             }
             if (item.cat === 'storage' && cd && item.slot.startsWith('drive')) {
                 const i = Number(item.slot.replace('drive', '')) - 1;
-                this.snap(holder, { maxX: cd.w / 2 - 1.5 - (radiator ? 6 : 0), minY: 0.3 + i * 3.2, maxZ: cd.d / 2 - 1.2 });
+                this.snap(holder, { maxX: cd.w / 2 - FAN_DEPTH - 0.9 - (radiator ? 4.4 : 0), minY: 0.3 + i * 3.2, maxZ: cd.d / 2 - 1.2 });
             }
             if (item.cat === 'monitor') {
                 if (item.pos && item.pos[0] != null && item.pos[1] != null) this.placeAt(holder, item.pos);
@@ -409,16 +462,8 @@ export class HardwareScene {
             }
             if (item.cat === 'case_fan') {
                 const a = anchors[item.slot];
-                if (a) holder.position.set(a.pos[0], a.pos[1] + a.size[1] / 2, a.pos[2]);
+                if (a) holder.position.set(a.pos[0], a.pos[1] + 6.2, a.pos[2]);
                 this.home.set(item.iid, holder.position.clone());
-            }
-            if (item.cat === 'cooler' && item.dir) {
-                const b = this.bbox(holder);
-                const arrow = airArrow(this.kit, 7, true);
-                arrow.rotation.z = item.dir === 'front' ? -Math.PI / 2 : Math.PI / 2;
-                arrow.position.set(((b.min.x + b.max.x) / 2) - holder.position.x + (item.dir === 'front' ? 2 : -2), b.max.y - holder.position.y + 1.5, ((b.min.z + b.max.z) / 2) - holder.position.z);
-                arrow.traverse((o: any) => { o.userData.owner = item.iid; });
-                holder.add(arrow);
             }
             if (item.cat === 'peripheral') this.placePeripheral(holder, item, p, view, cd);
         }
@@ -479,14 +524,28 @@ export class HardwareScene {
             }
             const dims = { ...cd };
             if (!content.isEmpty()) {
-                dims.w = Math.max(dims.w, 2 * Math.max(Math.abs(content.min.x), Math.abs(content.max.x)) + 1.2);
-                dims.d = Math.max(dims.d, 2 * Math.max(Math.abs(content.min.z), Math.abs(content.max.z)) + 1.2);
+                // Brackets and the supply's switch reach a few millimetres into the wall.
+                dims.w = Math.max(dims.w, 2 * Math.max(Math.abs(content.min.x), Math.abs(content.max.x)) - 1.2);
+                dims.d = Math.max(dims.d, 2 * Math.max(Math.abs(content.min.z), Math.abs(content.max.z)) - 0.6);
                 dims.h = Math.max(dims.h, content.max.y + 0.8);
             }
             this.caseBox = dims;
+            // Fans follow the walls they are screwed to.
+            const spots = this.spots(view);
+            for (const it of view.items) {
+                const spot = it.cat === 'case_fan' ? spots[it.slot] : null;
+                const h = spot ? this.groups.get(it.iid) : null;
+                if (!spot || !h) continue;
+                h.position.set(...spot.pos);
+                this.home.set(it.iid, h.position.clone());
+            }
             const caseItem = view.items.find(i => i.cat === 'case')!;
             const cp = this.part(caseItem.part)!;
-            const caseGroup = caseModel(this.kit, cp, dims, !view.opened, !!radiator);
+            const slot1 = anchors.pcie1 || anchors.agp1 || anchors.pci1;
+            const caseGroup = caseModel(this.kit, cp, dims, {
+                closed: !view.opened, frontRad: !!radiator, cards: this.cardRows(view, anchors),
+                firstSlot: slot1?.pos[2], boardY: 1.2,
+            });
             this.place(caseItem, caseGroup, { pos: [0, 0, 0], size: [dims.w, 1, dims.d] }, 0);
             // Exploded view stays inside the case.
             for (const [iid, g] of this.groups) {
@@ -522,23 +581,38 @@ export class HardwareScene {
         this.ev.selection([...this.selection]);
     }
 
+    /** The slot a card covers, for the case's rear wall. */
+    private cardRows(view: DeviceView, anchors: Record<string, Anchor>): [number, number][] {
+        return view.items.filter(i => i.cat === 'gpu' || i.cat === 'expansion').map(i => {
+            const a = anchors[i.slot];
+            return [a ? a.pos[2] : 999, i.cat === 'gpu' ? Number(this.part(i.part)?.spec.slots || 2) : 1] as [number, number];
+        });
+    }
+
+    /**
+     * Turn a freshly built model the way it is mounted in `slot` facing `dir`.
+     * Used for the installed part AND for the ghost, so what the student is shown
+     * before letting go is what they get.
+     */
+    private mountPose(model: THREE_NS.Object3D, cat: string, slot: string, dir: string) {
+        const T = this.T;
+        if (cat === 'storage' && this.view?.type === 'desktop' && !slot.startsWith('m2_')) model.rotation.y = Math.PI / 2;
+        if (cat === 'cooler' && dir === 'front') model.rotation.y = Math.PI;
+        if (cat === 'psu' && this.view && this.caseDims(this.view)) {
+            model.quaternion.setFromAxisAngle(new T.Vector3(1, 1, 1).normalize(), PSU_TURN);
+            // Turned over about the axis from its rear to its cables.
+            if (dir === 'up') model.quaternion.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI));
+        }
+    }
+
     /** A case fan turned so its arrow follows the airflow it was mounted with. */
     private orientedFan(p: PartRow, item: ItemRow) {
         const intake = (item.dir || 'intake') === 'intake';
-        const m = caseFanModel(this.kit, p, intake);
-        const slot = item.slot;
-        // local +Y is the airflow; front of the case is +X, rear -X, top -Z.
-        let v: string;
-        if (slot.startsWith('fan_front')) v = intake ? '-x' : '+x';
-        else if (slot.startsWith('fan_rear')) v = intake ? '+x' : '-x';
-        else v = intake ? '+z' : '-z';
-        if (v === '-x') m.rotation.z = Math.PI / 2;
-        if (v === '+x') m.rotation.z = -Math.PI / 2;
-        if (v === '-z') m.rotation.x = -Math.PI / 2;
-        if (v === '+z') m.rotation.x = Math.PI / 2;
+        const face = item.slot.startsWith('fan_front') ? 'front' : item.slot.startsWith('fan_rear') ? 'rear' : 'top';
+        const m = caseFanModel(this.kit, p, intake, flowAt(face, intake));
         const g = new this.T.Group();
         g.add(m);
-        g.userData.labels = (m.userData.labels || []).map((l: any) => ({ ...l, pos: [0, 8, 0] }));
+        g.userData.labels = (m.userData.labels || []).map((l: any, i: number) => ({ ...l, pos: [0, 8 - i * 14, 0] }));
         return g;
     }
 
@@ -714,6 +788,7 @@ export class HardwareScene {
         let best = '';
         let bestD = reach;
         for (const t of this.targets) {
+            if (t.userData.taken) continue;
             const d = t.position.distanceTo(center);
             if (d < bestD) { bestD = d; best = String(t.userData.slot); }
         }
@@ -838,7 +913,7 @@ export class HardwareScene {
             this.ev.commands([`remove ${id} --to-mat --x ${round(Math.max(-70, Math.min(70, c.x)))} --z ${round(Math.max(-45, Math.min(46, c.z)))}`]);
         } else {
             if (st) this.setPose3(id, st.pos, st.quat);
-            this.ev.hover(`${it.name} only fits a matching slot - bring it to a glowing slot, or out of the case to take it out.`);
+            this.ev.hover(`${it.name} only fits a matching slot - bring it to a green slot, or out of the case to take it out.`);
         }
     }
 
@@ -993,14 +1068,13 @@ export class HardwareScene {
                 const a = this.airflowLocal(g);
                 this.setPose3(id, st.pos, st.quat);
                 if (!it || turned.angleTo(st.quat) < 0.05) continue;
-                if (a && (it.cat === 'case_fan' || (it.cat === 'cooler' && it.dir))) {
+                if (a && it.dir && OPPOSITE[it.dir]) {
                     const v0 = a.clone().applyQuaternion(st.quat);
                     const v1 = a.clone().applyQuaternion(turned);
                     const dot = v0.dot(v1);
                     if (dot > 0.7) continue;   // spun about its own axis: same airflow
                     if (dot > -0.7) { this.ev.hover('A fan has to face along the airflow path - flip it over (180 degrees) to reverse it.'); continue; }
-                    const next = it.cat === 'case_fan' ? (it.dir === 'exhaust' ? 'intake' : 'exhaust') : (it.dir === 'front' ? 'rear' : 'front');
-                    lines.push(`orient ${id} ${next}`);
+                    lines.push(`orient ${id} ${OPPOSITE[it.dir]}`);
                 } else {
                     this.ev.hover(`${it.name} only fits its slot one way - the notch / keying decides its orientation.`);
                 }
@@ -1061,8 +1135,8 @@ export class HardwareScene {
                 g.rotation.y -= step * Math.PI / 180;
                 lines.push(this.poseCommand(id));
                 this.remember(id);
-            } else if (it?.cat === 'case_fan') lines.push(`orient ${id} ${it.dir === 'exhaust' ? 'intake' : 'exhaust'}`);
-            else if (it?.cat === 'cooler' && it.dir) lines.push(`orient ${id} ${it.dir === 'front' ? 'rear' : 'front'}`);
+            } else if (it?.dir && OPPOSITE[it.dir]) lines.push(`orient ${id} ${OPPOSITE[it.dir]}`);
+            else if (it) this.ev.hover(`${it.name} only fits its slot one way round.`);
         }
         if (lines.length) this.ev.commands(lines);
     }
@@ -1207,7 +1281,8 @@ export class HardwareScene {
         const psuG = psuItem ? this.groups.get(psuItem.iid) : null;
         if (psuG) {
             const pb = this.bbox(psuG);
-            const from = new T.Vector3(cb ? -cb.w / 2 - 0.5 : pb.min.x, (pb.min.y + pb.max.y) / 2, (pb.min.z + pb.max.z) / 2);
+            const from = cb ? new T.Vector3(-cb.w / 2 - 0.6, pb.min.y + 2.5, (pb.min.z + pb.max.z) / 2)
+                : new T.Vector3(pb.max.x - 2.5, pb.min.y + 4.4, pb.min.z - 0.1);
             const wall = new T.Vector3(rearX - 26, 4, -34);
             g.add(this.kit.box(5, 7, 1.2, this.kit.mat('socket', 0xeeeeea, 0, 0.6), wall.x, 0.6, wall.z - 1));
             g.add(this.kit.box(1.8, 0.4, 0.1, this.kit.mat('socket_hole', 0x111111, 0, 0.8), wall.x, 4.5, wall.z - 0.35));
@@ -1349,57 +1424,193 @@ export class HardwareScene {
     beginRoomDrag(partId: string) {
         const p = this.part(partId);
         if (!p) return;
-        this.dragging = { kind: 'room', partId, cat: p.cat };
-        if (this.view) this.showTargets(p.cat, partId);
+        const d: Held = { kind: 'room', partId, cat: p.cat, turn: 0, fits: null };
+        this.dragging = d;
+        this.askFits(d);
         const ghost = buildPart(this.kit, p, { phone: this.models.phones[this.view?.model || ''] });
-        ghost.traverse((o: any) => {
-            if (o.isMesh && o.material && !Array.isArray(o.material)) {
-                o.material = o.material.clone();
-                o.material.transparent = true;
-                o.material.opacity = 0.55;
-            }
-        });
+        this.tint(ghost, null);
         ghost.visible = false;
         this.scene.add(ghost);
-        this.dragging.ghost = ghost;
+        d.ghost = ghost;
+    }
+
+    /** Light the slots at once, then colour them when the engine has answered. */
+    private askFits(d: Held) {
+        if (!this.view) return;
+        this.showTargets(d.cat, d.partId, d.iid);
+        this.ev.fits(d.lid || d.partId, d.iid).then((rows) => {
+            if (this.dragging !== d || !rows) return;
+            d.fits = new Map(rows.map(r => [r.slot, r]));
+            for (const t of this.targets) {
+                const row = d.fits.get(String(t.userData.slot));
+                if (row) { t.userData.taken = !row.ok; t.userData.why = row.why; }
+                this.paintTarget(t);
+            }
+            if (d.x !== undefined) this.dragOver(d.x, d.y!);
+        }).catch(() => { /* the slots stay as first drawn; the engine still decides */ });
+    }
+
+    private paintTarget(t: THREE_NS.Mesh, over = t === this.hoverTarget) {
+        const m = t.material as THREE_NS.MeshBasicMaterial;
+        m.color.setHex(!t.userData.taken ? GOOD : t.userData.occupied ? TAKEN : BAD);
+        m.opacity = over ? 0.45 : t.userData.taken ? 0.16 : 0.26;
+        const edge = t.children[0] as THREE_NS.LineSegments | undefined;
+        if (edge) (edge.material as THREE_NS.LineBasicMaterial).color.copy(m.color);
+    }
+
+    /** See-through while it is carried; green or red once it is over a slot. */
+    private tint(o: THREE_NS.Object3D, ok: boolean | 'turned' | null) {
+        o.traverse((m: any) => {
+            if (!m.isMesh || !m.material || Array.isArray(m.material) || m.userData.airArrow) return;
+            if (!m.userData.own) { m.material = m.material.clone(); m.userData.own = true; }
+            m.material.transparent = true;
+            m.material.opacity = ok === null ? 0.6 : 0.82;
+            if (m.material.emissive) {
+                m.material.emissive.setHex(ok === null ? 0x000000 : ok === 'turned' ? 0xa86a00 : ok ? 0x0f7a3c : 0xa01818);
+                m.material.emissiveIntensity = ok === null ? 0 : 0.55;
+            }
+            m.castShadow = false;
+        });
+    }
+
+    /** The direction a held fan / cooler / supply would have in this slot. */
+    private heldDir(d: Held, slot: string): string {
+        const right = d.fits?.get(slot)?.dir ?? this.rightDir(d, slot);
+        return right && d.turn === 2 ? OPPOSITE[right] : right;
+    }
+
+    private rightDir(d: Held, slot: string): string {
+        if (d.cat === 'case_fan') return slot.startsWith('fan_front') ? 'intake' : 'exhaust';
+        if (d.cat === 'psu') return 'down';
+        if (d.cat === 'cooler') return this.part(d.partId)?.spec.kind === 'air' ? 'rear' : '';
+        return '';
+    }
+
+    /** R while carrying a part: a fan turns over, anything else a quarter turn. */
+    turnHeld() {
+        const d = this.dragging;
+        if (!d) return;
+        const flips = !!this.rightDir(d, this.hoverTarget ? String(this.hoverTarget.userData.slot) : '');
+        d.turn = flips ? (d.turn === 2 ? 0 : 2) : (d.turn + 1) % 4;
+        if (d.ghost) {
+            if (flips) d.ghost.rotation.x = d.turn === 2 ? Math.PI : 0;
+            else d.ghost.rotation.y = -d.turn * Math.PI / 2;
+        }
+        if (d.x !== undefined) this.dragOver(d.x, d.y!);
+    }
+
+    /** Show the held part sitting in `slot`; returns whether it would go in. */
+    private preview(d: Held, target: THREE_NS.Mesh): boolean {
+        const T = this.T;
+        const slot = String(target.userData.slot);
+        const dir = this.heldDir(d, slot);
+        const sideways = !dir && d.turn !== 0;
+        const good = !target.userData.taken && !sideways;
+        const key = [slot, dir, d.turn, good].join(':');
+        if (d.previewKey === key) return good;
+        this.dropPreview(d);
+        const p = this.part(d.partId)!;
+        const model = d.cat === 'case_fan'
+            ? this.orientedFan(p, { slot, dir } as ItemRow)
+            : buildPart(this.kit, p, { phone: this.models.phones[this.view?.model || ''], laptop: this.models.laptops[this.view?.model || ''] });
+        // An AIO's radiator goes to the front wall, not onto the CPU.
+        model.traverse(o => { if (o.userData.radiator) o.visible = false; });
+        this.mountPose(model, d.cat, slot, dir);
+        const holder = new T.Group();
+        holder.add(model);
+        const a = this.view ? this.anchors(this.view)[slot] : null;
+        const onBoard = /^(cpu|cooler|ram|pcie|pci|agp|m2_|board|wifi|msata|cooling|battery|keyboard|display|chassis|sata_bay|logic_board|camera|front_camera|speaker|port|keypad|adhesive|frame)/.test(slot);
+        if (onBoard && a) {
+            holder.position.set(a.pos[0], a.pos[1], a.pos[2]);
+            if (a.rotY) holder.rotation.y = a.rotY;
+            if (d.cat === 'storage' && slot.startsWith('m2_')) holder.position.x += ((p.spec.m2 || 2280) % 100) / 20 - 4.1;
+        } else {
+            const c = this.solidBox(holder).getCenter(new T.Vector3());
+            holder.position.copy(target.position).sub(c);
+        }
+        if (sideways) holder.rotation.y -= d.turn * Math.PI / 2;
+        // Not lined up, so it stays on top of the slot instead of in it.
+        if (!good) holder.position.y += sideways ? 1.6 : 2.2;
+        // Amber: it screws in, but the air goes the wrong way.
+        this.tint(holder, good && dir && d.turn === 2 ? 'turned' : good);
+        this.scene.add(holder);
+        d.preview = holder;
+        d.previewKey = key;
+        this.applyAirflow();
+        return good;
+    }
+
+    private dropPreview(d: Held) {
+        if (d.preview) { this.scene.remove(d.preview); d.preview.traverse((o: any) => o.geometry?.dispose()); }
+        d.preview = undefined;
+        d.previewKey = undefined;
+    }
+
+    /** What the hint line says over a slot. */
+    private slotHint(d: Held, target: THREE_NS.Mesh): string {
+        const slot = String(target.userData.slot);
+        if (target.userData.taken) return `\u2717 ${target.userData.label}: ${target.userData.why || 'this part does not fit here.'}`;
+        const dir = this.heldDir(d, slot);
+        if (dir) {
+            const right = d.turn !== 2;
+            return `${right ? '\u2713' : '\u26a0'} ${target.userData.label}: ${DIR_TEXT[dir]}${right ? '' : ' - the wrong way round here'}. Press R to turn it over.`;
+        }
+        if (d.turn) return `\u2717 ${target.userData.label}: turned ${d.turn * 90}\u00b0, it does not line up. Press R until it does.`;
+        return `\u2713 ${target.userData.label}: it fits, and it is the right way round. Let go to install.`;
     }
 
     dragOver(clientX: number, clientY: number): string {
-        if (!this.dragging) return '';
+        const d = this.dragging;
+        if (!d) return '';
+        d.x = clientX; d.y = clientY;
         const hit = this.pick(clientX, clientY, true);
         this.setHoverTarget(hit.target);
-        const g = this.dragging.ghost;
-        if (g && hit.point) {
-            g.visible = true;
-            g.position.copy(hit.target ? hit.target.position.clone().add(new this.T.Vector3(0, 3, 0)) : hit.point.clone().add(new this.T.Vector3(0, 0.5, 0)));
+        if (hit.target) {
+            this.preview(d, hit.target);
+            this.ev.hover(this.slotHint(d, hit.target));
+        } else this.dropPreview(d);
+        const g = d.ghost;
+        if (g) {
+            g.visible = !hit.target && !!hit.point;
+            if (hit.point) g.position.copy(hit.point).add(new this.T.Vector3(0, d.turn === 2 && d.cat === 'case_fan' ? 3 : 1.5, 0));
+            if (!hit.target) this.ev.hover('Green slots take this part, red ones do not. Drop on the mat to leave it loose. R turns it.');
         }
-        if (!hit.target) this.ev.hover('Drop on the mat to leave it loose on the bench');
         return hit.target ? String(hit.target.userData.slot) : '';
+    }
+
+    /** The `hw install` line for the held part in a slot, the way it is turned. */
+    private installLine(d: Held, slot: string, what: string): string {
+        const dir = this.heldDir(d, slot);
+        return `install ${what} --slot ${slot}${dir ? ` --dir ${dir}` : d.turn ? ` --turn ${d.turn * 90}` : ''}`;
     }
 
     /** End a parts-room drag; the release point decides slot vs mat. */
     endDrag(commit: boolean, clientX?: number, clientY?: number) {
         const d = this.dragging;
-        const slot = this.hoverTarget ? String(this.hoverTarget.userData.slot) : '';
+        const target = this.hoverTarget;
         let point: THREE_NS.Vector3 | null = null;
         if (clientX !== undefined && clientY !== undefined && this.T) point = this.pick(clientX, clientY, true).point;
         if (d?.ghost) this.scene.remove(d.ghost);
+        const hint = d && target ? this.slotHint(d, target) : '';
+        if (d) this.dropPreview(d);
         this.clearTargets();
         this.dragging = null;
         this.hoverTarget = null;
         if (!d || !commit) return;
-        if (slot) this.ev.drop(d.partId, slot);
-        else if (point) {
+        if (target) {
+            if (target.userData.taken) { this.ev.hover(hint); return; }
+            this.ev.commands([this.installLine(d, String(target.userData.slot), d.partId)]);
+        } else if (point) {
             const ko = this.keepOut();
             if (ko && point.x > ko.min.x && point.x < ko.max.x && point.z > ko.min.z && point.z < ko.max.z) {
                 point.z = ko.max.z + 6;
-                this.ev.hover('Loose parts lie on the mat, not inside the case - drop on a glowing slot to install. Put it in front of the case.');
+                this.ev.hover('Loose parts lie on the mat, not inside the case - drop on a green slot to install. Put it in front of the case.');
             }
             this.ev.dropMat(d.partId, round(Math.max(-70, Math.min(70, point.x))), round(Math.max(-45, Math.min(46, point.z))));
         }
     }
 
-    private showTargets(cat: string, partId: string) {
+    private showTargets(cat: string, partId: string, moving = '') {
         const T = this.T;
         const view = this.view;
         if (!view) return;
@@ -1407,19 +1618,27 @@ export class HardwareScene {
         const anchors = this.anchors(view);
         const p = this.part(partId);
         for (const slot of view.slots) {
-            if (slot.iid || !slot.accepts.includes(cat)) continue;
+            if (!slot.accepts.includes(cat)) continue;
+            // Slots of a different kind altogether are not worth a red box.
             if (p && cat === 'storage' && slot.id.startsWith('m2_') !== (p.spec.form === 'm2')) continue;
             if (p && cat === 'gpu' && (slot.id.startsWith('agp') !== (p.spec.iface === 'agp'))) continue;
             let a = anchors[slot.id];
             if (!a) continue;
             if (slot.id === 'psu' || slot.id.startsWith('drive') || slot.id === 'monitor') a = this.targetFor(slot.id, a);
-            const m = new T.Mesh(new T.BoxGeometry(a.size[0], a.size[1], a.size[2]),
-                new T.MeshBasicMaterial({ color: 0x31d07a, transparent: true, opacity: 0.22, depthWrite: false }));
+            const geo = new T.BoxGeometry(a.size[0], a.size[1], a.size[2]);
+            const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color: GOOD, transparent: true, opacity: 0.22, depthWrite: false }));
+            const edge = new T.LineSegments(new T.EdgesGeometry(geo), new T.LineBasicMaterial({ color: GOOD, transparent: true, opacity: 0.95, depthTest: false }));
+            edge.renderOrder = 11;
+            m.add(edge);
             m.position.set(a.pos[0], a.pos[1] + a.size[1] / 2, a.pos[2]);
             if (a.rotY) m.rotation.y = a.rotY;
             m.userData.slot = slot.id;
             m.userData.label = slot.label;
+            m.userData.occupied = !!slot.iid && slot.iid !== moving;
+            m.userData.taken = m.userData.occupied;
+            m.userData.why = m.userData.occupied ? 'something is already installed here. Take it out first.' : '';
             m.renderOrder = 10;
+            this.paintTarget(m);
             this.scene.add(m);
             this.targets.push(m);
         }
@@ -1427,10 +1646,10 @@ export class HardwareScene {
 
     private targetFor(slot: string, a: Anchor): Anchor {
         const cb = this.caseBox;
-        if (slot === 'psu' && cb) return { pos: [-cb.w / 2 + 8, 0.3, cb.d / 2 - 5.3], size: [14, 15, 8.6] };
+        if (slot === 'psu' && cb) return { pos: [-cb.w / 2 + 6.9, 0.3, cb.d / 2 - 4.4], size: [14.2, 15, 8.6] };
         if (slot.startsWith('drive') && cb) {
             const i = Number(slot.replace('drive', '')) - 1;
-            return { pos: [cb.w / 2 - 7, 0.3 + i * 3.2, cb.d / 2 - 8.6], size: [10.2, 2.8, 14.7] };
+            return { pos: [cb.w / 2 - 8.6 - (this.groups.has('__rad') ? 4.4 : 0), 0.3 + i * 3.2, cb.d / 2 - 8.6], size: [10.2, 2.8, 14.7] };
         }
         if (slot === 'monitor') return { pos: [(cb ? cb.w / 2 : 18) + 22, 0, -6], size: [30, 25, 18] };
         return a;
@@ -1441,16 +1660,18 @@ export class HardwareScene {
             this.scene.remove(m);
             m.geometry.dispose();
             (m.material as THREE_NS.Material).dispose();
+            for (const c of m.children as THREE_NS.LineSegments[]) { c.geometry.dispose(); (c.material as THREE_NS.Material).dispose(); }
         }
         this.targets = [];
     }
 
     private setHoverTarget(m: THREE_NS.Mesh | null) {
         if (this.hoverTarget === m) return;
-        if (this.hoverTarget) (this.hoverTarget.material as any).opacity = 0.22;
+        const old = this.hoverTarget;
         this.hoverTarget = m;
-        if (m) (m.material as any).opacity = 0.55;
-        this.ev.hover(m ? `Drop into ${m.userData.label}` : '');
+        if (old) this.paintTarget(old);
+        if (m) this.paintTarget(m);
+        if (!this.dragging) this.ev.hover(m ? `${m.userData.taken ? 'Does not fit' : 'Drop into'} ${m.userData.label}` : '');
     }
 
     private pick(clientX: number, clientY: number, targetsOnly = false) {
@@ -1461,7 +1682,7 @@ export class HardwareScene {
         let target: THREE_NS.Mesh | null = null;
         if (this.targets.length) {
             const hits = this.ray.intersectObjects(this.targets, false);
-            target = hits.length ? hits[0].object as THREE_NS.Mesh : null;
+            target = (hits.find(h => !h.object.userData.taken) || hits[0])?.object as THREE_NS.Mesh || null;
         }
         let owner = '';
         if (!targetsOnly) {
@@ -1523,8 +1744,8 @@ export class HardwareScene {
             const item = this.itemOf(owner);
             if (item) {
                 this.controls.enabled = false;
-                this.dragging = { kind: 'part', partId: item.part, iid: item.iid, cat: item.cat };
-                this.showTargets(item.cat, item.part);
+                const right = this.rightDir({ cat: item.cat, partId: item.part } as Held, item.slot);
+                this.dragging = { kind: 'part', partId: item.part, iid: item.iid, cat: item.cat, turn: right && item.dir && item.dir !== right ? 2 : 0, fits: null };
                 el.setPointerCapture(e.pointerId);
             }
         });
@@ -1544,20 +1765,40 @@ export class HardwareScene {
                 if (this.moveSnap > 0) { dx = Math.round(dx / this.moveSnap) * this.moveSnap; dz = Math.round(dz / this.moveSnap) * this.moveSnap; }
                 if (Math.abs(dx) + Math.abs(dz) > 0.2) f.moved = true;
                 for (const [id, st] of f.starts) this.setPose(id, st.x + dx, st.z + dz);
-                if (f.ids.length === 1 && f.ids[0].startsWith('mat:')) this.setHoverTarget(hit.target);
-                this.ev.hover(f.ids.length > 1 ? `Moving ${f.ids.length} objects` : 'Release to put it here' + (this.targets.length ? ' - or on a glowing slot to install' : ''));
+                if (f.moved && f.ids.length === 1 && f.ids[0].startsWith('mat:')) {
+                    const row = this.mat.find(m => 'mat:' + m.lid === f.ids[0]);
+                    const p = row ? this.part(row.part) : null;
+                    if (row && p) {
+                        if (!this.dragging) {
+                            this.dragging = { kind: 'loose', partId: row.part, lid: row.lid, cat: p.cat, turn: 0, fits: null };
+                            this.askFits(this.dragging);
+                        }
+                        const over = this.dragOver(e.clientX, e.clientY);
+                        const g = this.groups.get(f.ids[0]);
+                        if (g) g.visible = !over;
+                        if (over) return;
+                    }
+                }
+                this.ev.hover(f.ids.length > 1 ? `Moving ${f.ids.length} objects` : 'Release to put it here' + (this.targets.length ? ' - or on a green slot to install. R turns it.' : ''));
                 return;
             }
             const d = this.dragging;
             if (d && d.kind === 'part') {
-                const hit = this.pick(e.clientX, e.clientY, true);
-                this.setHoverTarget(hit.target);
-                const g = this.groups.get(d.iid!);
-                if (g && hit.point) {
+                if (!d.moved) {
+                    if (!this.downAt || Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) <= 6) return;
                     d.moved = true;
-                    const p = hit.target ? hit.target.position : hit.point;
-                    g.position.set(p.x, hit.target ? p.y + 3 : 3, p.z);
-                    if (!hit.target) this.ev.hover('Release outside the case to take it out onto the mat');
+                    this.askFits(d);
+                }
+                this.dragOver(e.clientX, e.clientY);
+                const over = this.hoverTarget;
+                const g = this.groups.get(d.iid!);
+                const hit = this.pick(e.clientX, e.clientY, true);
+                if (g && hit.point) {
+                    g.visible = !over;
+                    if (!over) {
+                        g.position.set(hit.point.x, 3, hit.point.z);
+                        this.ev.hover('Release outside the case to take it out onto the mat. R turns it.');
+                    }
                 }
                 return;
             }
@@ -1594,35 +1835,59 @@ export class HardwareScene {
             if (f) {
                 this.freeDrag = null;
                 this.controls.enabled = true;
-                const slot = this.hoverTarget ? String(this.hoverTarget.userData.slot) : '';
+                const held = this.dragging;
+                const target = this.hoverTarget;
+                const hint = held && target ? this.slotHint(held, target) : '';
+                if (held) this.dropPreview(held);
+                this.dragging = null;
                 this.clearTargets();
                 this.hoverTarget = null;
+                for (const id of f.ids) { const g = this.groups.get(id); if (g) g.visible = true; }
                 if (!f.moved) { this.clickFocus(f.ids.length === 1 ? f.ids[0] : this.selected); return; }
-                if (slot && f.ids.length === 1 && f.ids[0].startsWith('mat:')) { this.ev.commands([`install ${f.ids[0].slice(4)} --slot ${slot}`]); return; }
+                if (target && held) {
+                    if (!target.userData.taken) { this.ev.commands([this.installLine(held, String(target.userData.slot), held.lid!)]); return; }
+                    for (const [id, st] of f.starts) this.setPose(id, st.x, st.z);
+                    this.ev.hover(hint);
+                    return;
+                }
                 this.commitFree(f.ids);
                 return;
             }
             const d = this.dragging;
             if (d && d.kind === 'part') {
                 this.controls.enabled = true;
-                const slot = this.hoverTarget ? String(this.hoverTarget.userData.slot) : null;
+                const target = this.hoverTarget;
+                const slot = target ? String(target.userData.slot) : null;
+                const hint = target ? this.slotHint(d, target) : '';
                 const hit = this.pick(e.clientX, e.clientY, true);
+                this.dropPreview(d);
                 this.clearTargets();
                 this.dragging = null;
                 this.hoverTarget = null;
                 const moved = !!d.moved && !!this.downAt && Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 6;
                 const g = this.groups.get(d.iid!);
                 const home = this.home.get(d.iid!);
+                if (g) g.visible = true;
                 if (!moved) { if (g && home) g.position.copy(home); this.clickFocus(d.iid!); return; }
                 const item = this.itemOf(d.iid!);
                 const ko = this.keepOut();
                 const p = hit.point;
                 const outside = !!p && (!ko || p.x < ko.min.x || p.x > ko.max.x || p.z < ko.min.z || p.z > ko.max.z);
-                if (slot && item && slot !== item.slot) this.ev.commands([`remove ${d.iid}`, `install ${item.part} --slot ${slot}`]);
+                const dir = slot ? this.heldDir(d, slot) : '';
+                if (target?.userData.taken || (slot && !dir && d.turn)) {
+                    if (g && home) g.position.copy(home);
+                    this.ev.hover(hint);
+                } else if (slot && item && slot !== item.slot) this.ev.commands([`remove ${d.iid}`, this.installLine(d, slot, item.part)]);
+                else if (slot && item && dir && dir !== item.dir) {
+                    if (g && home) g.position.copy(home);
+                    this.ev.commands([`orient ${d.iid} ${dir}`]);
+                } else if (slot) {
+                    if (g && home) g.position.copy(home);
+                }
                 else if (outside && p) this.ev.commands([`remove ${d.iid} --to-mat --x ${round(Math.max(-70, Math.min(70, p.x)))} --z ${round(Math.max(-45, Math.min(46, p.z)))}`]);
                 else {
                     if (g && home) g.position.copy(home);
-                    if (item) this.ev.hover(`${item.name} goes into a matching glowing slot - or drop it outside the case to take it out.`);
+                    if (item) this.ev.hover(`${item.name} goes into a green slot - or drop it outside the case to take it out.`);
                 }
                 return;
             }
@@ -1655,6 +1920,11 @@ export class HardwareScene {
             this.setTool(t); this.ev.tool(t); return;
         }
         if (mod || e.altKey) return;
+        if (this.dragging && (k === 'r' || k === 'escape')) {
+            e.preventDefault();
+            if (k === 'r') this.turnHeld();
+            return;
+        }
         if (k === 'delete' || k === 'backspace') { if (this.selection.size) { e.preventDefault(); this.deleteSelection(); } return; }
         if (k === 'escape') { this.setSelection([]); return; }
         if (k === 'f') { this.focus(); return; }
@@ -1701,6 +1971,19 @@ export class HardwareScene {
         }
         if (this.cables) this.cables.visible = this.explodeShown < 0.05;
         if (this.fanSpeed) this.device.traverse((o: any) => { if (o.userData?.spin) o.rotation.y += 0.35 * this.fanSpeed; });
+        // Air moves through a fan: the arrows drift along their own direction.
+        if (this.airflow) {
+            const t = (performance.now() % 1600) / 1600;
+            const drift = this.fanSpeed ? t * 1.6 : 0;
+            for (const root of [this.device, this.matGroup]) root.traverse((o: any) => {
+                if (!o.userData?.airArrow || !o.children.length) return;
+                for (let i = 0; i < o.children.length; i++) {
+                    const c = o.children[i];
+                    c.userData.y0 ??= c.position.y;
+                    c.position.y = c.userData.y0 + drift;
+                }
+            });
+        }
         this.painter.tick();
         if (this.turntable && !this.dragging) this.turntable.rotation.y += 0.0025;
         if (this.flyTo) {

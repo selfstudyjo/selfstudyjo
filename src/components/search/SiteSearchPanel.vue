@@ -321,7 +321,7 @@ const access = computed<Access>(() => ({
   toastmasters: authStore.hasToastmastersAccess,
   exam: authStore.hasExamFeature,
   proctor: authStore.isProctor,
-  paidAi: authStore.hasPaidAiAccess,
+  paidAi: authStore.hasPaidAiAccess, career: authStore.hasCareerAccess, creator: authStore.hasCreatorAccess,
 }));
 
 /* ─────────────── the catalogues ─────────────── */
@@ -730,6 +730,8 @@ function lockLabel(doc: SearchDoc): string {
     case 'lab': return t('Needs a plan with labs');
     case 'runbook': return t('Needs a plan with runbooks');
     case 'ai': return t('Needs a plan with AI tools');
+    case 'career': return t('Needs a plan with career tools');
+    case 'creator': return t('Needs a plan with the creator studio');
     case 'research': return t('Needs a plan with Research Flow');
     case 'toastmasters': return t('Needs a plan with Toastmasters');
     case 'exam': return t('Needs a plan with exams');

@@ -571,7 +571,7 @@ const access = computed<Access>(() => ({
   toastmasters: authStore.hasToastmastersAccess,
   exam: authStore.hasExamFeature,
   proctor: authStore.isProctor,
-  paidAi: authStore.hasPaidAiAccess,
+  paidAi: authStore.hasPaidAiAccess, career: authStore.hasCareerAccess, creator: authStore.hasCreatorAccess,
 }));
 
 const currentPath = computed(() => route.path);

@@ -686,7 +686,7 @@ async function ensureContext() {
             toastmasters: authStore.hasToastmastersAccess,
             exam: authStore.hasExamFeature,
             proctor: authStore.isProctor,
-  paidAi: authStore.hasPaidAiAccess,
+  paidAi: authStore.hasPaidAiAccess, career: authStore.hasCareerAccess, creator: authStore.hasCreatorAccess,
         },
         courses, labs, runbooks,
         // Lessons are not preloaded: 270 of them is a catalogue nobody is
@@ -1531,7 +1531,7 @@ function currentAccess() {
         auth: authStore.isAuthenticated, ai: authStore.hasAiAccess, lab: authStore.hasLabAccess,
         runbook: authStore.hasRunbookAccess, research: authStore.hasResearchFlowAccess,
         toastmasters: authStore.hasToastmastersAccess, exam: authStore.hasExamFeature,
-        proctor: authStore.isProctor, paidAi: authStore.hasPaidAiAccess,
+        proctor: authStore.isProctor, paidAi: authStore.hasPaidAiAccess, career: authStore.hasCareerAccess, creator: authStore.hasCreatorAccess,
     };
 }
 

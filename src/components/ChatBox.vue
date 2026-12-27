@@ -240,7 +240,7 @@ async function autoAnswer(question: string) {
   const auth = useAuthStore();
   const access = { auth: auth.isAuthenticated, ai: auth.hasAiAccess, lab: auth.hasLabAccess, runbook: auth.hasRunbookAccess,
     research: auth.hasResearchFlowAccess, toastmasters: auth.hasToastmastersAccess, exam: auth.hasExamFeature,
-    proctor: auth.isProctor, paidAi: auth.hasPaidAiAccess };
+    proctor: auth.isProctor, paidAi: auth.hasPaidAiAccess, career: auth.hasCareerAccess, creator: auth.hasCreatorAccess };
   const pages: PageRef[] = visibleDestinations(access).map(d => ({ id: d.id, to: d.to, label: t(d.label), about: d.about }));
   const d = decide(question, idx, pages);
   let text = '';

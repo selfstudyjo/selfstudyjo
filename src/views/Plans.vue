@@ -6,15 +6,40 @@
       <p class="subtitle">{{ $t('Unlock your learning potential with the perfect plan tailored for your journey') }}</p>
     </header>
 
-    <!-- Free mode: the whole platform is free until a date (app 22 /free-mode/) -->
-    <div v-if="authStore.freeModeActive" class="free-mode-banner" role="status">
-      <div class="free-mode-banner__icon" aria-hidden="true">🎁</div>
-      <div class="free-mode-banner__text">
-        <h3>{{ $t('Every plan is free right now') }}</h3>
-        <p>{{ $t('All features of every plan are open to every account at no cost until {v0}. No payment is needed. After that date the normal plans apply again.', { v0: formatDate(authStore.freeMode.ends_at) }) }}</p>
-        <p v-if="authStore.freeMode.note" class="free-mode-banner__note">{{ authStore.freeMode.note }}</p>
-      </div>
+    <!-- Why the reader is here: a page they could not open sent them. -->
+    <div v-if="needed" class="pl-need" role="status">
+      <span aria-hidden="true">🔒</span>
+      <p>
+        {{ $t('That page needs: {v0}.', { v0: needed.labels }) }}
+        <template v-if="needed.plan">{{ $t('The lowest-priced plan with it is {v0}.', { v0: td(needed.plan, 'title') }) }}</template>
+      </p>
     </div>
+
+    <!-- The free offer (app 22 /free-mode/): what is in it, until when, and that no
+         subscription is needed for it. -->
+    <section v-if="offer.active" class="pl-offer" aria-labelledby="pl-offer-title">
+      <div class="pl-offer__main">
+        <p class="pl-offer__tag">🎁 {{ $t('Free offer, active now') }}</p>
+        <h2 id="pl-offer-title">{{ offer.title || (fullOffer ? $t('Everything on SelfStudyJo is free right now') : $t('These benefits are free right now')) }}</h2>
+        <p v-if="offer.note" class="pl-offer__note">{{ offer.note }}</p>
+        <p>{{ $t('Create an account, sign in and start. No subscription and no payment are needed until {v0}.', { v0: day(offer.ends_at) }) }}</p>
+        <p class="pl-offer__after">{{ $t('After that date you need a plan to keep using them, unless you already have one.') }}</p>
+        <div class="pl-offer__actions">
+          <router-link v-if="!authStore.isAuthenticated" class="btn select-btn pl-offer__go" to="/register">{{ $t('Create a free account') }}</router-link>
+          <router-link v-if="!authStore.isAuthenticated" class="pl-link" :to="{ path: '/login', query: { redirect: '/plans' } }">{{ $t('I already have an account') }}</router-link>
+          <router-link v-else class="btn select-btn pl-offer__go" to="/">{{ $t('Start learning') }}</router-link>
+        </div>
+      </div>
+      <div class="pl-offer__list">
+        <h3>{{ $t('Included in the offer') }}</h3>
+        <ul>
+          <li v-for="f in offered" :key="f.name">
+            <span class="pl-ico" aria-hidden="true">{{ f.icon }}</span>
+            <component :is="authStore.isAuthenticated ? 'router-link' : 'span'" :to="authStore.isAuthenticated ? f.to : undefined" class="pl-offer__name">{{ featureLabel(f.name) }}</component>
+          </li>
+        </ul>
+      </div>
+    </section>
 
     <!-- Pending Payment Banner -->
     <div v-if="hasPendingPayment" class="pending-payment-banner" role="alert">
@@ -78,7 +103,9 @@
         :class="['plan-card', {
           'disabled': !canSelectPlan(plan.external_id),
           'pending': hasPendingPaymentForPlan(plan.external_id),
-          'free': isFreePlan(plan.external_id)
+          'free': isFreePlan(plan.external_id),
+          'pl-full': !isFreePlan(plan.external_id) && isFullPlan(plan),
+          'pl-wanted': needed?.plan?.external_id === plan.external_id
         }]"
         @mousemove="handleCardMove"
       >
@@ -89,13 +116,17 @@
           {{ $t('✨ {v0} days free', { v0: FREE_TRIAL_DAYS }) }}
         </div>
 
+        <div v-else-if="isFullPlan(plan)" class="free-badge pl-badge--full">{{ $t('Everything included') }}</div>
+        <div v-else-if="plan.external_id === popularId" class="free-badge pl-badge--popular">{{ $t('Most popular') }}</div>
+
         <div class="plan-header">
           <h3 class="plan-title">{{ $td(plan) }}</h3>
           <div class="price">
             <span v-if="!isFreePlan(plan.external_id)" class="currency">JOD</span>
-            <span class="amount">{{ isFreePlan(plan.external_id) ? 'Free' : plan.price }}</span>
+            <span class="amount">{{ isFreePlan(plan.external_id) ? $t('Free') : wholePrice(plan) }}</span>
             <span class="period">{{ periodLabel(plan.external_id) }}</span>
           </div>
+          <p v-if="!isFreePlan(plan.external_id)" class="pl-usd">{{ $t('About {v0} a year, billed once a year', { v0: usd(plan) }) }}</p>
         </div>
 
         <div class="plan-description">
@@ -105,17 +136,10 @@
         <div class="plan-features">
           <h4 class="features-title">{{ $t('What\'s included') }}</h4>
           <ul class="features-list">
-            <li
-              v-for="feature in plan.features"
-              :key="feature.external_id"
-              class="feature-item"
-            >
+            <li v-for="name in planFeatures(plan)" :key="name" class="feature-item">
               <span class="feature-icon" aria-hidden="true">✓</span>
               <span>
-                <span class="feature-name">{{ feature.name }}</span>
-                <span class="feature-description" v-if="feature.description">
-                  — {{ feature.description }}
-                </span>
+                <span class="feature-name">{{ featureLabel(name, recordOf(plan, name)) }}</span>
               </span>
             </li>
           </ul>
@@ -126,6 +150,14 @@
             <div class="reason-icon" aria-hidden="true">ⓘ</div>
             <div class="reason-text">{{ getDisabledReason(plan.external_id) }}</div>
           </div>
+
+          <template v-else-if="freeNow(plan)">
+            <p class="pl-now">{{ $t('Everything in this plan is free until {v0}.', { v0: day(offer.ends_at) }) }}</p>
+            <router-link class="btn select-btn" :to="authStore.isAuthenticated ? '/' : '/register'">
+              {{ authStore.isAuthenticated ? $t('Use it free') : $t('Create a free account') }}
+            </router-link>
+            <button v-if="!isFreePlan(plan.external_id)" type="button" class="pl-link" @click="selectPlan(plan)">{{ $t('Subscribe anyway (the year starts today)') }}</button>
+          </template>
 
           <button
             v-else
@@ -139,13 +171,40 @@
             </span>
             <span>
               {{ isFreePlan(plan.external_id)
-                ? (activatingFreeTrial ? 'Starting...' : 'Start Free Trial')
-                : 'Select Plan' }}
+                ? (activatingFreeTrial ? $t('Starting...') : $t('Start Free Trial'))
+                : $t('Select Plan') }}
             </span>
           </button>
         </div>
       </article>
     </div>
+
+    <!-- The same facts side by side. Scrolls inside its own box on a phone. -->
+    <section v-if="!loading && !error && paidPlans.length" class="pl-compare" aria-labelledby="pl-compare-title">
+      <h2 id="pl-compare-title">{{ $t('Compare the plans') }}</h2>
+      <div class="pl-compare__scroll" tabindex="0" role="region" :aria-label="$t('Compare the plans')">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{ $t('Benefit') }}</th>
+              <th v-for="plan in paidPlans" :key="plan.external_id" scope="col" :class="{ 'is-full': isFullPlan(plan) }">
+                {{ $td(plan) }}<small dir="ltr">JOD {{ wholePrice(plan) }}</small>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="f in FEATURES" :key="f.name">
+              <th scope="row"><span class="pl-ico" aria-hidden="true">{{ f.icon }}</span> {{ featureLabel(f.name) }}<small>{{ featureDetail(f.name) }}</small></th>
+              <td v-for="plan in paidPlans" :key="plan.external_id" :class="{ 'is-full': isFullPlan(plan) }">
+                <span v-if="planFeatures(plan).includes(f.name)" class="pl-yes" :aria-label="$t('Included')">✓</span>
+                <span v-else class="pl-no" :aria-label="$t('Not included')">–</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="pl-foot">{{ $t('Free with any account, no plan needed: every course and lesson, languages, roadmaps, drawing papers, messages and the newscast.') }}</p>
+    </section>
 
     <!-- Current Subscriptions -->
     <section v-if="userSubscriptions.length > 0" class="current-subscriptions">
@@ -273,6 +332,11 @@ import {
   type Feature,
 } from '@/services/subscription.service';
 import { paymentService, type Payment } from '@/services/payment.service';
+import { d, t, td } from '@/i18n/runtime';
+import { featureDetail, featureLabel } from '@/composables/planLabels';
+import {
+  FEATURES, cheapestPlanFor, isFullPlan, offerFeatures, offerIsFull, planFeatures, popularPlanId, priceOf as planPrice, usdOf,
+} from '@/utils/plans';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -286,6 +350,30 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 const cancellingPayment = ref<string | null>(null);
 const activatingFreeTrial = ref(false);
+
+/* ---- the free offer, and what brought the reader here ---- */
+const offer = computed(() => authStore.freeMode);
+const fullOffer = computed(() => offerIsFull(offer.value));
+const offered = computed(() => { const open = new Set(offerFeatures(offer.value)); return FEATURES.filter(f => open.has(f.name)); });
+/** Every benefit of this plan is in the running offer, so there is nothing to pay for. */
+const freeNow = (plan: SubscriptionType): boolean => {
+  if (!offer.value.active) return false;
+  const open = new Set(offerFeatures(offer.value));
+  const held = planFeatures(plan);
+  return held.length > 0 && held.every(n => open.has(n));
+};
+const redirectNote = ref<{ requiredFeatures?: string[]; paidPlanOnly?: boolean } | null>(null);
+const needed = computed(() => {
+  const names = redirectNote.value?.paidPlanOnly ? ['desktop_feature'] : redirectNote.value?.requiredFeatures || [];
+  if (!names.length) return null;
+  return { labels: names.map(n => featureLabel(n)).join(', '), plan: cheapestPlanFor(names, plans.value) };
+});
+const paidPlans = computed(() => sortedPlans.value.filter(p => !isFreePlan(p.external_id)));
+const popularId = computed(() => popularPlanId(plans.value));
+const recordOf = (plan: SubscriptionType, name: string) => plan.features?.find(f => f.name === name);
+const wholePrice = (plan: SubscriptionType) => { const p = planPrice(plan); return Number.isInteger(p) ? String(p) : Number.isFinite(p) ? p.toFixed(2) : plan.price; };
+const usd = (plan: SubscriptionType) => `$${usdOf(planPrice(plan)).toFixed(0)}`;
+const day = (iso: string) => (iso ? d(iso, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) : '');
 
 const fetchPlans = async () => {
   loading.value = true;
@@ -329,7 +417,7 @@ const isFreePlan = (planExternalId: string): boolean =>
 
 /** `/ year` on a paid plan; the trial is not a year of anything. */
 const periodLabel = (planExternalId: string): string =>
-  isFreePlan(planExternalId) ? `/ ${FREE_TRIAL_DAYS} days` : '/ year';
+  isFreePlan(planExternalId) ? t('for {v0} days', { v0: FREE_TRIAL_DAYS }) : t('a year');
 
 /**
  * The free card is built here rather than read from app 22.
@@ -344,6 +432,7 @@ const freePlanCard = computed<SubscriptionType>(() => ({
   external_id: FREE_TRIAL_PLAN_ID,
   title: FREE_TRIAL_PLAN_TITLE,
   description: FREE_TRIAL_PLAN_DESCRIPTION,
+  translations: plans.value.find(plan => isFreePlan(plan.external_id))?.translations,
   price: '0.00',
   features: allFeatures.value,
 }));
@@ -362,7 +451,8 @@ const sortedPlans = computed<SubscriptionType[]>(() => {
   // activated a trial the plan exists in app 22 and would otherwise render
   // twice, beside the static card.
   const paid = plans.value.filter(plan => !isFreePlan(plan.external_id));
-  return [freePlanCard.value, ...paid].sort((a, b) => {
+  // While everything is free there is nothing to try out.
+  return [...(fullOffer.value ? [] : [freePlanCard.value]), ...paid].sort((a, b) => {
     const byPrice = priceOf(a) - priceOf(b);
     if (byPrice !== 0) return byPrice;
     // A paid plan can also be 0.00, so the trial is pinned ahead of one.
@@ -608,9 +698,60 @@ const handleCardMove = (e: MouseEvent) => {
 };
 
 onMounted(() => {
+  // Left by the route guard; read once, so a later visit to this page is not told it again.
+  try {
+    redirectNote.value = JSON.parse(sessionStorage.getItem('subscriptionRedirect') || 'null');
+    sessionStorage.removeItem('subscriptionRedirect');
+  } catch { /* nothing to explain */ }
   fetchPlans();
   authStore.refreshFreeMode(true).catch(() => { /* off */ });
 });
 </script>
 
 <style src="@/assets/css/plans.css"></style>
+
+<style scoped>
+/* Everything here is `pl-` and scoped: plans.css is loaded globally. */
+.pl-need, .pl-offer, .pl-compare { max-width: 1440px; margin-inline: auto; }
+.pl-need { display: flex; gap: 0.75rem; align-items: center; padding: 0.85rem 1.1rem; border-radius: 0.9rem; color: var(--sfs-text, #fff);
+  background: rgb(var(--sfs-warning-rgb, 251 191 36) / 0.14); border: 1px solid rgb(var(--sfs-warning-rgb, 251 191 36) / 0.45); }
+.pl-need p { margin: 0; }
+.pl-offer { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: clamp(1rem, 3vw, 2.5rem); margin-block: 1.25rem; padding: clamp(1.1rem, 3vw, 2.25rem);
+  border-radius: 1.4rem; color: var(--sfs-text, #fff); background: rgb(var(--sfs-success-rgb, 16 185 129) / 0.1); border: 1px solid rgb(var(--sfs-success-rgb, 16 185 129) / 0.45); }
+.pl-offer h2 { margin: 0.35rem 0 0.6rem; font-size: clamp(1.4rem, 1.1rem + 1.4vw, 2.1rem); line-height: 1.2; color: var(--sfs-text, #fff); text-wrap: balance; }
+.pl-offer h3 { margin: 0 0 0.6rem; font-size: 1rem; color: var(--sfs-text, #fff); }
+.pl-offer p { margin: 0 0 0.5rem; }
+.pl-offer__tag { display: inline-block; padding: 0.3rem 0.8rem; border-radius: 99px; font-weight: 700; font-size: 0.85rem; color: var(--sfs-on-success, #04210f); background: var(--sfs-success, #10b981); }
+.pl-offer__note { font-weight: 600; unicode-bidi: plaintext; }
+.pl-offer__after { color: var(--sfs-text-muted, #cbd5e1); font-size: 0.92rem; }
+.pl-offer__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-top: 1rem; }
+.pl-offer__go { width: auto; }
+.pl-offer__list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.pl-offer__list li { display: flex; gap: 0.6rem; align-items: center; min-width: 0; }
+.pl-offer__name { color: var(--sfs-text, #fff); overflow-wrap: anywhere; }
+a.pl-offer__name { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(var(--sfs-success-rgb, 16 185 129) / 0.7); }
+.pl-ico { flex: none; }
+.pl-usd { margin: 0.3rem 0 0; color: var(--sfs-text-muted, #cbd5e1); font-size: 0.88rem; }
+.pl-full { border-color: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.75) !important; border-width: 2px; }
+.pl-wanted { outline: 3px solid var(--sfs-warning, #f59e0b); outline-offset: 3px; }
+.pl-badge--full { background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); text-transform: none; letter-spacing: 0; }
+.pl-badge--popular { background: var(--sfs-info, #4ecdc4); color: var(--sfs-on-info, #06262a); text-transform: none; letter-spacing: 0; }
+.plan-header { padding-top: 2.4rem; }
+.pl-compare tbody th small { display: block; margin-top: 0.15rem; font-weight: 400; font-size: 0.84rem; color: var(--sfs-text-muted, #cbd5e1); max-width: 34rem; }
+.pl-now { margin: 0 0 0.6rem; color: var(--sfs-success-text, #6ee7b7); font-weight: 600; font-size: 0.92rem; }
+.pl-link { background: none; border: 0; padding: 0.6rem 0.25rem; min-height: 44px; display: inline-flex; align-items: center; font: inherit; font-size: 0.9rem; cursor: pointer; color: var(--sfs-accent-text, #a5b4fc); text-decoration: underline; text-underline-offset: 3px; }
+.pl-compare { margin-block: 2.5rem; color: var(--sfs-text, #fff); }
+.pl-compare h2 { margin: 0 0 1rem; font-size: clamp(1.25rem, 1rem + 1vw, 1.7rem); color: var(--sfs-text, #fff); }
+.pl-compare__scroll { overflow-x: auto; border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.16); border-radius: 1rem; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.06); }
+.pl-compare table { width: 100%; min-width: 56rem; border-collapse: collapse; }
+.pl-compare th, .pl-compare td { padding: 0.7rem 0.8rem; border-bottom: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.12); text-align: center; }
+.pl-compare th:first-child { text-align: start; font-weight: 600; }
+.pl-compare thead th { font-size: 0.92rem; vertical-align: bottom; }
+.pl-compare thead small { display: block; margin-top: 0.2rem; font-weight: 500; color: var(--sfs-text-muted, #cbd5e1); }
+.pl-compare tr:last-child th, .pl-compare tr:last-child td { border-bottom: 0; }
+.pl-compare .is-full { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.14); }
+.pl-yes { color: var(--sfs-success-text, #6ee7b7); font-weight: 800; font-size: 1.1rem; }
+.pl-no { color: var(--sfs-text-muted, #94a3b8); }
+.pl-foot { margin: 0.9rem 0 0; color: var(--sfs-text-muted, #cbd5e1); }
+@media (max-width: 820px) { .pl-offer { grid-template-columns: minmax(0, 1fr); } }
+</style>

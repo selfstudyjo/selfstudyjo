@@ -3,6 +3,7 @@ import type { NavigationGuardNext, RouteLocationNormalized } from 'vue-router';
 import { useAuthStore } from '@/store/auth';
 import { subscriptionService } from '@/services/subscription.service';
 import { hasPaidAiPlan } from '@/utils/products';
+import { offerCovers } from '@/utils/plans';
 
 export async function subscriptionGuard(
     to: RouteLocationNormalized,
@@ -26,6 +27,8 @@ export async function subscriptionGuard(
             next('/login');
             return;
         }
+        // Practice papers are part of the exams benefit, so an offer with it is enough.
+        if (offerCovers(await authStore.refreshFreeMode(), ['exam_feature'])) { next(); return; }
         const subs = await authStore.loadActiveSubscriptions();
         if (subs.length === 0 && !authStore.hasActiveSubscription) {
             sessionStorage.setItem('subscriptionRedirect', JSON.stringify({
@@ -57,6 +60,17 @@ export async function subscriptionGuard(
         return;
     }
 
+    // A FREE OFFER THAT INCLUDES THIS PAGE IS ENOUGH. Decided before any subscription is
+    // read, so no other service being slow can send a student to the payment page for
+    // something that is free today. When the offer ends app 22 says so and the plans apply.
+    const offer = await authStore.refreshFreeMode();
+    const needed = to.meta.paidPlanOnly === true ? ['desktop_feature'] : requiredFeatures;
+    if (offerCovers(offer, needed)) {
+        authStore.loadUserFeatures().catch(() => { /* the sidebar catches up later */ });
+        next();
+        return;
+    }
+
     // Always refresh the union of features from ALL active (non-expired) subscriptions.
     // This ensures features added/removed by switching plans or activating a new
     // subscription are reflected immediately on navigation.
@@ -79,7 +93,7 @@ export async function subscriptionGuard(
     // ai_feature but must not reach this page.
     if (to.meta.paidPlanOnly === true) {
         const subs = await authStore.loadActiveSubscriptions();
-        if (!hasPaidAiPlan(subs) && !authStore.freeModeActive) {
+        if (!hasPaidAiPlan(subs)) {
             sessionStorage.setItem('subscriptionRedirect', JSON.stringify({
                 requiredFeatures: requiredFeatures,
                 paidPlanOnly: true,

@@ -15,6 +15,7 @@
  * features ({ text, pos }) shown in inspect mode - the explanatory half.
  */
 import type * as THREE_NS from 'three';
+import { arrowAlong, caseFanModel, caseModel, fan, perforated, psu } from './chassis';
 
 type T3 = typeof THREE_NS;
 type V3 = [number, number, number];
@@ -137,38 +138,6 @@ function brandColor(brand: string): number {
 
 function addLabel(group: THREE_NS.Object3D, text: string, pos: V3) {
     (group.userData.labels ||= []).push({ text, pos });
-}
-
-// ---------------------------------------------------------------------------
-// Fans (spin when the device is running)
-// ---------------------------------------------------------------------------
-
-export function fan(k: Kit, size: number, axis: 'y' | 'x' | 'z' = 'y', color = PLASTIC): THREE_NS.Group {
-    const T = k.T;
-    const g = new T.Group();
-    const frameM = k.mat('fanframe', color, 0.1, 0.6);
-    const ring = new T.Mesh(new T.TorusGeometry(size * 0.46, size * 0.04, 8, 40), frameM);
-    ring.rotation.x = Math.PI / 2;
-    g.add(ring);
-    const corners = new T.Mesh(new T.BoxGeometry(size, size * 0.25, size), k.mat('fanbox', color, 0.1, 0.7, { transparent: true, opacity: 0.25 }));
-    g.add(corners);
-    const rotor = new T.Group();
-    rotor.add(new T.Mesh(new T.CylinderGeometry(size * 0.14, size * 0.14, size * 0.22, 20), k.mat('hub', 0x2b2e33, 0.2, 0.5)));
-    const bladeM = k.mat('blade', 0x34383e, 0.05, 0.55);
-    for (let i = 0; i < 7; i++) {
-        const blade = new T.Mesh(new T.BoxGeometry(size * 0.3, size * 0.02, size * 0.13), bladeM);
-        blade.position.x = size * 0.27;
-        blade.rotation.x = 0.45;
-        const arm = new T.Group();
-        arm.rotation.y = (i / 7) * Math.PI * 2;
-        arm.add(blade);
-        rotor.add(arm);
-    }
-    rotor.userData.spin = true;
-    g.add(rotor);
-    if (axis === 'x') g.rotation.z = Math.PI / 2;
-    if (axis === 'z') g.rotation.x = Math.PI / 2;
-    return g;
 }
 
 // ---------------------------------------------------------------------------
@@ -334,8 +303,21 @@ export function motherboard(k: Kit, part: PartRow): THREE_NS.Group {
     addLabel(g, 'VRM heatsinks - power delivery for the CPU', [vx + 1.6, 2.4, vz + 2]);
 
     // Rear I/O shroud
-    const [ix, iz] = L(1.2, small(s) ? 5 : 8);
-    g.add(k.box(2.2, 3.4, small(s) ? 9 : 14, k.mat('io', modern ? 0x2d3138 : STEEL, 0.6, 0.4), ix, 0, iz));
+    const [ix, iz] = L(1.2, 8);
+    g.add(k.box(2.2, 3.4, 14, k.mat('io', modern ? 0x2d3138 : STEEL, 0.6, 0.4), ix, 0, iz));
+    // Port faces look out of the back of the case (-x).
+    const px0 = ix - 1.16;
+    const port = (z: number, y: number, w: number, h: number, c: number) => g.add(k.box(0.12, h, w, k.mat('ioport', c, 0.3, 0.5), px0, y, iz + z));
+    const usb = modern ? 0x1f6fd0 : 0x15171a;
+    for (const z of [-6, -4.3]) for (const y of [0.5, 1.5, 2.5]) port(z, y, 1.35, 0.55, usb);
+    port(-2.4, 0.4, 0.95, 1.0, modern ? 0x15171a : 0x7b4fbf);
+    port(-2.4, 1.9, 0.95, 1.0, modern ? 0xb3262a : 0x3c9a4a);
+    port(-0.4, 0.5, 1.6, 0.6, 0x0c0d0f);
+    port(-0.4, 1.7, 1.7, 0.7, modern ? 0x0c0d0f : 0x2b4fb3);
+    port(1.8, 1.4, 1.5, 1.35, 0x9aa1a9);
+    port(1.8, 0.4, 1.35, 0.5, usb);
+    for (let i = 0; i < 3; i++) port(4.4, 0.4 + i, 0.75, 0.7, [0xe36aa8, 0x3c9a4a, 0x3a78d0][i]);
+    if (modern) for (const y of [0.9, 2.1]) port(6.1, y, 0.7, 0.7, 0xd8b04a);
     addLabel(g, 'Rear I/O: USB, network, audio, video out', [ix, 3.6, iz]);
 
     // DIMM slots
@@ -429,7 +411,7 @@ export function motherboard(k: Kit, part: PartRow): THREE_NS.Group {
     g.add(leds);
     addLabel(g, 'Debug LEDs: CPU / DRAM / VGA / BOOT', [W / 2 - 2.6, 0.5, -D / 2 + 6.8]);
     if (s.flashback) {
-        addLabel(g, 'BIOS Flashback button', [ix, 0.8, iz + (small(s) ? 4.5 : 7.5)]);
+        addLabel(g, 'BIOS Flashback button', [ix, 0.8, iz + 7.5]);
     }
     return g;
 }
@@ -528,11 +510,13 @@ export function cooler(k: Kit, part: PartRow): THREE_NS.Group {
         }
         g.add(fins);
         g.add(k.cyl(4.2, 0.25, k.mat('shroud', PLASTIC), 0, h * 0.6 + 0.4, 0, 32));
-        const f = fan(k, 7.5, 'y');
-        f.position.y = h * 0.6 + 0.9;
+        // A stock cooler blows straight DOWN through the fins onto the board.
+        const f = fan(k, 8.4, '-y', { depth: 1.5 });
+        f.position.y = h * 0.6 + 1.35;
         g.add(f);
         addLabel(g, 'Copper core - pre-applied paste underneath', [0, 0.4, 2]);
-        addLabel(g, 'Fan - plug into CPU_FAN', [0, h, 0]);
+        g.add(arrowAlong(k, 5.5, '-y', true, [0, h * 0.6 + 8, 0]));
+        addLabel(g, 'Fan blows down onto the CPU - plug into CPU_FAN', [0, h, 0]);
     } else if (s.kind === 'air') {
         const H = (s.height || 155) / 10;
         g.add(k.box(4, 0.6, 4, cop, 0, 0, 0));
@@ -544,23 +528,40 @@ export function cooler(k: Kit, part: PartRow): THREE_NS.Group {
         const towers = s.tdp >= 240 ? 2 : 1;
         for (let t = 0; t < towers; t++) {
             const fins = new T.Group();
-            const xo = towers === 2 ? (t ? 3.4 : -3.4) : 0;
-            const count = Math.round((H - 3) / 0.22);
+            const xo = towers === 2 ? (t ? 4.15 : -4.15) : 0;
+            // A dual tower overhangs the memory, so its fins start higher.
+            const y0 = towers === 2 ? 4.6 : 2.6;
+            const count = Math.round((H - y0 - 0.5) / 0.22);
             const finGeo = new T.BoxGeometry(5.4, 0.05, 12.2);
             const inst = new T.InstancedMesh(finGeo, alu, count);
             const m = new T.Matrix4();
             for (let i = 0; i < count; i++) {
-                m.makeTranslation(xo, 2.5 + i * 0.22, 0);
+                m.makeTranslation(xo, y0 + i * 0.22, 0);
                 inst.setMatrixAt(i, m);
             }
             inst.castShadow = true;
             fins.add(inst);
             g.add(fins);
         }
-        g.add(k.box(towers === 2 ? 12 : 5.6, 0.25, 12.4, k.mat('topcap', 0x2b2e33, 0.5, 0.4), 0, H - 0.3, 0));
-        const f = fan(k, 12, 'x');
-        f.position.set(towers === 2 ? 0 : -3.4, H / 2 + 0.6, 0);
+        for (const x of towers === 2 ? [-4.15, 4.15] : [0]) g.add(k.box(5.6, 0.25, 12.4, k.mat('topcap', 0x2b2e33, 0.5, 0.4), x, H - 0.3, 0));
+        // The fan PUSHES air through the fins toward the rear of the case (-x), so on
+        // a single tower it is clipped to the side that faces the front.
+        const noctua = part.brand === 'Noctua';
+        const f = fan(k, 12, '-x', { frame: 'case', color: noctua && !part.name.includes('chromax') ? 0xd9c3a0 : 0x1c1f24, blade: noctua && !part.name.includes('chromax') ? 0x6b3f2b : 0x3a3f46 });
+        const fx = towers === 2 ? 0 : 2.7 + 1.3;
+        f.position.set(fx, H - 6.3, 0);
         g.add(f);
+        const clip = k.mat('clip', 0xc9ced4, 0.95, 0.25);
+        for (const z of [-6.15, 6.15]) {
+            const wire = k.cyl(0.06, 9, clip, 0, 0, 0, 6);
+            wire.position.set(fx - 1.2, H - 6.3, z);
+            g.add(wire);
+        }
+        // Bolted down, not resting there: the crossbar and its two spring screws.
+        g.add(k.box(1.1, 0.35, 8.2, k.mat('crossbar', 0x9aa1a9, 0.9, 0.35), 0, 0.6, 0));
+        for (const z of [-3.8, 3.8]) g.add(k.cyl(0.38, 1.1, k.mat('screw', 0xd0d5da, 0.95, 0.25), 0, 0.2, z, 12));
+        g.add(arrowAlong(k, 7, '-x', true, [fx + (towers === 2 ? 15.5 : 9.5), H - 6.3, 0]));
+        addLabel(g, 'Fan: pushes air through the fins', [fx + 1.4, H - 2, 3]);
         addLabel(g, `Fin stack (${towers === 2 ? 'dual tower' : 'single tower'}) - air flows between the fins`, [0, H * 0.7, 6.2]);
         addLabel(g, 'Heatpipes - move heat from the base to the fins', [-1.5, 1.6, 0.4]);
         addLabel(g, 'Copper base - sits on the CPU with paste', [0, 0.3, 2.1]);
@@ -591,11 +592,20 @@ function radiator(k: Kit, mm: number): THREE_NS.Group {
     const T = k.T;
     const g = new T.Group();
     const len = mm / 10 + 3;
-    g.add(k.box(12, 2.8, len, k.mat('rad', 0x1f2226, 0.6, 0.45), 0, 0, 0));
+    // Aluminium frame around a core of fine fins and flat water channels.
+    const frameM = k.mat('rad', 0x1f2226, 0.6, 0.45);
+    for (const x of [-5.85, 5.85]) g.add(k.box(0.3, 2.8, len, frameM, x, 0, 0));
+    for (const z of [-len / 2 + 0.7, len / 2 - 0.7]) g.add(k.box(12, 2.8, 1.4, frameM, 0, 0, z));
+    g.add(k.box(11.4, 1.6, len - 2.8, k.mat('radcore', 0x0d0f12, 0.4, 0.8), 0, 0.6, 0));
+    const chan = new T.InstancedMesh(new T.BoxGeometry(0.16, 2.5, len - 2.8), k.mat('radchan', 0x3a3f46, 0.8, 0.35), 12);
+    const mm4 = new T.Matrix4();
+    for (let i = 0; i < 12; i++) { mm4.makeTranslation(-5.5 + i, 1.4, 0); chan.setMatrixAt(i, mm4); }
+    g.add(chan);
     const n = Math.round(mm / 120);
     for (let i = 0; i < n; i++) {
-        const f = fan(k, 11.5, 'y');
-        f.position.set(0, 3.2, -len / 2 + 1.5 + 6 + i * 12);
+        // Behind the front openings these pull outside air through the fins.
+        const f = fan(k, 12, '+y', { frame: 'case' });
+        f.position.set(0, 2.8 + 1.27, -len / 2 + 1.5 + 6 + i * 12);
         g.add(f);
     }
     addLabel(g, 'Radiator + fans - where the heat leaves', [0, 4, 0]);
@@ -720,7 +730,8 @@ export function gpu(k: Kit, part: PartRow): THREE_NS.Group {
     const len = (s.length || 240) / 10;
     const h = s.iface === 'agp' ? 9 : s.tdp >= 300 ? 13.5 : 11.5;
     const thick = Math.max(1.5, (s.slots || 2) * 2 - 0.4);
-    const x0 = -4.5;
+    // The card starts at the board's rear edge, so its bracket meets the case wall.
+    const x0 = -6.2;
     const shroud = brandColor(part.brand);
     const fe = part.brand === 'NVIDIA' && part.name.includes('Founders');
     g.add(k.box(len, h, 0.16, k.mat('gpupcb', 0x1b1d22), x0 + len / 2, -0.2, 0));
@@ -747,13 +758,17 @@ export function gpu(k: Kit, part: PartRow): THREE_NS.Group {
     const nf = len < 21 ? 1 : len < 26 ? 2 : 3;
     const fanSize = Math.min(9.2, (len - 2) / nf - 0.4);
     for (let i = 0; i < nf; i++) {
-        const f = fan(k, fanSize, 'z');
-        f.position.set(x0 + 1.5 + (len - 3) * ((i + 0.5) / nf), 1.0 + (h - 1.2) / 2, thick + 0.15);
+        // The fans blow INTO the heatsink, away from the open side.
+        const f = fan(k, fanSize, '-z', { depth: 1.1, blade: 0x3d4249 });
+        f.position.set(x0 + 1.5 + (len - 3) * ((i + 0.5) / nf), 1.0 + (h - 1.2) / 2, thick - 0.2);
         g.add(f);
     }
     // PCIe fingers and bracket
     g.add(k.box(8.6, 0.9, 0.17, k.mat('fingers', GOLD, 1, 0.3), 0, -0.9, 0));
     g.add(k.box(0.1, h + 0.6, (s.slots || 2) * 2, k.mat('bracket', ALU, 0.9, 0.3), x0 - 0.3, -0.4, thick / 2));
+    for (let i = 0; i < (s.iface === 'agp' ? 2 : 4); i++) {
+        g.add(k.box(0.3, i === 3 ? 1.5 : 1.7, 0.6, k.mat('gpuport', s.iface === 'agp' ? 0x2b4fb3 : 0x0b0c0e, 0.4, 0.4), x0 - 0.38, 1.4 + i * 2.2, Math.min(1.2, thick / 2)));
+    }
     if ((s.power || []).length) {
         const pw = s.power.includes('12vhpwr') ? 1.9 : 2.2 * s.power.length;
         g.add(k.box(pw, 0.8, 0.9, k.mat('pwr', 0x111111), x0 + len * 0.72, h - 0.2, thick / 2));
@@ -775,131 +790,12 @@ export function expansion(k: Kit, part: PartRow): THREE_NS.Group {
     const s = part.spec;
     const g = new T.Group();
     const len = (s.length || 150) / 10;
-    const pcb = k.box(len, 6, 0.16, k.mat('cardpcb', s.iface === 'pci' ? 0x1f5d2a : 0x1b2a40), -4.5 + len / 2, 0.4, 0);
+    const pcb = k.box(len, 6, 0.16, k.mat('cardpcb', s.iface === 'pci' ? 0x1f5d2a : 0x1b2a40), -6.0 + len / 2, 0.4, 0);
     g.add(pcb);
     g.add(k.box(Math.min(8, len - 2), 0.8, 0.17, k.mat('fingers', GOLD, 1, 0.3), -1, -0.4, 0));
-    g.add(k.box(0.1, 7, 1.8, k.mat('bracket', ALU, 0.9, 0.3), -4.9, -0.4, 0.4));
+    g.add(k.box(0.1, 7, 1.8, k.mat('bracket', ALU, 0.9, 0.3), -6.3, -0.4, 0.4));
     g.add(k.box(2, 1.2, 1, k.mat('chip', 0x111113), 0, 2.5, 0.5));
     addLabel(g, `${s.kind} card (${String(s.iface).toUpperCase()})`, [0, 6.6, 0]);
-    return g;
-}
-
-export function psu(k: Kit, part: PartRow): THREE_NS.Group {
-    const T = k.T;
-    const s = part.spec;
-    const g = new T.Group();
-    const sfx = s.form === 'SFX';
-    const [w, h, d] = sfx ? [12.5, 6.35, 10] : [15, 8.6, 14];
-    const lbl = k.label(part.id, [`${s.watts} W`, part.brand, `80 PLUS ${String(s.rating).toUpperCase()}${s.atx3 ? '  ATX 3.1' : ''}`], '#16181c', '#f2f2f2');
-    const box = new T.Mesh(k.RB ? new k.RB(w, h, d, 3, 0.35) : new T.BoxGeometry(w, h, d), [
-        k.mat('psu', 0x1a1c20, 0.6, 0.45), k.mat('psu', 0x1a1c20, 0.6, 0.45), k.mat('psu', 0x1a1c20, 0.6, 0.45),
-        k.mat('psu', 0x1a1c20, 0.6, 0.45),
-        new T.MeshStandardMaterial({ map: lbl, roughness: 0.5, metalness: 0.3 }), k.mat('psu', 0x1a1c20, 0.6, 0.45),
-    ]);
-    box.position.y = h / 2;
-    box.castShadow = true;
-    g.add(box);
-    const f = fan(k, sfx ? 8 : 12, 'y');
-    f.position.set(0, h + 0.1, 0);
-    g.add(f);
-    g.add(k.box(1.2, 0.8, 0.4, k.mat('rocker', 0x111111), -w / 2 - 0.2, h * 0.65, d / 2 - 2));
-    addLabel(g, 'Rocker switch: I = on, O = off', [-w / 2 - 0.3, h * 0.7, d / 2 - 2]);
-    addLabel(g, `${s.modular === 'full' ? 'Fully modular' : 'Fixed'} cables: 24-pin, EPS, PCIe${s.hpwr ? ', 12VHPWR' : ''}, SATA`, [w / 2, h / 2, 0]);
-    addLabel(g, 'Fan intake', [0, h + 0.6, 0]);
-    return g;
-}
-
-export interface CaseDims { w: number; h: number; d: number }
-
-/**
- * The case LYING ON ITS SIDE (how a technician builds), interior box
- * x in [-w/2, w/2], y in [0, h], z in [-d/2, d/2]. Every part the scene
- * places is kept inside this box. `closed` fits the side panel on top.
- */
-export function caseModel(k: Kit, part: PartRow, inner: CaseDims, closed = false, frontRad = false): THREE_NS.Group {
-    const T = k.T;
-    const s = part.spec || {};
-    const g = new T.Group();
-    const color = s.color || (part.year < 2010 ? 'beige' : 'black');
-    const base = { black: 0x1b1e23, white: 0xe9ebee, beige: 0xd8d2c0, silver: 0xb9bec5, walnut: 0x1f2124 }[color as string] ?? 0x1b1e23;
-    const trim = color === 'white' ? 0xd5d8dc : color === 'beige' ? 0xc8c1ad : 0x2b2f35;
-    const steel = k.mat('case_steel_' + color, base, 0.55, 0.45);
-    const W = inner.w, H = inner.h, D = inner.d, t = 0.35;
-    const panel = s.panel || 'steel';
-    const open = panel === 'open';
-    // Motherboard tray (the bottom while lying) with cable grommets.
-    g.add(k.rbox(W + 2 * t, t, D + 2 * t, 0.15, steel, 0, -t, 0));
-    for (let i = 0; i < 3; i++) {
-        g.add(k.box(0.5, 0.06, 4.2, k.mat('grommet', 0x0d0e10, 0.1, 0.9), W / 2 - 6, 0, -D / 2 + 8 + i * 9));
-    }
-    if (!open) {
-        // Rear wall with I/O cut-out and slot covers.
-        g.add(k.box(t, H, D, steel, -W / 2 - t / 2, 0, 0));
-        for (let i = 0; i < 7; i++) g.add(k.box(0.06, 1.4, 0.18, k.mat('slotcover', 0x6f757c, 0.8, 0.4), -W / 2 + 0.05, 1.6, -D / 2 + 21 + i * 2.0));
-        // Top and bottom walls (z).
-        g.add(k.box(W, H, t, steel, 0, 0, -D / 2 - t / 2));
-        g.add(k.box(W, H, t, steel, 0, 0, D / 2 + t / 2));
-        // Front: mesh (or a walnut slat panel), with a power button.
-        const frontTex = k.tex('mesh_' + color, 256, 256, (c, cw, ch) => {
-            c.fillStyle = color === 'walnut' ? '#6b4423' : color === 'white' ? '#dfe2e6' : '#15171a';
-            c.fillRect(0, 0, cw, ch);
-            if (color === 'walnut') {
-                c.fillStyle = '#5a3820';
-                for (let x = 0; x < cw; x += 22) c.fillRect(x, 0, 10, ch);
-            } else {
-                c.fillStyle = color === 'white' ? '#b9bec5' : '#34383e';
-                for (let y = 4; y < ch; y += 10) for (let x = (y / 10) % 2 ? 9 : 4; x < cw; x += 10) {
-                    c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2); c.fill();
-                }
-            }
-        });
-        frontTex.wrapS = frontTex.wrapT = T.RepeatWrapping;
-        frontTex.repeat.set(3, 3);
-        const front = new T.Mesh(new T.BoxGeometry(t * 2, H, D), new T.MeshStandardMaterial({ map: frontTex, roughness: 0.7, metalness: 0.2 }));
-        front.position.set(W / 2 + t, H / 2, 0);
-        front.castShadow = true;
-        g.add(front);
-        const btn = k.cyl(0.5, 0.25, k.mat('pwrbtn', 0xd9dde2, 0.9, 0.3), 0, 0, 0, 20);
-        btn.rotation.z = Math.PI / 2;
-        btn.position.set(W / 2 + 2 * t + 0.1, H - 2.5, -D / 2 + 3);
-        g.add(btn);
-        addLabel(g, 'Front panel: power button, USB-C, audio', [W / 2 + t, H - 2.5, -D / 2 + 3]);
-        addLabel(g, 'Rear: I/O cut-out and expansion slot covers', [-W / 2, H, -D / 4]);
-    } else {
-        g.add(k.box(t, 4, D, steel, -W / 2 - t / 2, 0, 0));
-        addLabel(g, 'Open-frame case: no walls, a glass display window', [0, H, 0]);
-    }
-    // Front intake fans, inside the front wall (unless a radiator sits there).
-    const fans = Math.min(3, s.fans || 0);
-    if (fans && !frontRad && !open) {
-        const size = Math.min(12, (H - 2) * 0.9);
-        for (let i = 0; i < fans; i++) {
-            const f = fan(k, size, 'x', color === 'white' ? 0xe6e8eb : 0x1c1f24);
-            f.position.set(W / 2 - 1.6, H / 2, -D / 2 + 6 + size / 2 + i * (size + 0.5));
-            if (f.position.z + size / 2 < D / 2 - 14) g.add(f);
-        }
-        addLabel(g, `${fans} front intake fan${fans > 1 ? 's' : ''}`, [W / 2 - 1.6, H, -D / 2 + 12]);
-    }
-    // Aluminium edge trim (makes the outline readable from any angle).
-    const edges = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(W + 2 * t, H, D + 2 * t)),
-        new T.LineBasicMaterial({ color: trim }));
-    edges.position.y = H / 2;
-    g.add(edges);
-    // The side panel (on top while lying): glass, mesh or steel.
-    if (closed || open) {
-        let m: THREE_NS.Material;
-        if (panel === 'glass' || open) {
-            m = new T.MeshPhysicalMaterial({ color: 0x9fb7c9, metalness: 0, roughness: 0.05, transmission: 0.0, transparent: true, opacity: 0.16, depthWrite: false });
-        } else if (panel === 'mesh') {
-            m = k.mat('panel_mesh_' + color, base, 0.4, 0.6, { transparent: true, opacity: 0.6, depthWrite: false });
-        } else {
-            m = steel;
-        }
-        const p = k.rbox(W + 2 * t, 0.4, D + 2 * t, 0.15, m, 0, H, 0);
-        p.userData.panel = true;
-        g.add(p);
-        addLabel(g, panel === 'glass' || open ? 'Tempered-glass side panel' : panel === 'mesh' ? 'Mesh side panel' : 'Steel side panel', [0, H + 0.5, 0]);
-    }
     return g;
 }
 
@@ -949,12 +845,26 @@ export function laptopChassis(k: Kit, part: PartRow, model: Record<string, any>,
     const shell = k.mat('lshell', apple ? 0xb9bec4 : model.brand === 'Lenovo' && model.name.includes('ThinkPad') ? 0x1d1f22 : 0x2b2f35, apple ? 0.9 : 0.3, 0.45);
     const W = 32, D = 22;
     g.add(k.box(W, 0.25, D, shell, 0, 0, 0));
-    g.add(k.box(W, 1.6, 0.3, shell, 0, 0, -D / 2));
+    // Rear edge with the outlet the fan blows through (left) and an air inlet.
+    g.add(k.box(W, 0.35, 0.3, shell, 0, 0, -D / 2));
+    g.add(k.box(W, 0.3, 0.3, shell, 0, 1.3, -D / 2));
+    g.add(k.box(W - 7.2, 0.95, 0.3, shell, 3.6, 0.35, -D / 2));
+    g.add(k.box(0.9, 0.95, 0.3, shell, -W / 2 + 0.45, 0.35, -D / 2));
+    for (let i = 0; i < 12; i++) g.add(k.box(0.14, 0.95, 0.28, shell, -W / 2 + 1.2 + i * 0.5, 0.35, -D / 2));
+    addLabel(g, 'Exhaust vent: the fan pushes warm air out here', [-W / 2 + 4, 1.9, -D / 2]);
+    // Rubber feet and the hinges on the rear edge.
+    for (const x of [-W / 2 + 7.8, W / 2 - 3]) g.add(k.box(3, 0.7, 0.9, k.mat('hinge', 0x15171a, 0.7, 0.4), x, 1.1, -D / 2 - 0.4));
     g.add(k.box(W, 1.6, 0.3, shell, 0, 0, D / 2));
     g.add(k.box(0.3, 1.6, D, shell, -W / 2, 0, 0));
     g.add(k.box(0.3, 1.6, D, shell, W / 2, 0, 0));
     // Mainboard with the soldered CPU
-    g.add(k.box(18, 0.12, 11, k.mat('lmb', 0x14181e), -4, 0.25, -4.5));
+    g.add(k.box(14.4, 0.12, 11, k.mat('lmb', 0x14181e), -2, 0.25, -4.5));
+    // Ports on both edges, soldered to the board or its daughter card.
+    for (const [x, z, w] of [[-W / 2, -3, 0.9], [-W / 2, -1, 1.4], [-W / 2, 1.2, 1.5], [W / 2, -2, 1.4], [W / 2, 0.4, 1.4]]) {
+        g.add(k.box(0.36, 0.45, w, k.mat('lport', 0x9aa1a9, 0.9, 0.3), x, 0.6, z));
+        g.add(k.box(0.4, 0.25, w * 0.8, k.mat('lporth', 0x08090b, 0, 0.9), x, 0.7, z));
+    }
+    for (let i = 0; i < 7; i++) g.add(k.box(0.7, 0.2, 0.7, k.mat('lchoke', 0x3e3e42, 0.3, 0.5), -8.6, 0.37, -8.6 + i * 0.95));
     g.add(k.box(2.6, 0.18, 2.2, k.mat('bga', 0x1f6b3a), -7, 0.37, -5));
     g.add(k.box(1.4, 0.06, 1.2, k.mat('die', 0x32363d, 0.8, 0.25), -7, 0.55, -5));
     if (model.dgpu) {
@@ -973,6 +883,12 @@ export function laptopChassis(k: Kit, part: PartRow, model: Record<string, any>,
         const cover = k.box(W - 0.2, 0.2, D - 0.2, k.mat('lcover', apple ? 0xb3b8be : 0x24272b, apple ? 0.9 : 0.3, 0.5), 0, 1.6, 0);
         cover.userData.cover = true;
         g.add(cover);
+        // The intake grille over the fan, and the screws that hold the cover.
+        const grid = perforated(k, 5.6, 5.6, 0x111316, 0.36);
+        grid.rotation.x = -Math.PI / 2;
+        grid.position.set(-12.2, 1.815, -6.6);
+        g.add(grid);
+        for (const x of [-W / 2 + 1, 0, W / 2 - 1]) for (const z of [-D / 2 + 1, D / 2 - 1]) g.add(k.cyl(0.22, 0.05, k.mat('lscrew', 0x8b9198, 0.95, 0.3), x, 1.79, z, 12));
     }
     return g;
 }
@@ -988,27 +904,49 @@ export const LAPTOP_ANCHORS: Record<string, Anchor> = {
     msata: { pos: [10, 0.4, -7.5], size: [5.5, 0.8, 3.2] },
     wifi: { pos: [4, 0.4, -8.2], size: [3, 0.8, 2.6] },
     battery: { pos: [-4, 0.3, 6], size: [22, 1.2, 7.5] },
-    display: { pos: [0, 0, -12.5], size: [32, 22, 2] },
+    // Hinged above the rear edge, so the exhaust vent under it stays clear.
+    display: { pos: [0, 1.4, -12.3], size: [32, 22, 2] },
     keyboard: { pos: [0, 3.2, 0], size: [32, 1, 22] },
 };
 
 export function laptopCooling(k: Kit, part: PartRow): THREE_NS.Group {
+    // Anchored so the plate covers the CPU at (-7, -5) and the blower fills the
+    // rear-left corner, its fin stack against the outlet in the chassis.
     const T = k.T;
     const g = new T.Group();
     const cop = k.mat('copper', COPPER, 0.9, 0.3);
-    g.add(k.box(3.2, 0.25, 2.8, cop, -1, 0, 0.5));
-    const pipe = k.cyl(0.25, 9, cop, 0, 0, 0, 10);
-    pipe.rotation.z = Math.PI / 2;
-    pipe.position.set(2, 0.35, 0.5);
-    g.add(pipe);
-    if (!part.spec.passive) {
-        const f = fan(k, 5.5, 'y');
-        f.position.set(5.5, 0.1, 0);
+    g.add(k.box(3.4, 0.18, 3.0, cop, -1, 0, 0.5));
+    for (const x of [-2.4, 0.4]) for (const z of [-0.7, 1.7]) g.add(k.cyl(0.2, 0.32, k.mat('screw', 0xd0d5da, 0.95, 0.25), x, 0, z, 10));
+    const run = (pts: V3[]) => {
+        const c = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p)));
+        const m = new T.Mesh(new T.TubeGeometry(c, 40, 0.24, 8, false), cop);
+        m.scale.y = 0.75;
+        m.castShadow = true;
+        g.add(m);
+    };
+    if (part.spec.passive) {
+        g.add(k.box(15, 0.12, 6, k.mat('spreader', 0xa9afb6, 0.85, 0.35), 3, 0.18, 0.4));
+        addLabel(g, 'Fanless: a metal plate spreads the heat into the chassis', [3, 0.8, 0.4]);
+    } else {
+        run([[5.4, 0.3, 0.4], [2, 0.3, 0.4], [-1, 0.3, 0.4], [-2.6, 0.3, -1.4], [-3.4, 0.3, -4.2], [-6, 0.3, -4.55], [-8.8, 0.3, -4.55]]);
+        run([[5.4, 0.3, 1.1], [2, 0.3, 1.1], [-1.4, 0.3, 1.0], [-3.1, 0.3, -1.0], [-3.9, 0.3, -3.6], [-6, 0.3, -4.1], [-8.8, 0.3, -4.1]]);
+        // Blower: air in from above (and through the bottom cover), out through the fins.
+        const house = k.mat('blower', 0x15181c, 0.2, 0.55);
+        g.add(k.box(5.9, 0.1, 5.4, house, -6.2, -0.05, -0.9));
+        for (const x of [-9.1, -3.3]) g.add(k.box(0.15, 0.85, 5.4, house, x, 0, -0.9));
+        g.add(k.box(5.9, 0.85, 0.15, house, -6.2, 0, 1.75));
+        const f = fan(k, 5.2, '-y', { depth: 0.75, blade: 0x30343a });
+        f.position.set(-6.2, 0.45, -0.9);
         g.add(f);
-        g.add(k.box(2, 0.8, 4, k.mat('lfins', ALU, 0.85, 0.3), 8.6, 0, 0));
-        addLabel(g, 'Blower fan + fin stack (exhaust)', [6.5, 1.2, 0]);
+        const fins = new T.InstancedMesh(new T.BoxGeometry(0.05, 0.8, 1.1), k.mat('lfins', ALU, 0.85, 0.3), 30);
+        const m4 = new T.Matrix4();
+        for (let i = 0; i < 30; i++) { m4.makeTranslation(-9 + i * 0.193, 0.42, -4.35); fins.setMatrixAt(i, m4); }
+        g.add(fins);
+        g.add(arrowAlong(k, 4, '-z', false, [-6.2, 0.45, -5.8]));
+        addLabel(g, 'Blower fan: air in from below, out through the fins', [-6.2, 1.2, -0.9]);
+        addLabel(g, 'Fin stack at the exhaust vent', [-6.2, 1.1, -4.4]);
     }
-    addLabel(g, 'Copper heat pipe over the CPU (with fresh paste)', [-1, 0.6, 0.5]);
+    addLabel(g, 'Copper plate over the CPU (with fresh paste)', [-1, 0.6, 0.5]);
     return g;
 }
 
@@ -1046,15 +984,29 @@ export function keyboardDeck(k: Kit, part: PartRow): THREE_NS.Group {
     const g = new T.Group();
     g.add(k.box(31.8, 0.4, 21.8, k.mat('deck', 0x2b2e33, 0.4, 0.5, { transparent: true, opacity: 0.45, depthWrite: false }), 0, 0, 0));
     const keyM = k.mat('key', 0x15171a, 0.1, 0.6);
-    const inst = new T.InstancedMesh(new T.BoxGeometry(1.5, 0.2, 1.5), keyM, 6 * 14);
+    // Real key widths, in key units: each row adds up to 15.
+    const rows = [
+        Array(15).fill(1), [...Array(13).fill(1), 2], [1.5, ...Array(12).fill(1), 1.5], [1.75, ...Array(11).fill(1), 2.25],
+        [2.25, ...Array(10).fill(1), 2.75], [1.25, 1, 1, 1.25, 5.5, 1.25, 0.75, 1, 1, 1],
+    ];
+    const n = rows.reduce((a, r) => a + r.length, 0);
+    const inst = new T.InstancedMesh(new T.BoxGeometry(1, 0.2, 1), keyM, n);
     const m = new T.Matrix4();
+    const u = 1.86;
     let i = 0;
-    for (let r = 0; r < 6; r++) for (let c = 0; c < 14; c++) {
-        m.makeTranslation(-11.5 + c * 1.78, 0.5, -8 + r * 1.75);
-        inst.setMatrixAt(i++, m);
-    }
+    rows.forEach((row, r) => {
+        let x = -7.5 * u;
+        for (const w of row) {
+            const dz = r ? 1.5 : 0.95;
+            m.makeScale(w * u - 0.26, 1, dz);
+            m.setPosition(x + (w * u) / 2, 0.5, r ? -8.3 + r * 1.76 : -8.7);
+            inst.setMatrixAt(i++, m);
+            x += w * u;
+        }
+    });
     g.add(inst);
-    g.add(k.box(10, 0.05, 6.5, k.mat('pad', 0x3a3e45, 0.3, 0.3), 0, 0.41, 6.5));
+    g.add(k.box(10.4, 0.05, 6.2, k.mat('pad', 0x3a3e45, 0.3, 0.3), 0, 0.41, 6.6));
+    g.add(k.cyl(0.55, 0.12, k.mat('powerkey', 0x9aa1a9, 0.8, 0.35), 14.6, 0.4, -9.9, 24));
     addLabel(g, 'Keyboard / top case (power button here)', [0, 1, -9]);
     return g;
 }
@@ -1133,10 +1085,33 @@ export function phoneFrame(k: Kit, part: PartRow, model: Record<string, any>): T
     rim.rotation.x = -Math.PI / 2;
     rim.castShadow = true;
     g.add(rim);
-    const back = new T.Mesh(new T.ShapeGeometry(shape), k.mat('pback', model.brand === 'Apple' ? 0x2f3d4c : 0x23262b, 0.3, 0.25, { side: T.DoubleSide }));
+    // A solid back: the shape above has the frame's hole in it, this one must not.
+    const solid = new T.Shape(shape.getPoints(10));
+    const back = new T.Mesh(new T.ShapeGeometry(solid), k.mat('pback', model.brand === 'Apple' ? 0x2f3d4c : 0x23262b, 0.3, 0.25, { side: T.DoubleSide }));
     back.rotation.x = -Math.PI / 2;
-    back.position.y = 0.02;
+    back.position.y = 0.03;
     g.add(back);
+    // What is under the parts: the metal midframe with its bays and screw posts.
+    const plate = k.mat('pmid', 0x7d848c, 0.8, 0.4);
+    g.add(k.box(w - 0.7, 0.05, d - 0.7, plate, 0, 0.04, 0));
+    if (!model.keypad) {
+        const coil = k.mat('pcoil', 0xb87333, 0.8, 0.4);
+        for (let i = 0; i < 5; i++) {
+            const c = new T.Mesh(new T.TorusGeometry(1.1 + i * 0.22, 0.035, 5, 48), coil);
+            c.rotation.x = Math.PI / 2;
+            c.position.set(0, 0.11, d * 0.08);
+            g.add(c);
+        }
+    }
+    const post = k.mat('ppost', 0xd0d5da, 0.95, 0.3);
+    for (const x of [-w / 2 + 0.45, w / 2 - 0.45]) for (const z of [-d * 0.44, -d * 0.14, d * 0.34, d * 0.45]) g.add(k.cyl(0.13, 0.42, post, x, 0.05, z, 12));
+    // Antenna gaps in the metal frame, the charging port and the speaker holes.
+    const gap = k.mat('pant', 0x5a6068, 0, 0.8);
+    for (const x of [-w / 2 + 0.1, w / 2 - 0.1]) for (const z of [-d / 2 + 1.3, d / 2 - 1.3]) g.add(k.box(0.23, 0.76, 0.12, gap, x, 0, z));
+    g.add(k.box(0.95, 0.32, 0.24, k.mat('pporth', 0x050608, 0.2, 0.9), 0, 0.22, d / 2 - 0.1));
+    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.add(k.box(0.12, 0.12, 0.23, k.mat('pporth', 0x050608, 0.2, 0.9), s * (1.1 + i * 0.22), 0.32, d / 2 - 0.1));
+    g.add(k.box(0.15, 0.3, 0.8, k.mat('btn', color, 0.85, 0.3), -w / 2 - 0.07, 0.25, -d * 0.26));
+    g.add(k.box(0.15, 0.3, 0.8, k.mat('btn', color, 0.85, 0.3), -w / 2 - 0.07, 0.25, -d * 0.18));
     g.add(k.box(0.15, 0.3, 1.6, k.mat('btn', color, 0.85, 0.3), w / 2 + 0.07, 0.25, -d * 0.2));
     addLabel(g, `${model.name} - ${model.glued ? 'glued (' + model.ip + ')' : 'clips / screws'}`, [0, 1.2, -d / 2]);
     return g;
@@ -1217,47 +1192,10 @@ export function phonePart(k: Kit, part: PartRow, model: Record<string, any>, on:
 
 /** Any part as a standalone model (parts room preview, inspect mode). */
 // ---------------------------------------------------------------------------
-// Airflow arrows, case fans and desk peripherals
+// Desk peripherals
 // ---------------------------------------------------------------------------
 
 /** An arrow along local +Y: blue = air coming in, red = hot air going out. */
-export function airArrow(k: Kit, len: number, intake: boolean): THREE_NS.Group {
-    const T = k.T;
-    const g = new T.Group();
-    const m = k.mat(intake ? 'air_in' : 'air_out', intake ? 0x3aa0ff : 0xff4d4d, 0, 0.4,
-        { emissive: intake ? 0x0b3c80 : 0x801010, emissiveIntensity: 0.9, transparent: true, opacity: 0.85 });
-    const shaft = new T.Mesh(new T.CylinderGeometry(len * 0.06, len * 0.06, len * 0.7, 12), m);
-    shaft.position.y = len * 0.35;
-    const tip = new T.Mesh(new T.ConeGeometry(len * 0.16, len * 0.3, 16), m);
-    tip.position.y = len * 0.85;
-    g.add(shaft, tip);
-    g.userData.airArrow = true;
-    g.traverse((o: any) => { o.userData.airArrow = true; });
-    return g;
-}
-
-/** A case fan. Its airflow runs along local +Y (the arrow on the frame). */
-export function caseFanModel(k: Kit, part: PartRow, intake = true): THREE_NS.Group {
-    const T = k.T;
-    const g = new T.Group();
-    const size = (part.spec.size || 120) / 10;
-    const f = fan(k, size, 'y', part.spec.rgb ? 0xf2f2f2 : (String(part.brand).includes('Noctua') ? 0x6b4a3a : PLASTIC));
-    g.add(f);
-    if (part.spec.rgb) {
-        const ring = new T.Mesh(new T.TorusGeometry(size * 0.4, size * 0.03, 8, 40),
-            k.mat('fan_rgb', 0xff40ff, 0, 0.3, { emissive: 0xa020ff, emissiveIntensity: 1.4 }));
-        ring.rotation.x = Math.PI / 2;
-        g.add(ring);
-    }
-    // The moulded arrow on the frame corner, as a real fan has.
-    g.add(k.box(size * 0.08, size * 0.26, size * 0.08, k.mat('fan_mark', 0xd0d0d0, 0, 0.5), size * 0.42, -size * 0.13, size * 0.42));
-    const a = airArrow(k, size * 0.9, intake);
-    a.position.y = size * 0.15;
-    g.add(a);
-    addLabel(g, `${part.name} - ${part.spec.rpm} rpm, ${part.spec.conn} header`, [0, size * 0.6, 0]);
-    return g;
-}
-
 const KB_BEIGE = 0xd9d3c3;
 
 export function peripheralModel(k: Kit, part: PartRow): THREE_NS.Group {
@@ -1354,7 +1292,7 @@ export function buildPart(k: Kit, part: PartRow, ctx: { laptop?: any; phone?: an
         case 'gpu': return gpu(k, part);
         case 'expansion': return expansion(k, part);
         case 'psu': return psu(k, part);
-        case 'case': { const dm = part.spec.dims || [46, 21, 44]; return caseModel(k, part, { w: dm[0], h: dm[1], d: dm[2] }, false); }
+        case 'case': { const dm = part.spec.dims || [46, 21, 44]; return caseModel(k, part, { w: dm[0], h: dm[1], d: dm[2] }); }
         case 'monitor': return monitorModel(k, part);
         case 'laptop_chassis': return laptopChassis(k, part, ctx.laptop || { brand: part.brand, name: part.name, cpu: '', ram: '' }, false);
         case 'laptop_cooling': return laptopCooling(k, part);

@@ -85,6 +85,10 @@ export interface Access {
     proctor: boolean;
     /** A PAID plan with ai_feature. The free 7-day trial has ai_feature and is not this. */
     paidAi: boolean;
+    /** Mock interviews and the CV Builder (part of ai_feature, or sold on their own). */
+    career: boolean;
+    /** The Roblox Creator Studio (part of ai_feature, or sold on its own). */
+    creator: boolean;
 }
 
 /**
@@ -419,7 +423,7 @@ const PLAYGROUNDS: NavEntry = { to: '/playgrounds', text: 'Playgrounds', icon: '
 const AI_CHAT: NavEntry = { to: '/ai-chat', text: 'AI Chat Assistant', icon: 'ai', keywords: 'chatbot gpt llm ask question assistant', requires: 'ai' };
 const RESEARCH: NavEntry = { to: '/research', text: 'Research Flow', icon: 'research', keywords: 'papers sources literature review academic citation', requires: 'research' };
 const TOASTMASTERS: NavEntry = { to: '/toastmasters', text: 'Toastmasters', icon: 'toastmasters', keywords: 'public speaking speech presentation pathways language communication skills fluency', requires: 'toastmasters' };
-const JOB_INTERVIEW: NavEntry = { to: '/job-interview', text: 'Job Interview', icon: 'jobInterview', keywords: 'hiring practice questions mock career recruiter', requires: 'ai' };
+const JOB_INTERVIEW: NavEntry = { to: '/job-interview', text: 'Job Interview', icon: 'jobInterview', keywords: 'hiring practice questions mock career recruiter', requires: 'career' };
 /*
   SelfStudy Products: every desktop application, one tab each (SelfStudyCode,
   the Interview Helper, the Video Editor), with downloads from the latest
@@ -428,8 +432,8 @@ const JOB_INTERVIEW: NavEntry = { to: '/job-interview', text: 'Job Interview', i
   subscriber. Replaces the public /interview-helper page, which redirects here.
 */
 const PRODUCTS: NavEntry = { to: '/products', text: 'SelfStudy Products', icon: 'layers', keywords: 'desktop apps download install windows mac macos linux selfstudycode coding agent cli interview helper video editor installer local ai offline selfstudy lm highlights vpn wifi wi-fi hotspot chat file sharing voice message audio call', requires: 'paidAi' };
-const CV_BUILDER: NavEntry = { to: '/cv-builder', text: 'CV Builder', icon: 'cvBuilder', keywords: 'resume curriculum vitae pdf docx export photo voice', requires: 'ai' };
-const ROBLOX: NavEntry = { to: '/roblox-tool', text: 'Roblox Studio', icon: 'roblox', keywords: 'game lua scripting studio animation', requires: 'ai' };
+const CV_BUILDER: NavEntry = { to: '/cv-builder', text: 'CV Builder', icon: 'cvBuilder', keywords: 'resume curriculum vitae pdf docx export photo voice', requires: 'career' };
+const ROBLOX: NavEntry = { to: '/roblox-tool', text: 'Roblox Studio', icon: 'roblox', keywords: 'game lua scripting studio animation', requires: 'creator' };
 
 /*
   Newscast (app 36) — the most open page on the platform.
@@ -663,9 +667,9 @@ export const APP_SECTIONS: AppSection[] = [
         match: ['/job-interview'],
         home: '/job-interview',
         items: [
-            { to: '/job-interview', text: 'Overview', icon: 'jobInterview', keywords: 'home start interviews', requires: 'ai' },
-            { to: '/job-interview/pre-session', text: 'Prepare Interview', icon: 'play', keywords: 'new begin setup role job description', requires: 'ai' },
-            { to: '/job-interview/results', text: 'My Results', icon: 'results', keywords: 'scores feedback history evaluation', requires: 'ai' },
+            { to: '/job-interview', text: 'Overview', icon: 'jobInterview', keywords: 'home start interviews', requires: 'career' },
+            { to: '/job-interview/pre-session', text: 'Prepare Interview', icon: 'play', keywords: 'new begin setup role job description', requires: 'career' },
+            { to: '/job-interview/results', text: 'My Results', icon: 'results', keywords: 'scores feedback history evaluation', requires: 'career' },
         ],
         related: [PRODUCTS, CV_BUILDER, TOASTMASTERS, AI_CHAT],
     },

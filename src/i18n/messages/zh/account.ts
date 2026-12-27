@@ -18,6 +18,52 @@
 import type { Catalogue } from '../../index';
 
 const account: Catalogue = {
+    // Plans, the free offer and the comparison table (2026-12-28).
+    'That page needs: {v0}.': '该页面需要：{v0}。',
+    'The lowest-priced plan with it is {v0}.': '包含它的最低价套餐是 {v0}。',
+    'Free offer, active now': '免费活动，正在进行',
+    'Everything on SelfStudyJo is free right now': 'SelfStudyJo 上的一切现在都免费',
+    'These benefits are free right now': '以下权益现在免费',
+    'Create an account, sign in and start. No subscription and no payment are needed until {v0}.': '创建账号、登录即可开始。在 {v0} 之前无需订阅，也无需付款。',
+    'After that date you need a plan to keep using them, unless you already have one.': '该日期之后，除非你已有套餐，否则需要购买套餐才能继续使用。',
+    'Create a free account': '创建免费账号',
+    'I already have an account': '我已有账号',
+    'Included in the offer': '活动包含的内容',
+    'Everything included': '包含全部内容',
+    'Most popular': '最受欢迎',
+    'About {v0} a year, billed once a year': '每年约 {v0}，每年付款一次',
+    'Everything in this plan is free until {v0}.': '此套餐的全部内容在 {v0} 之前免费。',
+    'Use it free': '免费使用',
+    'Subscribe anyway (the year starts today)': '仍要订阅（一年从今天算起）',
+    'Starting...': '正在开始...',
+    'Start Free Trial': '开始免费试用',
+    'Select Plan': '选择套餐',
+    'Compare the plans': '比较套餐',
+    'Benefit': '权益',
+    'Included': '包含',
+    'Not included': '不包含',
+    'Free with any account, no plan needed: every course and lesson, languages, roadmaps, drawing papers, messages and the newscast.': '任何账号都可免费使用，无需套餐：所有课程和课时、语言学习、学习路线图、绘图纸、消息和新闻播报。',
+    'for {v0} days': '共 {v0} 天',
+    'a year': '每年',
+    'Runbooks and study guides': '操作手册与学习指南',
+    'Exams, quizzes and certificates': '考试、测验与证书',
+    'Labs and playgrounds': '实验室与练习场',
+    'Career tools': '职业工具',
+    'Public speaking': '公众演讲',
+    'AI assistants': 'AI 助手',
+    'Desktop applications': '桌面应用',
+    'Step-by-step guides for every course': '每门课程的分步指南',
+    'Practice papers, booked exams with a proctor, and a certificate when you pass': '练习试卷、由监考员监考的预约考试，通过后颁发证书',
+    'Linux, cloud, DevOps, data, networks, security, the hardware workbench and self-driving cars': 'Linux、云、DevOps、数据、网络、安全、硬件工作台和自动驾驶汽车',
+    'Mock job interviews with feedback, and the CV Builder': '带反馈的模拟面试，以及简历生成器',
+    'Speech meetings with an evaluation of every talk': '演讲会议，每次演讲都有评价',
+    'AI Chat that remembers your projects, with the career, creator and desktop tools': '能记住你项目的 AI 聊天，并包含职业、创作和桌面工具',
+    'Build maps, vehicles and items for your own games': '为你自己的游戏制作地图、载具和物品',
+    'SelfStudyCode, Video Editor, Office, Studio DB, Interview Helper and more': 'SelfStudyCode、视频编辑器、Office、Studio DB、面试助手等',
+    'Projects, a library and an AI writer for academic papers': '项目、文献库和用于学术论文的 AI 写作工具',
+    'Needs a plan with career tools': '需要包含职业工具的套餐',
+    'Needs a plan with the creator studio': '需要包含创作者工作室的套餐',
+
     /* ---------------------------------------------------------------- *
      * Sign in
      * ---------------------------------------------------------------- */
@@ -133,8 +179,6 @@ const account: Catalogue = {
      * Plans
      * ---------------------------------------------------------------- */
     'Choose Your Plan': '选择你的套餐',
-    'Every plan is free right now': '现在所有套餐都免费',
-    'All features of every plan are open to every account at no cost until {v0}. No payment is needed. After that date the normal plans apply again.': '在 {v0} 之前，所有套餐的全部功能对每个账户免费开放，无需付款。此日期之后将恢复正常套餐。',
     'Unlock your learning potential with the perfect plan tailored for your journey':
         '选择最适合你的套餐，释放学习潜力',
     'Loading plans...': '正在加载套餐……',
