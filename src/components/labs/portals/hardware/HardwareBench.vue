@@ -895,7 +895,7 @@ onBeforeUnmount(() => {
 .hb-label { position: absolute; transform: translate(-50%, -120%); background: rgba(10, 16, 22, .86); border: 1px solid #2d6f96; color: #d9f1ff; font-size: 11px; padding: 2px 7px; border-radius: 10px; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .hb-label::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 1px; height: 6px; background: #2d6f96; }
 .hb-hover { position: absolute; left: 10px; top: 10px; background: rgba(8, 12, 16, .85); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--hb-line); pointer-events: none; }
-.hb-carry { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; align-items: center; max-width: calc(100% - 20px); background: rgba(8, 20, 30, .92); border: 1px solid #1f6d9b; border-radius: 8px; padding: 6px 12px; pointer-events: none; }
+.hb-carry { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; align-items: center; max-width: calc(100% - 20px); background: rgba(8, 20, 30, .92); border: 1px solid #1f6d9b; border-radius: 8px; padding: 6px 12px; pointer-events: none; }
 .hb-loading, .hb-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 10px; color: var(--hb-mute); padding: 20px; }
 .hb-empty { pointer-events: none; }
 .hb-empty button { pointer-events: auto; }
