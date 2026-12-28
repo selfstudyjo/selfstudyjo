@@ -55,7 +55,10 @@ import {
     tableSpeech,
     type ReaderLang,
 } from '../../src/utils/reader';
-import { offersTranslation, targetLanguage } from '../../src/utils/selectionContext';
+import { guessLanguage, hasCode, isTerm, protectCode, targetLanguage } from '../../src/utils/selectionContext';
+import { term, termRows } from '../../src/utils/translate/terms';
+import MODELS from '../../src/utils/translate/models.json';
+import { LOCALES } from '../../src/i18n/locales';
 import { blocks, type TableBlock } from '../../src/utils/lessonContent';
 
 let failures = 0;
@@ -823,12 +826,26 @@ console.log('\n18. The catalogues cover every string the control can render');
     const refresh = withoutComments(source('src/store/auth.ts')).split('const refreshAdminFlag')[1]?.split('catch (err)')[0] || '';
     check('translate: every start of the app reads the native language again',
         /native_language:\s*profile\.native_language/.test(refresh) && refresh.includes('setUser('));
-    check('translate: the saved language wins', targetLanguage('fr', 'ar', 'ar') === 'fr');
-    check('translate: with none saved, the interface language', targetLanguage('', 'ar', 'en') === 'ar');
-    check('translate: with none saved and an English interface, the place', targetLanguage('', 'en', 'ar') === 'ar');
-    check('translate: English everywhere asks for a language', targetLanguage('', 'en', 'en') === '');
-    check('translate: an Arabic interface still offers it on an English lesson', offersTranslation('ar', 'ar', 'The kernel'));
-    check('translate: not offered on a text already in that language', !offersTranslation('ar', 'ar', 'النواة'));
+    const to = (o: object) => targetLanguage({ page: 'en', zone: 'en', text: 'en', ...o });
+    check('translate: the picked language wins', to({ picked: 'fr', profile: 'ar' }) === 'fr');
+    check('translate: then the saved one', to({ profile: 'tr', page: 'ar' }) === 'tr');
+    check('translate: then the interface, then the place', to({ page: 'ar' }) === 'ar' && to({ zone: 'pl' }) === 'pl');
+    check('translate: there is always a language', to({}) === 'ar');
+    check('translate: an Arabic text goes to English', to({ profile: 'ar', text: 'ar' }) === 'en');
+    check('translate: the language of a text', guessLanguage('Le noyau est une partie du système', 'en') === 'fr'
+        && guessLanguage('The kernel is a part of the system', 'fr') === 'en' && guessLanguage('النواة', 'en') === 'ar');
+    check('translate: terms and commands are told from prose', isTerm('logon event') && !isTerm('The kernel is here now.')
+        && hasCode('kubectl get pods -n web') && !hasCode('Read the events an attacker leaves behind.'));
+    const code = (s: string) => protectCode(s).text;
+    check('translate: a command goes through untouched', code('Run kubectl get pods -n web and check the status.') === 'Run X1 and check the status.', code('Run kubectl get pods -n web and check the status.'));
+    check('translate: a path, a file and a flag too', code('Open C:\\Windows\\System32 or /etc/passwd, edit main.py and use --force.') === 'Open X1 or X2, edit X3 and use X4.', code('Open C:\\Windows\\System32 or /etc/passwd, edit main.py and use --force.'));
+    check('translate: prose is not taken for code', ['The node is ready and the git history is clean.', 'A well-known on-call rule.', 'Use docker to run it.', 'Python programs are short and/or simple.'].every((s) => code(s) === s), code('The node is ready and the git history is clean.') + code('A well-known on-call rule.') + code('Use docker to run it.'));
+    check('translate: and comes back, or the whole is refused', protectCode('Run ls -la and wait').restore('الآن X1 شغّل') === 'الآن ls -la شغّل' && protectCode('Run ls -la and wait').restore('شغّل') === null);
+    check('translate: every IT word is there in all fourteen languages', termRows().every((n) => n === 15));
+    check('translate: "Ports" is not a harbour', term('Ports', 'ar') === 'منفذ' && term('harbour', 'ar') === '');
+    const table = MODELS as unknown as Record<string, { model: string[]; lex: string[]; vocab: string[][] }>;
+    check('translate: every site language has its offline models, pinned', LOCALES.every(({ id }) => id === 'en'
+        || [table[`en-${id}`], table[`${id}-en`]].every((m) => m && [m.model, m.lex, ...m.vocab].every((f) => f[2].length === 64))));
 }
 
 console.log(failures === 0

@@ -4,7 +4,6 @@
       v-if="open"
       ref="box"
       class="sfs-sel"
-      :class="{ 'is-expanded': expanded }"
       :style="{ left: pos.x + 'px', top: pos.y + 'px' }"
       role="dialog"
       :aria-label="$t('Translation')"
@@ -13,17 +12,13 @@
       @touchend.stop
     >
       <div class="sfs-sel__bar">
-        <button
-          v-if="offerTranslate"
-          type="button"
-          class="sfs-sel__btn sfs-sel__btn--main"
-          :disabled="loading"
-          @click="translate"
-        >
+        <label class="sfs-sel__lang">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h9M8.5 3v2M6 5c1 3.5 3.5 6 7 7.5M11 5c-1 4-4 7-7.5 8.5M13 21l4.5-10L22 21M14.5 17.5h5" /></svg>
-          <span>{{ loading ? $t('Translating…') : $t('Translate') }}</span>
-          <span v-if="nativeLocale" class="sfs-sel__to">→ {{ nativeLocale.nativeName }}</span>
-        </button>
+          <span>{{ $t('Translate') }} →</span>
+          <select class="sfs-sel__select" :value="target" :aria-label="$t('Translate')" @change="pick">
+            <option v-for="l in LOCALES" :key="l.id" :value="l.id">{{ l.nativeName }}</option>
+          </select>
+        </label>
         <button
           type="button"
           class="sfs-sel__btn"
@@ -37,12 +32,12 @@
         <button type="button" class="sfs-sel__btn sfs-sel__x" :aria-label="$t('Close')" @click="close">×</button>
       </div>
 
-      <div v-if="expanded" class="sfs-sel__panel">
-        <p v-if="needsProfile" class="sfs-sel__msg">
-          {{ $t('Set your native language in your profile to translate highlighted text.') }}
-          <router-link to="/profile" class="sfs-sel__link" @click="close">{{ $t('Open profile') }}</router-link>
+      <div class="sfs-sel__panel" aria-live="polite">
+        <p v-if="loading && !result" class="sfs-sel__msg">{{ $t('Translating…') }}{{ percent ? ` ${percent}%` : '' }}</p>
+        <p v-else-if="error" class="sfs-sel__msg sfs-sel__msg--err" role="alert">
+          {{ error }}
+          <button type="button" class="sfs-sel__btn" @click="translate">↻ {{ $t('Translate') }}</button>
         </p>
-        <p v-else-if="error" class="sfs-sel__msg sfs-sel__msg--err" role="alert">{{ error }}</p>
         <template v-else-if="result">
           <div class="sfs-sel__result" :lang="result.target" :dir="targetDir">
             <div class="sfs-sel__translation">{{ result.translation }}</div>
@@ -65,8 +60,6 @@
             <button type="button" class="sfs-sel__btn" @click="copy">
               <span>{{ copied ? $t('Copied') : $t('Copy') }}</span>
             </button>
-            <!-- the language was guessed, not chosen: the way to choose it -->
-            <router-link v-if="!savedNative" to="/profile" class="sfs-sel__link" @click="close">{{ $t('Native language') }}</router-link>
             <span v-if="sourceName" class="sfs-sel__from">{{ $t('Translated from {v0}', { v0: sourceName }) }}</span>
           </div>
         </template>
@@ -77,16 +70,19 @@
 
 <script setup lang="ts">
 /**
- * Highlight any text on the platform -> a small box: translate it into the
- * learner's NATIVE language (their profile setting), in the sense it has in the
- * material being studied, and hear it pronounced.
+ * Highlight any text on the platform -> it is translated at once, into the language in the box:
+ * the one picked there last, else the learner's native language (their profile), else the
+ * interface's. And hear it pronounced.
  *
- * Mounted once in DefaultLayout, so it covers every page of the website and of
- * the E-Learning desktop app (which runs this same build). Nothing reaches
- * `v-html`: a translation is model output and is rendered as text.
+ * TWO TRANSLATORS. The offline one (utils/translate: Mozilla's models on this device) answers in
+ * milliseconds. The AI (app 27) knows the subject, so on the website it is asked as well for a
+ * single term (it adds the meaning), for text with commands in it, and for everything until the
+ * offline language has been downloaded. In the desktop app the AI is this computer's own model,
+ * 10-20 s a word, so it is only the last resort.
  *
- * No translation is offered for a text already in the native language when the
- * interface is in it too - only the speaker. Signed-out readers get no box at all.
+ * Mounted once in DefaultLayout, so it covers every page of the website and of the E-Learning
+ * desktop app (which runs this same build). Nothing reaches `v-html`: a translation is model
+ * output and is rendered as text. Signed-out readers get no box at all.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -98,7 +94,9 @@ import {
   selectionTranslateService, MAX_SELECTION_CHARS,
   type SelectionTranslation,
 } from '@/services/selectionTranslate.service';
-import { guessLanguage, isTranslatable, kindForPath, offersTranslation, surroundingText, targetLanguage } from '@/utils/selectionContext';
+import { guessLanguage, hasCode, isTerm, isTranslatable, kindForPath, surroundingText, targetLanguage } from '@/utils/selectionContext';
+import { term } from '@/utils/translate/terms';
+import { IS_DESKTOP } from '@/utils/desktop';
 import { countryFromTimeZone, languageForCountry } from '@/utils/nativeLanguage';
 import { newsService } from '@/services/news.service';
 
@@ -107,11 +105,10 @@ const route = useRoute();
 const teleportTo = useTeleportTarget();
 
 const open = ref(false);
-const expanded = ref(false);
 const loading = ref(false);
 const error = ref('');
 const copied = ref(false);
-const needsProfile = ref(false);
+const percent = ref(0);
 const speaking = ref<'' | 'source' | 'target'>('');
 const text = ref('');
 const result = ref<SelectionTranslation | null>(null);
@@ -122,14 +119,19 @@ let anchorRect: DOMRect | null = null;
 let anchorRange: Range | null = null;
 let audio: HTMLAudioElement | null = null;
 let seq = 0;
+let keepTimer: ReturnType<typeof setTimeout> | undefined;
 
 const zoneLanguage = languageForCountry(countryFromTimeZone());
-const savedNative = computed<string>(() => String(auth.user?.native_language || ''));
-const native = computed<string>(() => targetLanguage(savedNative.value, localeId.value, zoneLanguage));
-const nativeLocale = computed(() => (isLocaleId(native.value) ? getLocale(native.value) : null));
-const offerTranslate = computed(() => offersTranslation(native.value, localeId.value, text.value));
+const PICKED = 'sfs-translate-to';
+const picked = ref('');
+try { picked.value = localStorage.getItem(PICKED) || ''; } catch { /* private mode */ }
+if (!isLocaleId(picked.value)) picked.value = '';
+const target = computed<string>(() => targetLanguage({
+  picked: picked.value, profile: String(auth.user?.native_language || ''),
+  page: localeId.value, zone: zoneLanguage, text: guessLanguage(text.value, 'en'),
+}));
 const targetDir = computed(() => (result.value ? getLocale(result.value.target).direction : 'ltr'));
-const sourceLang = computed(() => result.value?.source_language || guessLanguage(text.value, localeId.value));
+const sourceLang = computed(() => result.value?.source_language || guessLanguage(text.value, 'en'));
 const sourceName = computed(() => {
   const s = result.value?.source_language;
   const loc = s ? LOCALES.find((l) => l.id === s) : null;
@@ -165,23 +167,21 @@ function readSelection() {
   if (value !== text.value) {
     result.value = null;
     error.value = '';
-    expanded.value = false;
-    needsProfile.value = false;
   }
   text.value = value;
   anchorRect = rect;
   anchorRange = range.cloneRange();
   open.value = true;
   place();
+  if (!result.value) translate();
 }
 
 function place() {
   if (!anchorRect) return;
-  const w = expanded.value ? Math.min(380, window.innerWidth - 16) : 260;
+  const w = Math.min(380, window.innerWidth - 16);
   const x = Math.min(Math.max(8, anchorRect.left + anchorRect.width / 2 - w / 2), window.innerWidth - w - 8);
-  const above = anchorRect.top - 52;
   pos.x = Math.round(x);
-  pos.y = Math.round(above > 8 && !expanded.value ? above : Math.min(anchorRect.bottom + 8, window.innerHeight - 60));
+  pos.y = Math.round(Math.min(anchorRect.bottom + 8, window.innerHeight - 60));
   requestAnimationFrame(() => {
     const el = box.value;
     if (!el) return;
@@ -191,7 +191,19 @@ function place() {
   });
 }
 
-function onPointerUp() { setTimeout(readSelection, 10); }
+function onPointerUp(e: Event) {
+  if (!box.value?.contains(e.target as Node)) setTimeout(readSelection, 10);
+}
+// A phone selects by a long press and moves two handles, often without a touchend: there the
+// selection itself is watched, and read once it has been still for a moment.
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+let still: ReturnType<typeof setTimeout> | undefined;
+function onSelectionChange() {
+  clearTimeout(still);
+  still = setTimeout(() => {
+    if (!open.value || window.getSelection()?.toString().trim() !== text.value) readSelection();
+  }, 450);
+}
 function onKeyUp(e: KeyboardEvent) {
   if (e.key === 'Escape') { close(); return; }
   if (e.shiftKey || e.key === 'Shift') setTimeout(readSelection, 10);
@@ -200,29 +212,76 @@ function onPointerDown(e: Event) {
   if (open.value && box.value && !box.value.contains(e.target as Node)) close();
 }
 function onScroll() {
-  if (!open.value || expanded.value || !anchorRect) return;
-  // Every scroll on the page arrives here, a chat or a console scrolling by itself included: the
-  // box closes only when the highlighted text itself has moved.
-  const now = anchorRange?.getBoundingClientRect();
-  if (now && Math.abs(now.top - anchorRect.top) < 4 && Math.abs(now.left - anchorRect.left) < 4) return;
-  close();
+  // Every scroll on the page arrives here, a console scrolling by itself included. The box goes
+  // with its text, and closes once that text is off the screen.
+  const now = open.value ? anchorRange?.getBoundingClientRect() : null;
+  if (!now || !anchorRect || (!now.width && !now.height)) return;
+  if (now.bottom < 0 || now.top > window.innerHeight) { close(); return; }
+  if (now.top !== anchorRect.top || now.left !== anchorRect.left) { anchorRect = now; place(); }
+}
+
+const engine = () => import('@/utils/translate/engine');
+const AI_WAIT_MS = 15000;
+
+function askAi(value: string, to: string): Promise<SelectionTranslation> {
+  return Promise.race([
+    selectionTranslateService.translate(value, to, context),
+    new Promise<never>((_, no) => { if (!IS_DESKTOP) setTimeout(() => no(new Error('slow')), AI_WAIT_MS); }),
+  ]);
 }
 
 async function translate() {
-  expanded.value = true;
-  error.value = '';
-  if (!native.value) { needsProfile.value = true; place(); return; }
-  loading.value = true;
   const mine = ++seq;
+  const value = text.value;
+  const to = target.value;
+  const from = guessLanguage(value, 'en');
+  const word = isTerm(value);
+  const here = () => mine === seq && open.value;
+  result.value = null;
+  error.value = '';
+  percent.value = 0;
+  loading.value = true;
+  // The offline answer never replaces the AI's.
+  let best = 0;
+  const show = (rank: number, out: SelectionTranslation) => {
+    if (!here() || rank <= best) return;
+    best = rank;
+    result.value = out;
+    loading.value = false;
+    place();
+  };
+  const plain = (translation: string): SelectionTranslation => ({
+    translation, mode: word ? 'word' : 'passage', source_language: from, target: to, via: 'device',
+  });
+  const known = from === 'en' && word ? term(value, to) : '';
+  if (known) show(2, plain(known));
+
+  const device = (async () => {
+    const e = await engine();
+    if (!e.route(from, to).length) throw new Error('not on this device');
+    const tick = setInterval(() => { if (here()) percent.value = Math.min(99, e.progress(from, to)); }, 300);
+    try { show(1, plain(await e.translateHere(value, from, to))); } finally { clearInterval(tick); }
+  })();
+  device.catch(() => { /* handled below */ });
+  const ready = await engine().then((e) => e.isReady(from, to), () => false);
+  // A drag that goes on selects again at once: only the last selection reaches the AI.
+  await new Promise((r) => setTimeout(r, 200));
+  if (!here()) { device.catch(() => { /* closed */ }); return; }
+  const ai = async () => show(3, await askAi(value, to));
+  const jobs = IS_DESKTOP
+    ? [device.catch(() => (known ? undefined : ai()))]
+    : [device, ...(!ready || word || hasCode(value) ? [ai()] : [])];
+  await Promise.allSettled(jobs);
+  if (!here()) return;
+  loading.value = false;
+  if (!result.value) error.value = t('Translation is unavailable right now. Please try again.');
   place();
-  try {
-    const out = await selectionTranslateService.translate(text.value, native.value, context);
-    if (mine === seq) result.value = out;
-  } catch {
-    if (mine === seq) error.value = t('Translation is unavailable right now. Please try again.');
-  } finally {
-    if (mine === seq) { loading.value = false; place(); }
-  }
+}
+
+function pick(e: Event) {
+  picked.value = (e.target as HTMLSelectElement).value;
+  try { localStorage.setItem(PICKED, picked.value); } catch { /* private mode */ }
+  translate();
 }
 
 function stopSpeech() {
@@ -280,25 +339,32 @@ async function copy() {
 
 function close() {
   open.value = false;
-  expanded.value = false;
+  seq++;
+  loading.value = false;
   stopSpeech();
 }
 
 onMounted(() => {
-  document.addEventListener('mouseup', onPointerUp);
-  document.addEventListener('touchend', onPointerUp);
+  document.addEventListener('mouseup', onPointerUp, true);
+  document.addEventListener('touchend', onPointerUp, true);
+  if (TOUCH) document.addEventListener('selectionchange', onSelectionChange);
   document.addEventListener('keyup', onKeyUp);
   document.addEventListener('mousedown', onPointerDown, true);
   window.addEventListener('scroll', onScroll, true);
   window.addEventListener('resize', close);
+  // The desktop app works without internet later: the reader's language is fetched while there is some.
+  if (IS_DESKTOP) keepTimer = setTimeout(() => engine().then((e) => e.keep('en', target.value)).catch(() => { /* next start */ }), 45000);
 });
 onBeforeUnmount(() => {
-  document.removeEventListener('mouseup', onPointerUp);
-  document.removeEventListener('touchend', onPointerUp);
+  document.removeEventListener('mouseup', onPointerUp, true);
+  document.removeEventListener('touchend', onPointerUp, true);
+  document.removeEventListener('selectionchange', onSelectionChange);
+  clearTimeout(still);
   document.removeEventListener('keyup', onKeyUp);
   document.removeEventListener('mousedown', onPointerDown, true);
   window.removeEventListener('scroll', onScroll, true);
   window.removeEventListener('resize', close);
+  clearTimeout(keepTimer);
   stopSpeech();
 });
 </script>
@@ -307,7 +373,7 @@ onBeforeUnmount(() => {
 .sfs-sel {
   position: fixed;
   z-index: 2147483600;
-  max-width: min(380px, calc(100vw - 16px));
+  width: min(380px, calc(100vw - 16px));
   background: var(--sfs-paper, #ffffff);
   color: var(--sfs-on-paper, #1f2937);
   border: 1px solid rgb(var(--sfs-line-rgb, 0 0 0) / 0.18);
@@ -317,7 +383,6 @@ onBeforeUnmount(() => {
   line-height: 1.45;
   direction: ltr;
 }
-.sfs-sel.is-expanded { width: min(380px, calc(100vw - 16px)); }
 .sfs-sel__bar { display: flex; align-items: center; gap: 4px; padding: 4px; }
 .sfs-sel__btn {
   display: inline-flex; align-items: center; gap: 6px;
@@ -331,12 +396,14 @@ onBeforeUnmount(() => {
   width: 18px; height: 18px; fill: none; stroke: currentColor;
   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
-.sfs-sel__btn--main {
-  background: var(--sfs-accent, #4f46e5); color: var(--sfs-on-accent, #ffffff); font-weight: 600;
+.sfs-sel__lang { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding-inline-start: 8px; font-weight: 600; }
+.sfs-sel__lang svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sfs-sel__select {
+  min-width: 0; max-width: 9.5rem; min-height: 34px; padding: 4px 8px; cursor: pointer; font: inherit;
+  border: 1px solid rgb(0 0 0 / 0.18); border-radius: 8px;
+  background: var(--sfs-accent, #4f46e5); color: var(--sfs-on-accent, #ffffff);
 }
-.sfs-sel__btn--main:hover { background: var(--sfs-accent, #4f46e5); filter: brightness(1.08); }
-.sfs-sel__btn--main:disabled { opacity: 0.75; cursor: progress; }
-.sfs-sel__to { font-weight: 400; opacity: 0.9; }
+.sfs-sel__select option { background: #ffffff; color: #1f2937; }
 .sfs-sel__x { margin-inline-start: auto; font-size: 1.2rem; padding: 4px 8px; }
 .sfs-sel__panel {
   border-top: 1px solid rgb(var(--sfs-line-rgb, 0 0 0) / 0.12);
@@ -351,6 +418,5 @@ onBeforeUnmount(() => {
 .sfs-sel__from { margin-inline-start: auto; font-size: 0.78rem; opacity: 0.75; }
 .sfs-sel__msg { margin: 0; }
 .sfs-sel__msg--err { color: var(--sfs-danger-on-paper, #b91c1c); }
-.sfs-sel__link { display: inline-block; margin-top: 6px; color: var(--sfs-accent-on-paper, #4338ca); font-weight: 600; }
 @media (pointer: coarse) { .sfs-sel__btn { min-height: max(2.75rem, 44px); } }
 </style>
