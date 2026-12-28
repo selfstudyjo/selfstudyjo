@@ -1,0 +1,1 @@
+import{n as e,t}from"./languages.service-BNPmNRhf.js";export{e as languagesService};
