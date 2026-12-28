@@ -28,7 +28,7 @@
  */
 import { Gfx, W, H, ease, withAlpha, fit, type Frame } from './explainers';
 import type { Story, StoryBeat } from './story';
-import { current, during, marksIn, spokenSeconds, warp } from './timing';
+import { current, during, enter, focus, marksIn, spokenSeconds, warp } from './timing';
 
 export const FILM_KINDS = ['chat', 'flow', 'loop', 'stack', 'tokens', 'gate', 'compare', 'bars', 'code', 'term', 'tree', 'events', 'points', 'big'] as const;
 export type FilmKind = typeof FILM_KINDS[number];
@@ -77,11 +77,13 @@ function box(g: Gfx, label: string, x: number, y: number, w: number, h: number, 
 }
 const hue = (g: Gfx, i: number) => [g.c.a1, g.c.a3, g.c.a2, g.c.good][i % 4]!;
 
-type Draw = (g: Gfx, a: string, k: number, t: number) => void;
+/** `said(i)`: how far the i-th named thing has entered, for the kinds whose items are not in one row;
+ *  `seen(i)`: how visible it still is - an item the voice has left is faint. */
+type Draw = (g: Gfx, a: string, k: number, t: number, said?: (i: number) => number, seen?: (i: number) => number) => void;
 
 /** Exported for the check: each kind draws without throwing. */
 export const DRAW: Record<FilmKind, Draw> = {
-    chat(g, a, k, t) {
+    chat(g, a, k, t, _said, seen) {
         const rows = cut(a, ';').map(r => { const m = r.match(/^(\w+)\s*:\s*(.*)$/); return { who: (m?.[1] || 'user').toLowerCase(), text: m?.[2] || r }; }).slice(0, 5);
         // Fewer messages, larger words: a two-line chat must be readable on a phone.
         const fs = rows.length <= 2 ? 25 : rows.length === 3 ? 22 : 19, lh = fs + 7, room = 640;
@@ -93,7 +95,7 @@ export const DRAW: Record<FilmKind, Draw> = {
             const lines = wrap(g, r.text, room - 44, fs, 600, tool).slice(0, 3);
             const w = Math.min(room, Math.max(...lines.map(l => { g.ctx.font = `600 ${fs}px ${tool ? MONO : 'system-ui'}`; return g.ctx.measureText(l).width; })) + 44);
             const x = mine ? W - 90 - w : 90;
-            g.alpha(p, () => {
+            g.alpha(p * (seen?.(i) ?? 1), () => {
                 g.rr(x, y + (1 - p) * 16, w, heights[i]!, 14);
                 g.fillStroke(tool ? g.c.screen : withAlpha(mine ? g.c.a1 : g.c.a3, 0.2), tool ? g.c.bodyEdge : mine ? g.c.a1 : g.c.a3, 1.8);
                 lines.forEach((l, j) => g.text(l, x + 20, y + 11 + lh / 2 + j * lh, { size: fs, align: 'left', mono: tool, color: tool ? '#e2e8f0' : undefined }));
@@ -115,17 +117,16 @@ export const DRAW: Record<FilmKind, Draw> = {
         g.glow(px, y + 74, 26, g.c.a1, 0.8);
         g.ctx.fillStyle = g.c.a1; g.ctx.beginPath(); g.ctx.arc(px, y + 74, 9, 0, 7); g.ctx.fill();
     },
-    loop(g, a, k, t) {
+    loop(g, a, k) {
         const [ring, centre] = [a.split('@')[0]!, a.split('@')[1]?.trim() || ''];
         const n = cut(ring, '>').slice(0, 6), R = 138, cx = W / 2, cy = 236;
-        const at = (k * 1.6 * n.length) % n.length;
+        const at = (k * n.length) % n.length;      // it stands on a step while that step is explained
         g.ctx.strokeStyle = g.c.line; g.ctx.lineWidth = 4; g.ctx.beginPath(); g.ctx.ellipse(cx, cy, R * 2.1, R, 0, 0, 7); g.ctx.stroke();
         const pos = (i: number) => { const u = (i / n.length) * Math.PI * 2 - Math.PI / 2; return [cx + Math.cos(u) * R * 2.1, cy + Math.sin(u) * R] as const; };
         for (let j = 0; j < 14; j += 1) { const [x, y] = pos(at - j * 0.05); g.ctx.globalAlpha = 1 - j / 14; g.ctx.fillStyle = g.c.a2; g.ctx.beginPath(); g.ctx.arc(x, y, 10 - j * 0.5, 0, 7); g.ctx.fill(); }
         g.ctx.globalAlpha = 1;
         n.forEach((label, i) => { const [x, y] = pos(i); const d = Math.min(Math.abs(at - i), n.length - Math.abs(at - i)); box(g, label, x, y, 178, 62, hue(g, i), 0.25 + 0.75 * clamp(1 - d), 17); });
         if (centre) wrap(g, centre, 300, 20).slice(0, 3).forEach((l, i, all) => g.text(l, cx, cy + (i - (all.length - 1) / 2) * 26, { size: 20, weight: 800, color: g.c.soft }));
-        void t;
     },
     stack(g, a, k) {
         const [body, name] = [a.split('@')[0]!, a.split('@')[1]?.trim() || ''];
@@ -189,21 +190,23 @@ export const DRAW: Record<FilmKind, Draw> = {
         g.glow(px, y - 88, 26, stop && at >= end - 0.02 ? g.c.bad : g.c.a1, 0.8);
         g.ctx.fillStyle = stop && at >= end - 0.02 ? g.c.bad : g.c.a1; g.ctx.beginPath(); g.ctx.arc(px, y - 88, 10, 0, 7); g.ctx.fill();
     },
-    compare(g, a, k) {
+    compare(g, a, k, _t, said, seen) {
+        let item = 0;
         const cards = cut(a, '/').slice(0, 3).map(c => ({ title: c.split(':')[0]!.trim(), rows: cut(c.slice(c.indexOf(':') + 1), ',').slice(0, 5) }));
         const w = (W - 80 - 24 * (cards.length - 1)) / cards.length;
         const most = Math.max(...cards.map(c => c.rows.length)), fs = (most <= 2 ? 25 : most === 3 ? 23 : 20) - (cards.length > 2 ? 3 : 0);
         const step = Math.min(84, 246 / most), top = 148 + step / 2 + (246 - most * step) / 2;
         cards.forEach((c, i) => {
-            const p = part(k, i, cards.length, 0.6), x = 40 + i * (w + 24), col = hue(g, i);
+            const own = item; item += 1 + c.rows.length;
+            const p = said ? said(own) : part(k, i, cards.length, 0.6), x = 40 + i * (w + 24), col = hue(g, i);
             g.alpha(p, () => {
                 g.rr(x, 84 + (1 - p) * 20, w, 320, 16); g.fillStroke(withAlpha(col, 0.1), col, 2.5);
                 g.rr(x, 84 + (1 - p) * 20, w, 54, 16); g.fillStroke(withAlpha(col, 0.35), '', 0);
                 g.text(fit(c.title, 26), x + w / 2, 112 + (1 - p) * 20, { size: 21, weight: 800 });
             });
             c.rows.forEach((r, j) => {
-                const q = clamp((k - 0.15 - (i * c.rows.length + j) * (0.6 / (cards.length * 5))) * 9);
-                g.alpha(q, () => { g.ctx.fillStyle = col; g.ctx.beginPath(); g.ctx.arc(x + 24, top + j * step, 6, 0, 7); g.ctx.fill();
+                const q = said ? said(own + 1 + j) : clamp((k - 0.15 - (i * c.rows.length + j) * (0.6 / (cards.length * 5))) * 9);
+                g.alpha(q * (seen?.(own + 1 + j) ?? 1), () => { g.ctx.fillStyle = col; g.ctx.beginPath(); g.ctx.arc(x + 24, top + j * step, 6, 0, 7); g.ctx.fill();
                     wrap(g, r, w - 62, fs).slice(0, most <= 2 ? 3 : 2).forEach((l, m, all) => g.text(l, x + 42, top + j * step + (m - (all.length - 1) / 2) * (fs + 3), { size: fs, align: 'left' })); });
             });
         });
@@ -223,11 +226,11 @@ export const DRAW: Record<FilmKind, Draw> = {
     },
     code(g, a, k, t) { screen(g, a, k, t, false); },
     term(g, a, k, t) { screen(g, a, k, t, true); },
-    tree(g, a, k, t) {
+    tree(g, a, k, t, said) {
         const root = a.split('>')[0]!.trim(), leaves = cut(a.slice(a.indexOf('>') + 1), ',').slice(0, 4);
-        const gap = (W - 60) / leaves.length, reports = /coordinator|session|agent/i.test(root), back = reports && k > 0.55;
+        const gap = (W - 60) / leaves.length, reports = /coordinator|session|agent/i.test(root), all = !said || said(leaves.length - 1) >= 1, back = reports && k > 0.55 && all;
         leaves.forEach((l, i) => {
-            const x = 30 + gap * (i + 0.5), p = part(k, i, leaves.length, 0.4);
+            const x = 30 + gap * (i + 0.5), p = said ? said(i) : part(k, i, leaves.length, 0.4);
             if (back) g.arrow(x, 300, W / 2 + (x - W / 2) * 0.35, 166, g.c.good, ease(clamp((k - 0.55 - i * 0.06) * 4)), t, 3);
             else g.arrow(W / 2 + (x - W / 2) * 0.35, 166, x, 300, g.c.a1, p, t, 3);
             box(g, l, x, 340, Math.min(220, gap - 26), 74, hue(g, i + 1), p, 17);
@@ -245,14 +248,14 @@ export const DRAW: Record<FilmKind, Draw> = {
                 wrap(g, label.replace(/_/g, '_ '), 170, 16, 700).slice(0, 3).forEach((l, j) => g.text(l.replace(/_ /g, '_'), Math.min(W - 86, Math.max(86, x)), y + (up ? -64 - j * 20 : 64 + j * 20), { size: 16, weight: 700 })); });
         });
     },
-    points(g, a, k) {
+    points(g, a, k, _t, _said, seen) {
         // Numbered cards that arrive one by one and fill the picture.
         const n = cut(a, ';').slice(0, 6), cols = n.length <= 3 ? n.length : n.length === 4 ? 2 : 3, rows = Math.ceil(n.length / cols);
         const w = Math.min(420, (W - 80 - 24 * (cols - 1)) / cols), h = rows === 1 ? 190 : 140, y0 = 72 + (350 - rows * h - (rows - 1) * 22) / 2;
         n.forEach((r, i) => {
             const row = Math.floor(i / cols), inRow = Math.min(cols, n.length - row * cols), p = part(k, i, n.length), c = hue(g, i);
             const x = W / 2 + ((i % cols) - (inRow - 1) / 2) * (w + 24), y = y0 + row * (h + 22) + h / 2 + (1 - p) * 18;
-            g.alpha(p, () => {
+            g.alpha(p * (seen?.(i) ?? 1), () => {
                 g.rr(x - w / 2, y - h / 2, w, h, 16); g.fillStroke(withAlpha(c, 0.13), c, 2.5);
                 g.ctx.fillStyle = c; g.ctx.beginPath(); g.ctx.arc(x, y - h / 2 + 32, 19, 0, 7); g.ctx.fill();
                 g.text(String(i + 1), x, y - h / 2 + 33, { size: 20, weight: 800, color: g.c.bg2 });
@@ -300,6 +303,9 @@ function labelsOf(s: FilmScene): string[] {
         case 'chat': return cut(a, ';').slice(0, 5).map((x) => x.replace(/^\w+\s*:\s*/, ''));
         case 'stack': return cut(a.split('@')[0]!.split('/')[0]!, ',').slice(0, 7).map(bare);
         case 'bars': return cut(a.split('@')[0]!, ',').slice(0, 6).map(bare);
+        case 'loop': return cut(a.split('@')[0]!, '>').slice(0, 6);
+        case 'compare': return cut(a, '/').slice(0, 3).flatMap((c) => [c.split(':')[0]!.trim(), ...cut(c.slice(c.indexOf(':') + 1), ',').slice(0, 5)]);
+        case 'tree': return cut(a.slice(a.indexOf('>') + 1), ',').slice(0, 4);
         default: return [];
     }
 }
@@ -308,7 +314,8 @@ function labelsOf(s: FilmScene): string[] {
 function paced(s: FilmScene, k: number, marks: number[]): number {
     const n = marks.length;
     if (s.kind === 'code' || s.kind === 'term') return k * 0.78;
-    if (n < 2) return k;
+    if (n < 2 || s.kind === 'compare' || s.kind === 'tree') return k;
+    if (s.kind === 'loop') { const i = current(k, marks); return k >= 0.999 ? 1 : (i + Math.max(0, during(k, marks, i) * 1.6 - 0.6)) / n; }
     if (s.kind === 'flow' || s.kind === 'events' || s.kind === 'gate') {      // a pointer that travels: it is AT item i when i is said
         const last = s.kind === 'gate' ? Math.min(Number(s.args.split('!')[1]) || n - 1, n - 1) : n - 1, i = Math.min(last, current(k, marks));
         const at = i >= last ? last : i + Math.max(0, during(k, marks, i) * 1.6 - 0.6);
@@ -331,7 +338,8 @@ export function buildFilm(title: string, text: string): Story | null {
             g.rr(24, 18, W - 48, 34, 10); g.fillStroke(withAlpha(g.c.a1, 0.12), withAlpha(g.c.a1, 0.4), 1.5);
             g.text(fit(title, 80), W / 2, 36, { size: 16, weight: 800 });
             g.ctx.fillStyle = g.c.a1; g.ctx.fillRect(24, H - 8, (W - 48) * ((f.beat + clamp(f.k)) / scenes.length), 4);
-            DRAW[s.kind](g, s.args, clamp(paced(s, clamp(f.k), marks[f.beat]!)), f.t);
+            const m = marks[f.beat]!;
+            DRAW[s.kind](g, s.args, clamp(paced(s, clamp(f.k), m)), f.t, m.length ? (i) => enter(clamp(f.k), m, i) : undefined, m.length > 1 ? (i) => focus(clamp(f.k), m, i) : undefined);
         },
     };
 }

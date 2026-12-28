@@ -30,21 +30,15 @@
  * nobody can use in an office.
  *
  * ============================================================
- * PAUSE RESTARTS THE CURRENT PASSAGE, AND THAT IS DELIBERATE
+ * PAUSE KEEPS THE EXACT PLACE
  * ============================================================
  *
- * There are two playback mechanisms here and only one of them can pause. Web
- * Audio has no pause and no seek on a `BufferSource`; `speechSynthesis` has
- * `pause()` and `resume()` -- and this module is already USING that pair, nine
- * seconds apart, as the documented workaround for Chrome cutting a long
- * utterance off at ~15 seconds. A user pause layered on top of that keepalive
- * is a race whose loser resumes speech the reader asked to stop.
- *
- * So pause means "stop the audio, remember the passage" and resume means "say
- * that passage again from its start". A passage is ~360 characters, i.e. about
- * twenty seconds, so the worst case is re-hearing one short paragraph -- and it
- * behaves identically on both routes, which an exact-pause-here-and-restart-
- * there hybrid would not. Stop is always available and always exact.
+ * The place is a CHARACTER of the passage (`position()`, from `utils/speechClock.ts`),
+ * because that is the one unit both engines share. Neither engine is really paused: a
+ * `BufferSource` has no pause, and `speechSynthesis.pause()` is unreliable and already used
+ * as Chrome's keep-alive. The sound is stopped and the place is kept; Play starts the clip at
+ * that sample, or gives the device voice the rest of the sentence from the word it was on.
+ * It used to say the whole passage again, up to twenty seconds of it.
  */
 
 import { computed, ref } from 'vue';
@@ -57,6 +51,7 @@ import {
     serverVoicesFor, type ServerVoices,
 } from '@/utils/roomSpeech';
 import { createSpeechAudio } from '@/utils/speechAudio';
+import { atWeight, spokenPieces, timeline, weigh, wordEnd, wordStart, type Timeline } from '@/utils/speechClock';
 import { shapeRatio } from '@/components/newscast/voiceShaper';
 import { platformCaster } from '@/services/platformVoices.service';
 import { serverRatio, utteranceTune, type VoiceCaster } from '@/utils/platformVoices';
@@ -87,34 +82,41 @@ let plan: ReadingPlan | null = null;
  *
  * A picture that follows the voice needs three facts the state above cannot give:
  * which passage is being HEARD (`index` moves while its audio is still being fetched),
- * how far into it the voice is, and when it has finished. `voiced` changes at the
- * moment sound starts and `progress()` is read once per frame. The server route is
- * exact (the audio clock); a device voice reports each word (`onboundary`), and one
- * that does not is paced by how fast it spoke the passages before.
+ * where in its text the voice is, and when it has finished. `voiced` changes at the
+ * moment sound starts and `position()` is read once per frame. How the place is found is
+ * in `utils/speechClock.ts`.
  * ------------------------------------------------------------------ */
 /** The passage whose sound has started, or -1. */
 const voiced = ref(-1);
-let heard = 0;                       // 0..1 of the voiced passage, never moves back
-let onDevice: { len: number; began: number; at: number; when: number; pace: number } | null = null;
-/** Characters a millisecond, learned per voice from passages already spoken. */
-const paces = new Map<string, number>();
+let place = 0;                               // the last known character of the voiced passage
+let live: (() => number) | null = null;      // reads it while there is sound
+let pending = 0;                             // where the passage being prepared will begin
+let over = false;                            // the passage was said to its end: only its rest is left
+let hold: { at: number; char: number } | null = null;   // where a pause left off
+/** Weight a millisecond (speechClock.weigh), learned per voice from sentences already spoken. */
+const PACES = 'sfs-voice-pace';
+const paces = new Map<string, number>((() => { try { const x = JSON.parse(localStorage.getItem(PACES) || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } })());
+function learnPace(key: string, value: number): void {
+    const old = paces.get(key);
+    paces.set(key, old ? old * 0.6 + value * 0.4 : value);      // one odd sentence must not set the pace of the next
+    try { localStorage.setItem(PACES, JSON.stringify([...paces].slice(-12))); } catch { /* private mode */ }
+}
+/** Voices that report their words. */
+const reports = new Set<string>();
 /** Awaited after each passage: the player lets its picture finish and rest. */
 let between: ((index: number) => Promise<void> | void) | null = null;
 
-function began(at: number): void { heard = 0; onDevice = null; voiced.value = at; }
+const lengthOf = (i: number) => plan?.passages[i]?.text.length || 1;
+function began(at: number, char: number, read: (() => number) | null): void { place = char; live = read; over = false; voiced.value = at; }
 
-function progress(): number {
+/** The character the voice is on, in the passage `voiced`. */
+function position(): number {
     if (voiced.value < 0) return 0;
-    let p = heard;
-    if (onDevice) {
-        const d = onDevice;
-        // between two reported words, carry on at the voice's own pace, but never far past them
-        const ahead = d.at + (performance.now() - d.when) * d.pace;
-        p = Math.min(0.985, Math.min(ahead, d.at > 0 ? d.at + 14 : ahead) / d.len);
-    } else if (state.value === 'playing') p = audio.progress();
-    if (p > heard) heard = p;
-    return heard;
+    if (live) place = Math.max(0, Math.min(lengthOf(voiced.value), live()));
+    return place;
 }
+/** The same as 0..1 of the passage. */
+const progress = (): number => (voiced.value < 0 ? 0 : position() / lengthOf(voiced.value));
 
 /**
  * Bumped by every stop, pause and new read.
@@ -165,7 +167,7 @@ const voices = ref<VoiceLike[]>([]);
  * answers, and the platform route carries the read.
  */
 let capabilities: SpeechCapabilities | null = null;
-let probed = false;
+let probing: Promise<void> | null = null;
 
 /**
  * THE NARRATOR IS FEMALE, and that is a practical decision rather than a
@@ -221,14 +223,10 @@ function loadVoices(): void {
  */
 async function probe(languages: ReaderLang[]): Promise<void> {
     loadVoices();
-    if (probed) return;
     if (languages.every(lang => deviceCanSpeak(voices.value, lang))) return;
-    probed = true;
-    try {
-        capabilities = await newsService.speechCapabilities();
-    } catch {
-        capabilities = null;
-    }
+    // one request, awaited by everybody: a pause pressed while it runs must not lose its answer
+    probing ||= newsService.speechCapabilities().then(c => { capabilities = c; }, () => { capabilities = null; });
+    await probing;
 }
 
 function serverFor(lang: ReaderLang): ServerVoices {
@@ -295,7 +293,7 @@ function clearTimers(): void {
 
 function cancelSpeech(): void {
     clearTimers();
-    onDevice = null;
+    position(); live = null;
     audio.stop();
     speakingNow = null;
     cancelledAt = Date.now();
@@ -303,110 +301,111 @@ function cancelSpeech(): void {
 }
 
 /**
- * Say one passage through `speechSynthesis`. Resolves when it has finished.
+ * Say one passage through `speechSynthesis`, from character `from`. Resolves when it has
+ * finished: true if it was heard. Never rejects.
  *
- * Never rejects. The caller is a loop over a document, and a rejection there
- * would leave the bar stuck on passage four of forty with no way forward.
+ * SENTENCE BY SENTENCE. Each sentence is an utterance of its own, so its start is an event
+ * the engine reports, whatever else it does not; and none is long enough for Chrome to cut.
  */
-function sayOnDevice(passage: Passage, mine: number, at: number): Promise<void> {
-    const locale = getLocale(passage.lang);
-    const plan = planSpeech(voices.value, passage.lang, NARRATOR, 0,
-                            serverFor(passage.lang), audio.capable);
-    voiceNote.value = describeSpeech(plan, locale.name);
+async function sayOnDevice(passage: Passage, mine: number, at: number, from: number): Promise<boolean> {
+    const plan = planSpeech(voices.value, passage.lang, NARRATOR, 0, serverFor(passage.lang), audio.capable);
+    voiceNote.value = describeSpeech(plan, getLocale(passage.lang).name);
+    let heard = false;
+    for (const piece of spokenPieces(passage.text, wordStart(passage.text, from))) {
+        let said = await utter(piece, passage, plan, mine, at, 0);
+        if (mine !== turn) return true;
+        if (!said) { said = await utter(piece, passage, plan, mine, at, 1); if (mine !== turn) return true; }   // Chrome drops one now and then
+        if (!said) return heard;
+        heard = true;
+    }
+    return true;
+}
 
-    return new Promise<void>(resolve => {
-        // EVERY binding this closure reads is declared before the closure is.
-        // A `const` read from a function defined above it is a temporal dead
-        // zone error, and inside a swallowed catch it is a promise that never
-        // settles -- which is what took the Job Interview room down and is why
-        // that file, this one and `AssistantDock` all order declarations first.
-        let settled = false;
-        // THIS utterance's own timers. A cancelled utterance reports its end a moment
-        // LATER, when the next one is already speaking: clearing the shared timers then
-        // left the new one with no watchdog, and pressing Play after Pause went silent.
-        let mineAlive: ReturnType<typeof setInterval> | null = null;
-        let mineDog: ReturnType<typeof setTimeout> | null = null;
-        const finish = () => {
+/** One sentence. False when the engine never started it. */
+function utter(piece: { at: number; text: string }, passage: Passage, plan: ReturnType<typeof planSpeech>, mine: number, at: number, attempt: number): Promise<boolean> {
+    return new Promise<boolean>(resolve => {
+        // Every binding a closure reads is declared before the closure (a `const` read
+        // before its line is an error, and in a callback it is a promise that never settles).
+        const key = `${plan.voice?.name || plan.lang}|${rate.value}`, weights = weigh(piece.text), total = Math.max(1, weights[weights.length - 1]!);
+        const budget = estimateDurationMs(piece.text, passage.lang, rate.value), remote = !!plan.voice && (plan.voice as unknown as SpeechSynthesisVoice).localService === false;
+        // THIS utterance's own timers: a cancelled one reports its end later, when the next is
+        // already speaking, and must not take that one's watchdog with it.
+        let settled = false, started = 0, mineAlive: ReturnType<typeof setInterval> | null = null, mineDog: ReturnType<typeof setTimeout> | null = null;
+        let word = -1, when = 0;      // the word last reported, and when
+        const finish = (said: boolean) => {
             if (settled) return;
             settled = true;
             if (mineAlive) clearInterval(mineAlive);
             if (mineDog) clearTimeout(mineDog);
             if (keepAlive === mineAlive) keepAlive = null;
             if (watchdog === mineDog) watchdog = null;
-            resolve();
+            resolve(said);
         };
-
-        const voiceKey = () => `${plan.voice?.name || plan.lang}|${rate.value}`;
-        let started = 0;
+        const where = () => {
+            const pace = paces.get(key) || total / Math.max(300, budget), now = performance.now();
+            if (word >= 0) return piece.at + Math.min(wordEnd(piece.text, word), atWeight(weights, weights[word]! + (now - when) * pace));
+            const guess = atWeight(weights, (now - started) * pace);
+            // a voice that reports its words is on the first one until it says otherwise
+            return piece.at + Math.min(reports.has(key) ? wordEnd(piece.text, 0) : piece.text.length * 0.98, guess);
+        };
         const start = () => {
             if (started || mine !== turn || settled) return;
             started = performance.now();
-            began(at);
-            const guess = Math.max(1, passage.text.length) / Math.max(400, estimateDurationMs(passage.text, passage.lang, rate.value));
-            onDevice = { len: Math.max(1, passage.text.length), began: started, at: 0, when: started, pace: paces.get(voiceKey()) || guess };
+            began(at, piece.at, where);
+            if (mineDog) clearTimeout(mineDog);
+            // `onend` sometimes never comes: move on rather than stand still for ever
+            mineDog = watchdog = setTimeout(() => finish(true), Math.max(5000, budget * 1.8 + 4000));
         };
 
         let utterance: SpeechSynthesisUtterance;
-        try {
-            utterance = new SpeechSynthesisUtterance(passage.text);
-        } catch {
-            finish();
-            return;
-        }
+        try { utterance = new SpeechSynthesisUtterance(piece.text); } catch { finish(false); return; }
         utterance.lang = plan.lang;
         utterance.pitch = plan.pitch;
         utterance.rate = rate.value;
         { const tune = utteranceTune(utterance.pitch, utterance.rate, narratorVoice()); utterance.pitch = tune.pitch; utterance.rate = tune.rate; }
-        // Left UNSET on the platform route deliberately: an explicitly assigned
-        // `utterance.voice` OVERRIDES `utterance.lang`, so leaving it null is
-        // what lets the platform match on the language itself and often reach
-        // an OS voice `getVoices()` never listed at all.
+        // Left UNSET on the platform route: an assigned `voice` OVERRIDES `lang`, so leaving it
+        // is what lets the platform reach an OS voice `getVoices()` never listed.
         if (plan.voice) utterance.voice = plan.voice as unknown as SpeechSynthesisVoice;
         utterance.onstart = start;
         utterance.onboundary = (e: SpeechSynthesisEvent) => {
             start();
-            if (!onDevice || mine !== turn || !(e.charIndex > 0)) return;
-            const now = performance.now();
-            onDevice.at = e.charIndex; onDevice.when = now;
-            if (e.charIndex > 25) onDevice.pace = e.charIndex / Math.max(1, now - onDevice.began);
+            if (mine !== turn || settled || (e.name && e.name !== 'word')) return;
+            reports.add(key);
+            word = Math.max(0, Math.min(piece.text.length, e.charIndex || 0)); when = performance.now();
         };
         utterance.onend = () => {
             // a real ending teaches the pace of this voice; a cancelled one does not
             const took = performance.now() - started;
-            if (started && mine === turn && passage.text.length > 30 && took > 700) paces.set(voiceKey(), passage.text.length / took);
-            finish();
+            if (started && !settled && mine === turn && piece.text.length > 20 && took > 600) learnPace(key, total / Math.max(300, took - 250));
+            finish(started > 0);
         };
-        utterance.onerror = finish;
+        utterance.onerror = (e: SpeechSynthesisErrorEvent) => {
+            // somebody else silenced the engine: that is a pause, not a sentence to skip
+            if (!settled && mine === turn && started && /interrupted|canceled/.test(e.error || '')) { pause(); finish(true); return; }
+            finish(started > 0 && e.error !== 'synthesis-failed');
+        };
 
-        // Chrome stops speaking after ~15 seconds and `onend` frequently never
-        // arrives, so a long passage is both cut off AND leaves this promise
-        // pending for ever -- a reader stuck mid-document with the bar saying
-        // it is still playing. The pause/resume pair is the documented
-        // workaround; the watchdog is sized to the text because "should" is not
-        // a guarantee and the cost of being wrong is a dead reader.
-        mineAlive = keepAlive = setInterval(() => {
-            try {
-                window.speechSynthesis.pause();
-                window.speechSynthesis.resume();
-            } catch {
-                /* the engine went away; the watchdog will move us on */
-            }
+        // Chrome stops its online voices after ~15 seconds unless they are paused and resumed
+        if (remote) mineAlive = keepAlive = setInterval(() => {
+            try { window.speechSynthesis.pause(); window.speechSynthesis.resume(); } catch { /* the watchdog moves us on */ }
         }, 9000);
 
-        const budget = estimateDurationMs(passage.text, passage.lang, rate.value);
-        mineDog = watchdog = setTimeout(finish, Math.max(8000, budget * 2 + 6000));
-
         const speak = () => {
-            if (mine !== turn) { finish(); return; }
+            if (mine !== turn) { finish(true); return; }
             try {
                 speakingNow = utterance;
                 // an engine left paused accepts speak() and says nothing
                 window.speechSynthesis.resume();
                 window.speechSynthesis.speak(utterance);
-                setTimeout(start, 1500);   // an engine that never reports its start
-            } catch {
-                finish();
-            }
+            } catch { finish(false); return; }
+            // NOT started on a guess: a picture that moves with no sound is out of step from its
+            // first second. An engine that has not begun is asked once more, then given up on.
+            mineDog = watchdog = setTimeout(() => {
+                if (started || settled) return;
+                settled = true; cancelledAt = Date.now();
+                try { window.speechSynthesis.cancel(); } catch { /* gone */ }
+                resolve(false);
+            }, (remote ? 7000 : 3500) + attempt * 3000);
         };
         const since = Date.now() - cancelledAt;
         if (since < 120) setTimeout(speak, 120 - since); else speak();
@@ -421,7 +420,7 @@ function sayOnDevice(passage: Passage, mine: number, at: number): Promise<void> 
  * abandon the document -- and a partly-read section is the failure this whole
  * feature exists to avoid.
  */
-async function sayOnServer(passage: Passage, mine: number, at: number): Promise<boolean> {
+async function sayOnServer(passage: Passage, mine: number, at: number, from: number): Promise<boolean> {
     const locale = getLocale(passage.lang);
     const server = serverFor(passage.lang);
     const spoken = planSpeech(voices.value, passage.lang, NARRATOR, 0,
@@ -439,8 +438,9 @@ async function sayOnServer(passage: Passage, mine: number, at: number): Promise<
         // never bent -- bending one that did not need it only makes it sound
         // synthetic.
         const ratio = serverRatio(spoken.shapeTo ? shapeRatio(clip.gender, spoken.shapeTo) : 1, narratorVoice());
-        let sounded = false;
-        await audio.play(clip.url, ratio, () => { sounded = true; if (mine === turn) began(at); });
+        let sounded = false, line: Timeline | null = null;
+        await audio.play(clip.url, ratio, () => { sounded = true; if (mine === turn) began(at, from, () => line!.toChar(audio.progress())); },
+            (quiet) => { line = timeline(passage.text, quiet); return line.toTime(from); });
         return sounded || mine !== turn;   // a clip that would not decode is said by the device instead
     } catch {
         return false;
@@ -473,19 +473,20 @@ function prefetch(next: Passage | undefined): void {
 /** Consecutive server failures before the read is abandoned with a message. */
 const MAX_FAILURES = 3;
 
-async function run(mine: number, from: number): Promise<void> {
+async function run(mine: number, from: number, char = 0): Promise<void> {
     if (!plan) return;
     let failures = 0;
 
     for (let at = from; at < plan.passages.length; at++) {
         if (mine !== turn) return;
         index.value = at;
-        const passage = plan.passages[at]!;
+        const passage = plan.passages[at]!, begin = at === from ? char : 0;
+        pending = begin; over = false; live = null;
 
         state.value = 'playing';
         prefetch(plan.passages[at + 1]);
 
-        const said = await sayOnServer(passage, mine, at);
+        const said = await sayOnServer(passage, mine, at, begin);
         if (mine !== turn) return;
 
         if (said) {
@@ -497,13 +498,15 @@ async function run(mine: number, from: number): Promise<void> {
             // platform route is not a failure at all, and counting it would
             // abandon the read after three passages on every machine that has
             // its own voices -- i.e. on the fast path.
-            if (spoken.route === 'server') failures++;
-            await sayOnDevice(passage, mine, at);
+            const heard = await sayOnDevice(passage, mine, at, begin);
             if (mine !== turn) return;
+            if (!heard) {      // no engine will say it: stop HERE, so whoever draws can go on from this place
+                error.value = 'speech-unavailable'; finishRead(); return;
+            }
+            if (spoken.route === 'server') failures++; else failures = 0;
         }
         // Said to the end: whatever is drawn may complete, and rests before the next passage.
-        if (voiced.value !== at) began(at);
-        onDevice = null; heard = 1;
+        voiced.value = at; live = null; place = passage.text.length; over = true;
         if (between) { await between(at); if (mine !== turn) return; }
 
         if (failures >= MAX_FAILURES) {
@@ -527,7 +530,7 @@ function finishRead(): void {
     section.value = null;
     index.value = 0;
     total.value = 0;
-    voiced.value = -1; heard = 0; between = null;
+    voiced.value = -1; place = 0; pending = 0; live = null; over = false; hold = null; between = null;
     plan = null;
 }
 
@@ -543,12 +546,12 @@ function finishRead(): void {
  * no error, no event, a section that reads in complete silence. `prime()` is
  * the unlock, and it is the first thing this does for that reason.
  */
-async function read(id: string, next: ReadingPlan, from = 0, options: { between?: (index: number) => Promise<void> | void } = {}): Promise<void> {
+async function read(id: string, next: ReadingPlan, from = 0, options: { between?: (index: number) => Promise<void> | void; char?: number } = {}): Promise<void> {
     cancelSpeech();
     turn++;
     const mine = turn;
     between = options.between || null;
-    voiced.value = -1; heard = 0;
+    voiced.value = -1; place = 0; live = null; over = false; hold = null;
 
     audio.prime();
     error.value = '';
@@ -565,13 +568,13 @@ async function read(id: string, next: ReadingPlan, from = 0, options: { between?
     markReading(true);
     // `from`: play again after a stop, or a jump to a step, carries on from there
     const first = Math.max(0, Math.min(from, next.passages.length - 1));
-    index.value = first;
+    index.value = first; pending = options.char || 0;
     total.value = next.passages.length;
     state.value = 'loading';
 
     await probe(next.languages);
     if (mine !== turn) return;
-    await run(mine, first);
+    await run(mine, first, pending);
 }
 
 /** Stop and forget. Safe to call when nothing is reading. */
@@ -580,22 +583,27 @@ function stop(): void {
     finishRead();
 }
 
-/**
- * Hold, at the start of the current passage. See the header for why not exact.
- */
+/** Hold, at the character the voice is on. */
 function pause(): void {
     if (state.value !== 'playing' && state.value !== 'loading') return;
+    const char = live ? position() : pending;
+    hold = over ? { at: index.value + 1, char: 0 } : { at: index.value, char };
     turn++;
     cancelSpeech();
     state.value = 'paused';
 }
 
+/** Go on from exactly there. Must run in a click, like `read`. */
 function resume(): void {
     if (state.value !== 'paused' || !plan) return;
     turn++;
-    const mine = turn;
+    const mine = turn, from = hold || { at: index.value, char: 0 };
+    hold = null;
     audio.prime();
-    void run(mine, index.value);
+    if (from.at >= plan.passages.length) { finishRead(); return; }
+    index.value = from.at; pending = from.char; over = false;
+    state.value = 'loading';
+    void probe(plan.languages).then(() => { if (mine === turn) void run(mine, from.at, from.char); });
 }
 
 function toggle(id: string, next: () => ReadingPlan): void {
@@ -614,6 +622,7 @@ function next(): void {
     turn++;
     const mine = turn;
     cancelSpeech();
+    voiced.value = -1; hold = null;
     index.value = at;
     void run(mine, at);
 }
@@ -625,6 +634,7 @@ function previous(): void {
     turn++;
     const mine = turn;
     cancelSpeech();
+    voiced.value = -1; hold = null;
     index.value = at;
     void run(mine, at);
 }
@@ -675,6 +685,7 @@ export function useReader() {
         rate,
         voiced,
         progress,
+        position,
 
         /* actions */
         read,

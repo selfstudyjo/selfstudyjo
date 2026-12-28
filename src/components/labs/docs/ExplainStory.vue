@@ -6,13 +6,13 @@
         {{ heading || $t('Animated explanation') }}
       </span>
       <span class="exs__actions">
-        <button type="button" class="exs__btn exs__btn--voice" :aria-pressed="voiceOn && mode === 'story'" @click="playWithVoice('story')">
+        <button type="button" class="exs__btn exs__btn--voice" :aria-pressed="voiceMode === 'story'" @click="playWithVoice('story')">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4Zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Zm-2.5-8.7v2.1a7 7 0 0 1 0 13.2v2.1a9 9 0 0 0 0-17.4Z" /></svg>
-          {{ voiceOn && mode === 'story' ? $t('Stop voice') : $t('Listen and watch') }}
+          {{ voiceMode === 'story' ? $t('Stop voice') : $t('Listen and watch') }}
         </button>
-        <button type="button" class="exs__btn" :class="{ 'is-on': open && mode === 'example' }" :aria-pressed="voiceOn && mode === 'example'" @click="playWithVoice('example')">
+        <button type="button" class="exs__btn" :class="{ 'is-on': open && mode === 'example' }" :aria-pressed="voiceMode === 'example'" @click="playWithVoice('example')">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v1.5H8V19h3v-2H4a1 1 0 0 1-1-1V5Zm3.2 3.3 2.6 2.4-2.6 2.4 1.1 1.2 3.9-3.6-3.9-3.6-1.1 1.2ZM12 13v1.5h5V13h-5Z" /></svg>
-          {{ voiceOn && mode === 'example' ? $t('Stop voice') : $t('Watch a practical example') }}
+          {{ voiceMode === 'example' ? $t('Stop voice') : $t('Watch a practical example') }}
         </button>
         <button v-if="!open" type="button" class="exs__btn" @click="watch('story')">{{ $t('Watch') }}</button>
         <button v-if="open" type="button" class="exs__btn exs__btn--ghost" :aria-pressed="fs.active.value"
@@ -25,20 +25,26 @@
     </div>
     <div v-if="open" class="exs__body">
       <div ref="stage" class="exs__stage" dir="ltr">
-        <canvas ref="canvas" class="exs__canvas" :style="{ aspectRatio: stageW + ' / ' + H, '--exs-ar': stageW / H }" role="img" :aria-label="caption" />
+        <canvas ref="canvas" class="exs__canvas" :style="{ aspectRatio: stageW + ' / ' + H, '--exs-ar': stageW / H }" role="img" :aria-label="caption" @click="toggle" />
       </div>
       <p class="exs__caption" :class="{ 'is-waiting': waiting }" dir="auto" aria-hidden="true"><span class="exs__said">{{ caption.slice(0, spoken) }}</span><span class="exs__rest">{{ caption.slice(spoken) }}</span></p>
       <p class="exs__sr" aria-live="polite">{{ caption }}</p>
       <div class="exs__controls">
+        <button type="button" class="exs__ctl" :aria-label="$t('Restart')" :title="$t('Restart')" @click="restart">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 5v5h5M4.6 10A8 8 0 1 1 4 13.5" /></svg>
+        </button>
         <button type="button" class="exs__ctl" :aria-label="$t('Previous step')" @click="step(-1)">‹</button>
-        <button type="button" class="exs__ctl exs__ctl--play" :aria-label="running ? $t('Pause') : $t('Play')" @click="toggle">{{ running ? '❚❚' : '▶' }}</button>
+        <button type="button" class="exs__ctl exs__ctl--play" :aria-label="running ? $t('Pause') : $t('Play')" :title="running ? $t('Pause') : $t('Play')" @click="toggle">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" :d="running ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5v14l11-7z'" /></svg>
+        </button>
         <button type="button" class="exs__ctl" :aria-label="$t('Next step')" @click="step(1)">›</button>
         <ol class="exs__dots" :class="{ 'is-many': (story?.beats.length || 0) > 24 }">
           <li v-for="(b, i) in story?.beats || []" :key="i">
-            <button type="button" class="exs__dot" :class="{ 'is-on': i === beat, 'is-done': i < beat }" :aria-label="b.caption" @click="jump(i)" />
+            <button type="button" class="exs__dot" :class="{ 'is-on': i === beat, 'is-done': i < beat }" :style="i === beat ? { '--at': part } : undefined" :aria-label="b.caption" @click="jump(i)" />
           </li>
         </ol>
         <span class="exs__count">{{ beat + 1 }} / {{ story?.beats.length || 0 }}</span>
+        <span class="exs__time">{{ clock(elapsed) }} / {{ clock(length) }}</span>
       </div>
       <div v-if="liveTool" class="exs__live">
         <router-link class="exs__try" :to="liveTool.route || '/playground/' + liveTool.playground">
@@ -67,6 +73,11 @@
  * show is built on the first press, so a page nobody plays costs nothing; the models and
  * icons (labDocs2d/art.ts) are downloaded then too, and a scene never waits for them.
  *
+ * ONE BUTTON, ONE STATE. While the voice reads, the reader's own state decides what the
+ * button shows and whether the picture moves (`follow the reader` below); the player keeps no
+ * second opinion. Pause, stop, close and leaving the page keep the exact place (`goOn`, a
+ * fraction of the scene, and localStorage), and Play goes on from it, not from the scene's start.
+ *
  * `translate` is for English-only sources (the lab glossary): the TEXT is translated through
  * app 27 before the show is built, so the slides, the caption and the voice are one
  * language; a failure keeps the English, in an English voice.
@@ -80,6 +91,7 @@ import type { StoryBlock } from '@/utils/labDocs2d/storyBlocks';
 import type { Tool } from '@/utils/labDocs2d/scenes';
 import { themePalette } from './themePalette';
 import { useReader } from '@/composables/useReader';
+import { follow } from '@/utils/speechClock';
 import { useFullscreen } from '@/composables/useFullscreen';
 import { plain, detectLang, emptyPlan, type ReadingPlan, type ReaderLang } from '@/utils/reader';
 import { localeId, t } from '@/i18n/runtime';
@@ -108,6 +120,8 @@ const note = ref('');
 const canvas = ref<HTMLCanvasElement | null>(null);
 /** Characters of the caption already said: they are marked as the voice passes them. */
 const spoken = ref(0);
+/** Rest at the end of a scene, everything on it said and drawn. */
+const REST = 0.75;
 type Mode = 'story' | 'example';
 type Show = Explainer & { tool: Tool | null; setWidth?(w: number): void };
 const mode = ref<Mode>('story');
@@ -144,7 +158,7 @@ function exampleWords() {
 }
 function load(m: Mode) {
   if (story.value && mode.value === m) return;
-  mode.value = m;
+  mode.value = m; place = placeKey();
   story.value = built[m] || (built[m] = m === 'example' ? buildExample(source(), exampleWords()) : buildStory(source(), storyWords()));
   setBeat(0);
 }
@@ -157,12 +171,25 @@ let asked = false;
 /** This show was started WITH the voice, so Play after a pause or a stop brings the voice back. */
 let withVoice = false;
 const hush = () => { asked = true; reader.stop(); };
-const running = computed(() => (voiceOn.value ? reader.state.value !== 'paused' : playing.value));
 const voiceOn = computed(() => reader.isReading(readId.value) && reader.state.value !== 'idle');
+/** Pressed, and the show is still being prepared (a translation may come first). */
+const starting = ref<Mode | null>(null);
+const running = computed(() => !!starting.value || (voiceOn.value ? reader.state.value !== 'paused' : playing.value));
+/** Which of the two shows the voice belongs to now, for the two large buttons. */
+const voiceMode = computed<Mode | null>(() => starting.value || (voiceOn.value ? mode.value : null));
+/** The timeline: how much of the current scene is over, and the time of the whole show. */
+const part = ref(0);
+const length = computed(() => beats().reduce((n, b) => n + b.dur + REST, 0));
+const elapsed = computed(() => beats().slice(0, beat.value).reduce((n, b) => n + b.dur + REST, 0) + (beats()[beat.value]?.dur || 0) * part.value);
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** Pressed, but no sound yet: the picture waits for the voice. */
 const waiting = computed(() => voiceOn.value && reader.voiced.value < 0);
 
-vwatch(() => [props.title, props.text, props.steps, props.blocks, props.example, localeId.value], () => {
+// by CONTENT: a parent that redraws hands over new arrays with the same words in them, and that
+// must not send a running lesson back to its first scene
+vwatch(() => JSON.stringify([props.id, props.title, props.text, props.steps, props.blocks, props.example, localeId.value]), () => {
+  if (voiceOn.value) hush();
+  halt(); starting.value = null; press += 1;
   translated = null; delete built.story; delete built.example;
   if (!open.value) { story.value = null; return; }
   const m = mode.value; story.value = null; load(m); resize();
@@ -173,18 +200,37 @@ const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers
 let time = 0, last = 0, raf = 0;
 /** 0..1 of the current sentence; seconds into it when nobody is speaking; the cut between scenes. */
 let k = 0, since = 0, cutAt = 1;
-/** Rest at the end of a scene, everything on it said and drawn. */
-const REST = 0.75;
+/** Where Play goes on: how much of the current scene has been taught. */
+let goOn = 0;
 function setBeat(i: number, at = 0) {
   const a = beats()[beat.value] as { stage?: { code?: unknown } } | undefined, b = beats()[i] as typeof a;
   if (i !== beat.value && !(a?.stage && a.stage.code === b?.stage?.code)) cutAt = 0;      // the same window simply goes on
-  beat.value = i; k = at; since = 0; mark();
+  beat.value = i; k = at; goOn = at; since = 0; mark();
+}
+/** Letters of the text being read -> letters of the caption, for the scene being heard. */
+let shown: { of: string; map: (at: number) => number } | null = null;
+const spokenText = (i: number) => plain(beats()[i]?.caption || '');
+/** The place of the voice, as part of the scene it is in. Null before its first sound. */
+function voicePlace(): { beat: number; k: number } | null {
+  const i = Math.min(reader.voiced.value, beats().length - 1);
+  if (i < 0) return null;
+  const c = beats()[i]!.caption, at = reader.position(), said = spokenText(i);
+  if (shown?.of !== c) shown = { of: c, map: follow(said, c) };
+  return { beat: i, k: at >= said.length ? 1 : Math.min(0.999, shown.map(at) / Math.max(1, c.length)) };
+}
+/** Brings the picture to where the voice is, at once. */
+function catchUp() {
+  const v = voicePlace();
+  if (!v) return;
+  if (v.beat !== beat.value) setBeat(v.beat);
+  k = v.k; goOn = v.k; mark();
 }
 /** Moves the mark in the caption, a whole word at a time. */
 function mark() {
   const s = caption.value, n = k >= 1 ? s.length : Math.floor(s.length * k);
   const end = n <= 0 ? 0 : n >= s.length ? s.length : (s.indexOf(' ', n) + 1 || (/\s/.test(s) ? s.length : n));
   if (end !== spoken.value) spoken.value = end;
+  const p = Math.round(k * 50) / 50; if (p !== part.value) part.value = p;
 }
 let gfx: Gfx | null = null;
 let ro: ResizeObserver | null = null;
@@ -206,7 +252,7 @@ function draw() {
 
 function tick(now: number) {
   raf = 0;
-  if (!playing.value || document.hidden || !onScreen) { last = 0; return; }   // wake() resumes
+  if (!playing.value || document.hidden || !(onScreen || fs.active.value)) { last = 0; return; }   // wake() resumes
   // 30 pictures a second is smooth for this and half the work of 60
   if (last && now - last < 30) { raf = requestAnimationFrame(tick); return; }
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
@@ -214,28 +260,30 @@ function tick(now: number) {
   if (voiceOn.value) {
     if (reader.state.value !== 'paused') {
       time += dt; cutAt = Math.min(1, cutAt + dt * 5);
-      const heard = reader.voiced.value;
-      if (heard >= 0) {
-        if (heard !== beat.value) setBeat(Math.min(heard, beats().length - 1));
-        const to = reader.progress();
-        // word by word from the voice, smoothed; said again after a pause, it starts again
-        if (to < k - 0.15) k = to; else k = to >= 1 ? Math.min(1, k + Math.max(dt * 3, (1 - k) * dt * 14)) : Math.max(k, k + (to - k) * Math.min(1, dt * 12));
+      const v = voicePlace();
+      if (v) {
+        if (v.beat !== beat.value) setBeat(v.beat);
+        // follows the voice within a tenth of a second; small steps back are waited out
+        if (v.k < k - 0.08) k = v.k; else if (v.k >= 1) k = Math.min(1, k + Math.max(dt * 3, (1 - k) * dt * 14)); else if (v.k > k) k += (v.k - k) * Math.min(1, dt * 14);
+        goOn = v.k;
       }
     }
   } else {
     time += dt; since += dt; cutAt = Math.min(1, cutAt + dt * 5);
     const dur = Math.max(2, beats()[beat.value]?.dur || 3);
     if (since >= dur + REST) {
-      if (beat.value >= beats().length - 1) { k = 1; playing.value = false; mark(); draw(); return; }   // it ends on its last picture; Play starts it again
+      if (beat.value >= beats().length - 1) { k = goOn = 1; playing.value = false; mark(); draw(); save(); return; }   // it ends on its last picture; Play starts it again
       setBeat(beat.value + 1);
     }
-    k = Math.min(1, since / dur);
+    k = Math.min(1, since / dur); goOn = k;
   }
   mark();
   draw();
   raf = requestAnimationFrame(tick);
 }
-const ended = () => beat.value >= beats().length - 1 && k >= 1;
+const ended = () => beat.value >= beats().length - 1 && goOn >= 1;
+/** Holds the picture where it is. */
+function halt() { playing.value = false; stopLoop(); }
 const wake = () => start();
 function start() { if (!raf && playing.value) { last = 0; raf = requestAnimationFrame(tick); } }
 function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
@@ -273,39 +321,86 @@ async function show() {
   void loadArt().then(() => { if (open.value && !raf) draw(); });
 }
 
+/* ---- the place in the lesson, kept for a later visit ---- */
+const PLACES = 'sfs-lesson-places';
+let place = '';      // set when a show is loaded: by the time the page is left, its address has changed
+const placeKey = () => `${window.location.pathname}|${props.id}|${mode.value}|${localeId.value}`;
+type Place = [key: string, beat: number, part: number, beats: number];
+function places(): Place[] { try { const x = JSON.parse(localStorage.getItem(PLACES) || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } }
+function save() {
+  if (!story.value) return;
+  const key = place, rest = places().filter((p) => p[0] !== key);
+  if (!ended() && (beat.value || goOn > 0.02)) rest.push([key, beat.value, Math.round(goOn * 1000) / 1000, beats().length]);
+  try { localStorage.setItem(PLACES, JSON.stringify(rest.slice(-60))); } catch { /* private mode */ }
+}
+/** Goes to the place left last time, if the lesson is still the same one. */
+function recall() {
+  const p = places().find((x) => x[0] === place);
+  if (p && p[3] === beats().length && p[1] < p[3]) { setBeat(p[1], p[2]); }
+}
+
 async function watch(m: Mode) {
   withVoice = false;
+  const mine = ++press;
   await localise();
-  load(m);
+  if (mine !== press) return;
+  load(m); recall();
   await show();
-  playing.value = !reduced;
-  start();
+  if (reduced) { draw(); return; }
+  playSilent();
+}
+/** Without the voice, from where it was left. */
+function playSilent() {
+  if (goOn >= 1) { if (ended()) setBeat(0); else setBeat(beat.value + 1); }
+  k = goOn; since = k * Math.max(2, beats()[beat.value]?.dur || 3);
+  playing.value = true; start();
 }
 
 function close() {
   if (fs.active.value) void fs.exit();
+  press += 1; starting.value = null;
   if (voiceOn.value) hush();
-  playing.value = false; stopLoop(); release(); open.value = false;
+  halt(); save(); release(); open.value = false;
 }
 
+/** The one Play / Pause: the button, the picture and the space bar. */
 function toggle() {
-  if (voiceOn.value) {
-    if (reader.state.value === 'paused') { reader.resume(); playing.value = true; start(); } else reader.pause();
-    return;
-  }
-  if (withVoice) { void speakFrom(ended() ? 0 : beat.value); return; }
-  playing.value = !playing.value;
-  if (playing.value && ended()) setBeat(0); else if (playing.value && k >= 1) { k = 0; since = 0; }
-  if (playing.value) start(); else stopLoop();
+  if (starting.value) { press += 1; starting.value = null; return; }
+  if (voiceOn.value) { if (reader.state.value === 'paused') reader.resume(); else reader.pause(); return; }
+  if (playing.value) { halt(); goOn = k; save(); return; }
+  if (withVoice) { if (ended()) setBeat(0); void speakFrom(beat.value, goOn); } else playSilent();
 }
 
 function jump(i: number) {
-  if (voiceOn.value) { void speakFrom(i); return; }   // the voice moves to the step, it does not stop
-  setBeat(i, playing.value ? 0 : 1);      // stepping by hand shows the finished scene
-  if (!playing.value) cutAt = 1;
-  draw();
+  if (voiceOn.value) {
+    if (reader.state.value !== 'paused') { void speakFrom(i); return; }   // the voice moves to the step, it does not stop
+    hush();                                                               // paused stays paused: Play begins at this step
+  }
+  const on = playing.value;
+  setBeat(i, on ? 0 : 1); goOn = 0;      // stepping by hand shows the finished scene
+  if (!on) cutAt = 1;
+  draw(); save();
 }
 function step(d: number) { jump(Math.max(0, Math.min(beats().length - 1, beat.value + d))); }
+function restart() {
+  if (starting.value) return;
+  if (voiceOn.value || withVoice) { void speakFrom(0); return; }
+  setBeat(0); playSilent();
+}
+
+/* Full screen has no page to scroll, so the keys belong to the lesson: space or K plays and
+   pauses, the arrows step, F leaves. Without this the space bar pressed whichever button was
+   used last - most often Full screen itself, so "pause" closed the full screen. */
+let eaten = false;
+function onKey(e: KeyboardEvent) {
+  if (!open.value || !fs.active.value || e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key.toLowerCase(), act = key === ' ' || key === 'k' ? toggle : key === 'arrowright' ? () => step(1) : key === 'arrowleft' ? () => step(-1) : key === 'f' ? () => { void fs.toggle(); } : null;
+  if (!act) return;
+  e.preventDefault(); e.stopPropagation(); eaten = key === ' ';
+  if (!e.repeat) act();
+}
+function onKeyUp(e: KeyboardEvent) { if (eaten && e.key === ' ') { e.preventDefault(); eaten = false; } }   // Firefox presses a button on key UP
+vwatch(fs.active, () => { onScreen = true; void nextTick(() => { resize(); wake(); }); });
 
 const CACHE = 'sfs-explain-tr:';
 async function localise(): Promise<void> {
@@ -322,45 +417,72 @@ async function localise(): Promise<void> {
   use(out);
 }
 
-/** Read the show aloud from one step. Called inside a click: the reader primes audio there. */
-async function speakFrom(i: number) {
+/** Read the show aloud from a place in it. Called inside a click: the reader primes audio there. */
+async function speakFrom(i: number, at = 0) {
+  if (at >= 1) { i = Math.min(i + 1, beats().length - 1); at = 0; }
   const said = beats().map((b) => b.caption);
   const fallback = (localeId.value || 'en') as ReaderLang;
   const passages = said.map((s) => ({ text: plain(s), lang: detectLang(s, fallback) }));
   const plan: ReadingPlan = { passages, skippedCode: 0, languages: Array.from(new Set(passages.map((p) => p.lang))),
                               chars: passages.reduce((n, p) => n + p.text.length, 0) };
-  setBeat(i);
-  playing.value = true; start();
+  const c = said[i] || '', char = at > 0 ? follow(c, passages[i]!.text)(at * c.length) : 0;
+  setBeat(i, at);
+  withVoice = true; playing.value = true; start();
   // the scene completes and rests before the next sentence begins
-  await reader.read(readId.value, plan, i, { between: () => new Promise((r) => setTimeout(r, REST * 1000)) });
+  await reader.read(readId.value, plan, i, { char, between: () => { save(); return new Promise((r) => setTimeout(r, REST * 1000)); } });
 }
 
+/** Counts presses: a show still being prepared gives way to whatever is pressed next. */
+let press = 0;
 /** Must run from the click: the reader primes audio inside the gesture. */
-async function playWithVoice(m: Mode) {
+async function playWithVoice(m: Mode, fresh = false) {
+  const mine = ++press;
+  if (starting.value) { const same = starting.value === m; starting.value = null; if (same) return; }
   if (voiceOn.value) { const same = mode.value === m; hush(); if (same) return; }
-  withVoice = true;
+  halt();
+  starting.value = m; withVoice = true;
   // prime audio INSIDE the click (an empty plan does exactly that); a translation may come first
   void reader.read(props.id, emptyPlan());
   await localise();
+  if (mine !== press) return;
+  const going = open.value && !!story.value && mode.value === m;      // stopped a moment ago: go on from there
   load(m);
+  if (!going && !fresh) recall();
+  if (ended()) setBeat(0);
   await show();
-  if (mode.value !== m || !open.value) return;   // closed, or the other show was pressed meanwhile
-  await speakFrom(0);
+  if (mine !== press) return;
+  starting.value = null;
+  if (!open.value) return;
+  await speakFrom(beat.value, goOn);
 }
 
-// The voice ended. Stopped by the reader, or finished: hold the picture - nothing else
-// starts by itself. Failed half way (no voice for this language): play on in silence.
-vwatch(voiceOn, (on, was) => {
-  if (!was || on) return;
-  const done = beat.value >= beats().length - 1, byReader = asked;
+// FOLLOW THE READER. Paused (here, or because something else silenced the engine): the picture
+// holds at the letter the voice stopped on. Going on: it moves again.
+vwatch(() => (voiceOn.value ? reader.state.value : 'off'), (now, was) => {
+  if (now === 'paused') { catchUp(); halt(); draw(); save(); return; }
+  if (now !== 'off') { playing.value = true; start(); return; }
+  if (was === 'off') return;
+  // The voice ended. Stopped by the reader, or finished: hold the picture - nothing else
+  // starts by itself. Failed half way (no voice for this language): play on in silence.
+  const byReader = asked;
   asked = false;
-  if (!done && !byReader) { since = k * (beats()[beat.value]?.dur || 3); start(); return; }
-  if (done && !byReader) { k = 1; cutAt = 1; emit('done'); }
-  mark(); playing.value = false; stopLoop(); draw();
+  if (was !== 'paused') catchUp();
+  if (!byReader && !ended()) { withVoice = false; playSilent(); return; }
+  if (!byReader) { k = 1; cutAt = 1; emit('done'); }
+  mark(); halt(); draw(); save();
 }, { flush: 'sync' });      // before the next frame, or one frame would be drawn with no clock
 
-onMounted(() => { if (props.autoplay) void playWithVoice(props.autoplay); });
-onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop(); });
+const leaving = () => { if (open.value) save(); };
+onMounted(() => {
+  document.addEventListener('keydown', onKey, true); document.addEventListener('keyup', onKeyUp, true); window.addEventListener('pagehide', leaving);
+  if (props.autoplay) void playWithVoice(props.autoplay, true);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKey, true); document.removeEventListener('keyup', onKeyUp, true); window.removeEventListener('pagehide', leaving);
+  press += 1;
+  if (voiceOn.value) hush(); else leaving();
+  stopLoop(); release();
+});
 </script>
 
 <style scoped>
@@ -375,7 +497,7 @@ onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop();
 .exs__btn:focus-visible, .exs__ctl:focus-visible, .exs__dot:focus-visible { outline: 2px solid var(--sfs-accent, #667eea); outline-offset: 2px; }
 .exs__body { padding: 0 0.8rem 0.8rem; }
 .exs__stage { border-radius: 10px; overflow: hidden; }
-.exs__canvas { display: block; width: 100%; }
+.exs__canvas { display: block; width: 100%; cursor: pointer; }
 .exs__caption { margin: 0.6rem 0 0.4rem; font-size: 1.02rem; line-height: 1.5; color: var(--sfs-text, inherit); min-height: 3em; unicode-bidi: plaintext; }
 .exs__said { color: var(--sfs-text, inherit); }
 .exs__rest { color: var(--sfs-text-muted, inherit); }
@@ -383,8 +505,8 @@ onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop();
 @keyframes exs-wait { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 .exs__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
 .exs__controls { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-.exs__ctl { min-width: max(2.25rem, 36px); min-height: max(2.25rem, 36px); border-radius: 8px; border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.3)); background: transparent; color: var(--sfs-text, inherit); cursor: pointer; }
-.exs__ctl--play { background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08); }
+.exs__ctl { display: inline-grid; place-items: center; min-width: max(2.25rem, 36px); min-height: max(2.25rem, 36px); border-radius: 8px; border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.3)); background: transparent; color: var(--sfs-text, inherit); cursor: pointer; }
+.exs__ctl--play { background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); border-color: transparent; min-width: max(2.75rem, 44px); min-height: max(2.75rem, 44px); }
 .exs__dots { display: flex; gap: 0.3rem; list-style: none; margin: 0 0.3rem; padding: 0; flex: 1 1 8rem; min-width: 0; }
 .exs__dots li { flex: 1 1 0; min-width: 0.6rem; }
 .exs__dots.is-many { gap: 1px; }
@@ -392,12 +514,16 @@ onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop();
 .exs__dots.is-many .exs__dot { border-radius: 0; }
 .exs__dot { width: 100%; height: 6px; border-radius: 3px; border: 0; padding: 0; background: rgb(var(--sfs-line-rgb, 127 127 127) / 0.3); cursor: pointer; }
 .exs__dot.is-done { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.55); }
-.exs__dot.is-on { background: var(--sfs-accent, #667eea); }
-.exs__count { font-variant-numeric: tabular-nums; color: var(--sfs-text-muted, inherit); direction: ltr; unicode-bidi: isolate; }
+/* the current scene fills as it is spoken */
+.exs__dot.is-on { position: relative; overflow: hidden; }
+.exs__dot.is-on::after { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: max(4px, calc(var(--at, 0) * 100%)); background: var(--sfs-accent, #667eea); }
+.exs__count, .exs__time { font-variant-numeric: tabular-nums; color: var(--sfs-text-muted, inherit); direction: ltr; unicode-bidi: isolate; }
 .exs__live { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.6rem; }
 .exs__try { display: inline-block; margin-top: 0.5rem; font-weight: 700; color: var(--sfs-accent-text, #667eea); }
 /* full screen: the picture takes the room, the caption and controls stay on screen */
 .exs.is-full { display: flex; flex-direction: column; margin: 0; border: 0; border-radius: 0; width: 100%; height: 100%; background: var(--sfs-space, #0b1020); overflow: auto; }
+/* one control for one thing: in full screen Play / Pause is the only one */
+.exs.is-full .exs__btn:not(.exs__btn--ghost) { display: none; }
 .exs.is-overlay { position: fixed; inset: 0; z-index: 2147483000; height: 100dvh; }
 .exs.is-full .exs__body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
 .exs.is-full .exs__stage { display: grid; justify-items: center; }

@@ -26,18 +26,33 @@ export function compose(pieces: string[], join = ' '): { caption: string; marks:
     return { caption, marks: at.map((n) => n / Math.max(1, caption.length)) };
 }
 
-/** Where each label is first said in a sentence. One that is never said is placed evenly
- *  between its neighbours, so the order is always the order on screen. */
+/** Where each label is said, in the order of the labels. Every place a label (or a word of it,
+ *  in any ending) occurs is a candidate and the best increasing choice wins, so one common word
+ *  that comes back later cannot push all the labels after it to the end. A label that is never
+ *  said is placed evenly between its neighbours. */
 export function marksIn(caption: string, labels: string[]): number[] {
     const low = caption.toLowerCase(), n = labels.length;
-    const out: number[] = []; let from = 0;
-    for (const l of labels) {
-        const words = [l.toLowerCase().trim(), ...l.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3)];
-        let at = -1;
-        for (const w of words) { if (!w) continue; at = low.indexOf(w, from); if (at >= 0) break; }
-        if (at >= 0) from = at + 1;
-        out.push(at < 0 ? -1 : at / Math.max(1, low.length));
-    }
+    const starts: number[] = []; { const re = /[\p{L}\p{N}]+/gu; let m: RegExpExecArray | null; while ((m = re.exec(low))) starts.push(m.index); }
+    const options = labels.map((l) => {
+        const whole = l.toLowerCase().trim(), at = new Map<number, number>();
+        if (whole) for (let i = low.indexOf(whole); i >= 0; i = low.indexOf(whole, i + 1)) at.set(i, 4 + whole.length / 20);
+        const words = whole.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3);
+        for (const w of words) { const stem = w.length > 6 ? w.slice(0, w.length - 2) : w.length > 4 ? w.slice(0, w.length - 1) : w; for (const s of starts) if (low.startsWith(stem, s)) at.set(s, Math.max(at.get(s) || 0, 1 + w.length / 20)); }
+        return [...at].sort((a, b) => a[0] - b[0]);
+    });
+    // best[i][j]: labels up to i, the last said one at option j
+    type Cell = { sum: number; prev: Cell | null; i: number; at: number };
+    let cells: Cell[] = [];
+    options.forEach((list, i) => {
+        const fresh = list.map(([at, score]) => {
+            let best: Cell | null = null;
+            for (const c of cells) if (c.at < at && (!best || c.sum > best.sum)) best = c;
+            return { sum: score - at / Math.max(1, low.length) / 10 + (best?.sum || 0), prev: best, i, at };
+        });
+        cells = cells.concat(fresh);
+    });
+    const out: number[] = labels.map(() => -1);
+    for (let c: Cell | null = cells.reduce<Cell | null>((a, b) => (!a || b.sum > a.sum ? b : a), null); c; c = c.prev) out[c.i] = c.at / Math.max(1, low.length);
     for (let i = 0; i < n; i += 1) {
         if (out[i]! >= 0) continue;
         let j = i; while (j < n && out[j]! < 0) j += 1;
@@ -63,8 +78,13 @@ export function during(k: number, marks: number[], i: number): number {
     return clamp((k - a) / Math.max(0.001, b - a));
 }
 /** How far item `i` has entered: quick, at the moment it is named. */
-export function enter(k: number, marks: number[], i: number, span = 0.07): number {
-    return smooth((k - (marks[i] ?? 0) + 0.005) / span);
+export function enter(k: number, marks: number[], i: number, span = 0.035): number {
+    return smooth((k - (marks[i] ?? 0) + 0.008) / span);
+}
+/** How visible item `i` is: full while it is spoken, faint once the voice is on another one, and
+ *  full again when the sentence is over and nothing is being said. */
+export function focus(k: number, marks: number[], i: number): number {
+    return k >= 1 || i >= current(k, marks) ? 1 : 1 - 0.7 * enter(k, marks, i + 1);
 }
 /** The item being spoken now. */
 export function current(k: number, marks: number[]): number {

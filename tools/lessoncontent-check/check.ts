@@ -42,7 +42,8 @@ import { FILM_KINDS, buildFilm, parseFilm } from '../../src/utils/labDocs2d/film
 import { buildExample, columnsOf, pageItems, NARROW } from '../../src/utils/labDocs2d/example';
 import { buildStory, sentences } from '../../src/utils/labDocs2d/story';
 import { explainCode, CODE_ENGLISH } from '../../src/utils/labDocs2d/explainCode';
-import { warp, during, marksIn, portions } from '../../src/utils/labDocs2d/timing';
+import { warp, during, focus, marksIn, portions } from '../../src/utils/labDocs2d/timing';
+import { follow, quietPlaces, spokenPieces, timeline, wordStart } from '../../src/utils/speechClock';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -510,11 +511,46 @@ console.log('\nA lesson film: the storyboard in an `animation` fence');
     check('one command over several lines is one part, and --option is not a comment', opt.length === 1 && opt[0]!.say === 'We run aws s3 cp.', opt);
     check('sentences keep file names and decimals whole', sentences('Open main.py now. It takes 3.5 seconds.').length === 2);
     const player = readFileSync('src/components/labs/docs/ExplainStory.vue', 'utf8');
-    check('the picture is driven by the voice: its progress, its start, and a rest before the next passage', /reader\.progress\(\)/.test(player) && /reader\.voiced\.value/.test(player) && /between:/.test(player) && !/locate\(|beatStart\(/.test(player));
+    check('the picture is driven by the voice: its progress, its start, and a rest before the next passage', /reader\.position\(\)/.test(player) && /reader\.voiced\.value/.test(player) && /between:/.test(player) && !/locate\(|beatStart\(/.test(player));
     check('the player never opens a real playground, the assistant stage or Drawing Papers', !/AssistantStage|labsService|to="\/draw"/.test(player));
     const eager = ['LessonDetails', 'RunbookDetails', 'LabWorkspace'].filter(v => /^import .*(ExplainStory\.vue|labDocs2d\/(story|example|scenes|explainers)')/m.test(readFileSync(`src/views/${v}.vue`, 'utf8')));
     check('no page loads the player or its drawings up front', eager.length === 0, eager.join());
     check('the tab icon is an absolute address, so deep pages have it too', /rel="icon"[^>]*href="\/favicon\.png"/.test(readFileSync('index.html', 'utf8')));
+}
+
+console.log('\nThe voice is the clock: where it is, and where it starts again');
+{
+    // A clip as an engine makes it: 70 ms a letter, 500 ms at a full stop, 250 ms at a comma, and
+    // one sentence said twice as slowly - which an even spread of the letters cannot know.
+    const text = 'First we open the console. Then, slowly, we choose the network and its range. Last, we press Create.';
+    const rate = 8000, bits: number[] = [], when: number[] = [];
+    const push = (sec: number, loud: number) => { for (let i = 0; i < sec * rate; i += 1) bits.push(loud ? Math.sin(i * 0.5) * loud : (i % 7) * 0.0004); };
+    push(0.3, 0);
+    for (let i = 0; i < text.length; i += 1) { when.push(bits.length); if (text[i] === ' ' && /[.,]/.test(text[i - 1] || '')) continue; const slow = i > 26 && i < 77 ? 0.13 : 0.06; push(slow, 0.4); if (/[.,]/.test(text[i]!)) push(text[i] === '.' ? 0.5 : 0.25, 0); }
+    const q = quietPlaces(bits, rate), line = timeline(text, q);
+    const off = (word: string) => { const c = text.indexOf(word); return Math.abs(line.toTime(c) - when[c]! / bits.length) * (bits.length / rate); };
+    const worst = Math.max(...['Then', 'slowly', 'we choose', 'Last', 'we press'].map(off));
+    check('the pauses of a clip are found and laid on its punctuation: each phrase starts within a tenth of a second', worst < 0.12, { worst, gaps: q.gaps.length });
+    let back = 0; for (let c = 0; c < text.length; c += 1) back = Math.max(back, Math.abs(line.toChar(line.toTime(c)) - c));
+    check('place -> time -> place is the same place, so Play goes on where Pause stopped', back < 1.5, back);
+    let still = true, prev = -1; for (let t = 0; t <= 1; t += 0.002) { const c = line.toChar(t); if (c < prev) still = false; prev = c; }
+    check('the place never moves backwards while the clip plays, and it ends on the last letter', still && line.toChar(1) === text.length);
+    check('a clip with no pauses, or a text with none, still has a whole timeline', timeline('one two three', quietPlaces(new Float32Array(100), rate)).toChar(1) === 13 && timeline(text, { first: 0, last: 1, gaps: [] }).toChar(1) === text.length);
+    check('a device voice is given one sentence at a time, and nothing is lost', spokenPieces(text).map(p => p.text).join(' ') === text && spokenPieces(text).every(p => text.startsWith(p.text, p.at)), spokenPieces(text));
+    check('a file name, a decimal and "e.g." do not end a sentence', spokenPieces('Open the file main.py and type 3.5 there, e.g. in the editor.').length === 1);
+    const mid = text.indexOf('network') + 3, rest = spokenPieces(text, wordStart(text, mid));
+    check('Play after a pause says the rest from the word the voice was on, not the sentence again', rest[0]!.text.startsWith('network and its range.') && rest.length === 2, rest);
+    const cap = 'We call it “state” — the file terraform.tfstate … and we keep it.', said = 'We call it state , the file terraform.tfstate, and we keep it.', map = follow(said, cap);
+    check('letters read are matched to letters shown, although quotes and dashes are not read', ['state', 'terraform', 'keep'].every(w => Math.abs(map(said.indexOf(w)) - cap.indexOf(w)) <= 1) && map(said.length) === cap.length);
+    const m = marksIn('The agent reads the file. A check runs. Then the agent writes the file and the check passes.', ['Read', 'Checks', 'Writing', 'Passed']);
+    check('a word that comes back later does not push the labels after it to the end', m[0]! < 0.15 && m[1]! < 0.35 && m[2]! < 0.65 && m[3]! > 0.8, m);
+    const marks = [0, 0.3, 0.6];
+    check('only the point being spoken stands out: earlier ones are faint until the sentence is over', focus(0.5, marks, 1) === 1 && focus(0.5, marks, 0) < 0.35 && focus(1, marks, 0) === 1);
+    const player = source('src/components/labs/docs/ExplainStory.vue'), reader = source('src/composables/useReader.ts');
+    check('pause keeps the letter and play goes on from it', /hold = over/.test(reader) && /run\(mine, from\.at, from\.char\)/.test(reader) && /char, between/.test(player));
+    check('the picture never starts on a guess: no timer pretends that sound began', !/setTimeout\(start/.test(reader));
+    check('a lesson is rebuilt when its words change, not when its page redraws', /vwatch\(\(\) => JSON\.stringify/.test(player));
+    check('the space bar in full screen is Play / Pause, whichever button has the focus', /act = key === ' '/.test(player) && /onKeyUp/.test(player));
 }
 
 console.log(failures === 0

@@ -61,6 +61,7 @@
  * excellent lip movement rather than between working and broken.
  */
 
+import { quietPlaces, type Quiet } from './speechClock';
 import {
     IDENTITY_RATIO, MALE_LOUDNESS_MAKEUP, TARGET_RMS,
     normalizeLevel, timeScale,
@@ -638,7 +639,9 @@ export interface SpeechAudio {
      * anything the server voiced correctly. `1` skips the resynthesis pass
      * entirely rather than running an identity transform over it.
      */
-    play(url: string, ratio?: number, onStart?: () => void): Promise<void>;
+    /** `startAt` is given the clip's silent places and answers where to begin (0..1): a
+     *  paused reader goes on from the exact sample it stopped at. */
+    play(url: string, ratio?: number, onStart?: () => void, startAt?: (quiet: Quiet) => number): Promise<void>;
     /** How much of the clip has been HEARD, 0..1. 0 when nothing is playing. */
     progress(): number;
     /** Stop whatever is playing. Safe to call when nothing is. */
@@ -668,7 +671,7 @@ function elementFallback(): SpeechAudio {
     return {
         capable: false,
         prime() { /* nothing to unlock */ },
-        play(url, _ratio, onStart) {
+        play(url, _ratio, onStart, startAt) {
             return new Promise<void>(resolve => {
                 let done = false;
                 const finish = () => {
@@ -682,6 +685,8 @@ function elementFallback(): SpeechAudio {
                     audio.volume = 1;
                     audio.onended = finish;
                     audio.onplaying = () => { onStart?.(); onStart = undefined; };
+                    const skip = startAt?.({ first: 0, last: 1, gaps: [] }) || 0;
+                    if (skip > 0) audio.onloadedmetadata = () => { if (audio.duration > 0) audio.currentTime = skip * audio.duration; };
                     audio.onerror = finish;
                     element = audio;
                     playing = true;
@@ -728,6 +733,8 @@ export function createSpeechAudio(): SpeechAudio {
 
     /** Decoded and shaped audio, keyed on what changes it. */
     const cache = new Map<string, AudioBuffer>();
+    /** Where each decoded clip is silent, measured once and only when somebody asks. */
+    const quiets = new WeakMap<AudioBuffer, Quiet>();
 
     function ensure(): AudioContext | null {
         if (context) return context;
@@ -757,7 +764,7 @@ export function createSpeechAudio(): SpeechAudio {
             const ctx = ensure();
             if (ctx && ctx.state === 'suspended') void ctx.resume();
         },
-        async play(url, ratio = IDENTITY_RATIO, onStart) {
+        async play(url, ratio = IDENTITY_RATIO, onStart, startAt) {
             const mine = ++generation;
             const ctx = ensure();
             if (!ctx || !chain) return;
@@ -813,9 +820,15 @@ export function createSpeechAudio(): SpeechAudio {
                         resolve();
                     };
                     source = node;
-                    node.start();
-                    startedAt = ctx.currentTime;
+                    let skip = 0;
+                    if (startAt) {
+                        let quiet = quiets.get(buffer!);
+                        if (!quiet) quiets.set(buffer!, quiet = quietPlaces(buffer!.getChannelData(0), buffer!.sampleRate));
+                        skip = Math.max(0, Math.min(0.999, startAt(quiet) || 0));
+                    }
                     lasts = Math.max(0.05, buffer!.duration / ratio);
+                    node.start(0, skip * buffer!.duration);
+                    startedAt = ctx.currentTime - skip * lasts;
                     onStart?.();
                 } catch {
                     resolve();

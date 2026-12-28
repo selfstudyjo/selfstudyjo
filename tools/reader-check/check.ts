@@ -528,7 +528,7 @@ console.log('\n14. The composable cannot leave a voice running');
     check('the Chrome keepalive is installed',
         /speechSynthesis\.pause\(\)/.test(js) && /speechSynthesis\.resume\(\)/.test(js));
     check('and a watchdog sized to the text backs it up',
-        /watchdog = setTimeout\(finish/.test(js) && /estimateDurationMs\(/.test(js));
+        /watchdog = setTimeout\(\(\) => finish/.test(js) && /estimateDurationMs\(/.test(js));
 
     // An AudioContext created outside a user gesture starts suspended and every
     // clip on it is silently ignored -- a section that reads in total silence.
@@ -562,9 +562,9 @@ console.log('\n14. The composable cannot leave a voice running');
             .test(js),
         js.slice(js.indexOf('for (let at = from'), js.indexOf('for (let at = from') + 200));
     check('and again after the passage has been said',
-        /const said = await sayOnServer\(passage, mine\);\s*if \(mine !== turn\) return;/.test(js));
+        /const said = await sayOnServer\(passage, mine, at, begin\);\s*if \(mine !== turn\) return;/.test(js));
     check('and again after the device fallback',
-        /await sayOnDevice\(passage, mine\);\s*if \(mine !== turn\) return;/.test(js));
+        /await sayOnDevice\(passage, mine, at, begin\);\s*if \(mine !== turn\) return;/.test(js));
     check('the reader state is module-level, so two sections cannot both read',
         /^const state = ref<ReaderState>/m.test(js)
         && /^const section = ref<string \| null>/m.test(js));
@@ -573,7 +573,7 @@ console.log('\n14. The composable cannot leave a voice running');
     // than abandoning the document; three in a row stop with a message, because
     // skipping silently through forty reads as a dead button.
     check('a server failure falls through to the device engine',
-        /await sayOnDevice\(passage, mine\)/.test(js));
+        /await sayOnDevice\(passage, mine, at, begin\)/.test(js));
     check('and three in a row stop with a message',
         /MAX_FAILURES/.test(js) && /error\.value = 'speech-unavailable'/.test(js));
     // Only a SERVER route counts as a failure. Counting a device route would

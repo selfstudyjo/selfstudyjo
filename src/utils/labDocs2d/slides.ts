@@ -17,7 +17,7 @@ import { Gfx, H, ease, withAlpha } from './explainers';
 import { drawObject, type EduObject } from './eduObjects';
 import { artReady, drawIcon, drawModel, iconFor } from './art';
 import type { Kit } from './codeStage';
-import { clamp, current, during, enter } from './timing';
+import { clamp, current, during, enter, focus } from './timing';
 
 export type SlideKind = 'title' | 'phrases' | 'flow' | 'contrast' | 'define' | 'number' | 'cards' | 'board' | 'timeline' | 'table' | 'note' | 'recap';
 export interface Slide {
@@ -59,8 +59,8 @@ export function drawSlide(kit: Kit, g: Gfx, s: Slide, k: number, t: number, vw: 
     /** What the sentence names besides its subject: small, tagged, each when it is said. */
     function extras(x: number, y: number, w: number, from: number) {
         const list = s.objects.slice(from, from + 3); if (!list.length) return;
-        list.forEach((o, j) => { const i = j + from, p = enter(k, s.objectMarks, i), cx = x + (w / list.length) * (j + 0.5);
-            if (p > 0) g.alpha(p, () => { g.at(cx, y + (1 - p) * 12, 0.44 + 0.08 * p, () => drawObject(g, o, t, 0)); g.tag(o.name, cx, y + 42); }); });
+        list.forEach((o, j) => { const i = j + from, p = enter(k, s.objectMarks, i), cx = x + (w / list.length) * (j + 0.5), seen = focus(k, s.objectMarks, i);
+            if (p > 0) g.alpha(p * seen, () => { g.at(cx, y + (1 - p) * 12, 0.44 + 0.08 * p, () => drawObject(g, o, t, 0)); g.tag(o.name, cx, y + 42); }); });
     }
     /** An icon in a disc; its number, or a dot, when there is no icon for the phrase. */
     function bullet(i: number, x: number, y: number, r: number, on: boolean, done: boolean) {
@@ -78,7 +78,7 @@ export function drawSlide(kit: Kit, g: Gfx, s: Slide, k: number, t: number, vw: 
         let cy = y + Math.max(0, (h - tall) / 2);
         list.forEach((p, j) => {
             const i = j + from, a = enter(k, s.marks, i), rowH = wrapped[j]!.length * (size + 5) + 12, on = i === now && k < 1;
-            if (a > 0) g.alpha(a, () => {
+            if (a > 0) g.alpha(a * focus(k, s.marks, i), () => {
                 const dx = (1 - a) * 22;
                 if (on) { g.rr(x, cy, w, rowH, 12); g.fillStroke(withAlpha(tint(g, i), 0.16), withAlpha(tint(g, i), 0.55), 1.5); ctx.fillStyle = tint(g, i); ctx.fillRect(x + 14, cy + rowH - 3, (w - 28) * during(k, s.marks, i), 3); }
                 const rtl = RTL.test(p);
@@ -116,7 +116,7 @@ export function drawSlide(kit: Kit, g: Gfx, s: Slide, k: number, t: number, vw: 
             const list = s.objects.slice(0, narrow ? 3 : 4), n = list.length, gap = w0 / n, y = y0 + (narrow ? 82 : 96), sc = narrow ? 0.68 : 0.86;
             list.forEach((o, i) => { const cx = x0 + gap * (i + 0.5), p = enter(k, s.objectMarks, i), on = current(k, s.objectMarks) === i;
                 if (i) g.arrow(cx - gap + 66 * sc + 8, y, cx - 66 * sc - 8, y, g.c.a1, p, t, 4);
-                if (p > 0) g.alpha(p, () => { if (on) g.glow(cx, y, 100, o.color, 0.35); g.at(cx, y + (1 - p) * 24, sc * (on ? 1.06 : 0.96), () => drawObject(g, o, t, on ? 1 : 0)); g.tag(o.name, cx, y + 80 * sc + 14); }); });
+                if (p > 0) g.alpha(p * focus(k, s.objectMarks, i), () => { if (on) g.glow(cx, y, 100, o.color, 0.35); g.at(cx, y + (1 - p) * 24, sc * (on ? 1.06 : 0.96), () => drawObject(g, o, t, on ? 1 : 0)); g.tag(o.name, cx, y + 80 * sc + 14); }); });
             const top = y + 80 * sc + 40; column(x0, top, w0, y0 + h0 - top);
             break;
         }
@@ -149,7 +149,7 @@ export function drawSlide(kit: Kit, g: Gfx, s: Slide, k: number, t: number, vw: 
             const n = s.parts.length, cols = narrow ? 1 : n <= 3 ? n : 2, rows = Math.ceil(n / cols), gap = 14, cw = (w0 - gap * (cols - 1)) / cols, top = y0, ch = (y0 + h0 - top - gap * (rows - 1)) / rows;
             s.parts.forEach((p, i) => { const a = enter(k, s.marks, i); if (a <= 0) return;
                 const last = i === n - 1 && n % cols && cols > 1, x = last ? x0 + (w0 - cw) / 2 : x0 + (i % cols) * (cw + gap), y = top + Math.floor(i / cols) * (ch + gap) + (1 - a) * 22, on = i === now && k < 1, c = tint(g, i);
-                g.alpha(a, () => { panel(x, y, cw, ch, c, on ? 0.24 : 0.1); if (on) { ctx.fillStyle = c; ctx.fillRect(x + 16, y + ch - 5, (cw - 32) * during(k, s.marks, i), 4); }
+                g.alpha(a * focus(k, s.marks, i), () => { panel(x, y, cw, ch, c, on ? 0.24 : 0.1); if (on) { ctx.fillStyle = c; ctx.fillRect(x + 16, y + ch - 5, (cw - 32) * during(k, s.marks, i), 4); }
                     const wide = narrow || rows > 1;
                     if (wide) { const rtl = RTL.test(p); bullet(i, rtl ? x + cw - 36 : x + 36, y + ch / 2, Math.min(23, ch / 2 - 6), on, false); let size = narrow ? 18 : 21; while (size > 13 && words2(g, p, cw - 84, size, 9, 650).length * (size + 5) > ch - 14) size -= 1; const l = words2(g, p, cw - 84, size, 9, 650).length; label(g, p, rtl ? x + 14 : x + 70, y + ch / 2 - ((l - 1) * (size + 5)) / 2, cw - 84, size, 9, { weight: 650 }); }
                     else { bullet(i, x + cw / 2, y + 66, 38, on, false); let size = 23; while (size > 14 && words2(g, p, cw - 30, size, 12, 650).length * (size + 5) > ch - 140) size -= 1; const l = words2(g, p, cw - 30, size, 12, 650).length; label(g, p, x + 15, y + 124 + (ch - 134 - l * (size + 5)) / 2 + size / 2, cw - 30, size, 12, { weight: 650, center: true }); } }); });
@@ -161,7 +161,7 @@ export function drawSlide(kit: Kit, g: Gfx, s: Slide, k: number, t: number, vw: 
             g.line(lx, top + rowH / 2, lx, top + rowH * (n - 0.5), g.c.line, 5); g.line(lx, top + rowH / 2, lx, Math.min(reach, top + rowH * (n - 0.5)), tone, 5);
             s.parts.forEach((p, i) => { const a = enter(k, s.marks, i), y = top + rowH * (i + 0.5), on = i === now && k < 1;
                 ctx.beginPath(); ctx.arc(lx, y, 8, 0, 7); g.fillStroke(g.c.bg2, g.c.line, 2); if (a <= 0) return;
-                g.alpha(a, () => { bullet(i, lx, y, Math.min(21, rowH / 2 - 3), on, true); const x = lx + 38 + (1 - a) * 24, w = x0 + w0 - lx - 42; let size = narrow ? 19 : 24; while (size > 12.5 && words2(g, p, w - 26, size, 8, 650).length * (size + 5) > rowH - 12) size -= 1;
+                g.alpha(a * focus(k, s.marks, i), () => { bullet(i, lx, y, Math.min(21, rowH / 2 - 3), on, true); const x = lx + 38 + (1 - a) * 24, w = x0 + w0 - lx - 42; let size = narrow ? 19 : 24; while (size > 12.5 && words2(g, p, w - 26, size, 8, 650).length * (size + 5) > rowH - 12) size -= 1;
                     const l = words2(g, p, w - 26, size, 8, 650).length, hh = Math.min(rowH - 6, l * (size + 5) + 14); g.rr(x, y - hh / 2, w, hh, 11); g.fillStroke(on ? withAlpha(tint(g, i), 0.2) : withAlpha(g.c.soft, 0.08), on ? tint(g, i) : '', 1.8); label(g, p, x + 13, y - ((l - 1) * (size + 5)) / 2, w - 26, size, 8, { weight: 650 }); }); });
             break;
         }
@@ -172,14 +172,14 @@ export function drawSlide(kit: Kit, g: Gfx, s: Slide, k: number, t: number, vw: 
             let size = narrow ? 18 : 22, lines: string[][] = [];
             for (; size >= 12; size -= 1) { lines = s.parts.map((p) => words2(g, p, w0 - 96, size, 8, 600)); if (lines.reduce((a, l) => a + l.length * (size + 5) + 14, 0) <= h) break; }
             let y = top + 8;
-            s.parts.forEach((_, i) => { const p = during(k, s.marks, i), l = lines[i]!, all = l.join('').length; let left = k >= (s.marks[i] ?? 0) ? Math.ceil(all * clamp(p * 1.06)) : 0;
+            s.parts.forEach((_, i) => { ctx.save(); ctx.globalAlpha = focus(k, s.marks, i); const p = during(k, s.marks, i), l = lines[i]!, all = l.join('').length; let left = k >= (s.marks[i] ?? 0) ? Math.ceil(all * clamp(p * 1.06)) : 0;
                 const col = ['#dc2626', '#059669', '#2563eb', '#d97706'][i % 4]!, rt = RTL.test(l[0] || ''), bx = rt ? x0 + w0 - 40 : x0 + 40;
                 if (left > 0) { ctx.beginPath(); ctx.arc(bx, y + size / 2, 13, 0, 7); g.fillStroke(col, '', 0); if (s.numbered) g.text(String((s.first || 0) + i + 1), bx, y + size / 2 + 1, { size: 14, weight: 800, color: '#fff' }); else drawIcon(g, s.icons[i] || 'check', bx, y + size / 2, 16, '#ffffff'); }
                 l.forEach((line) => { const rtl = rt, show = line.slice(0, Math.max(0, left)); left -= line.length;
                     if (show) { ctx.direction = rtl ? 'rtl' : 'ltr'; g.text(show, rtl ? x0 + w0 - 64 : x0 + 64, y + size / 2, { size, weight: 600, align: rtl ? 'right' : 'left', color: '#1f2937' }); ctx.direction = 'ltr';
                         if (i === now && k < 1 && left <= 0 && left > -line.length) { const tw = ctx.measureText(show).width; g.at((rtl ? x0 + w0 - 64 - tw : x0 + 64 + tw) + 5, y + size * 0.6, 1, () => { g.rr(-3, -34, 9, 30, 3); g.fillStroke(col, '', 0); ctx.beginPath(); ctx.moveTo(-3, -5); ctx.lineTo(6, -5); ctx.lineTo(1.5, 3); ctx.closePath(); ctx.fillStyle = '#1f2937'; ctx.fill(); }, 0.5); } }
                     y += size + 5; });
-                y += 14; });
+                ctx.restore(); y += 14; });
             break;
         }
         case 'table': {
@@ -188,7 +188,7 @@ export function drawSlide(kit: Kit, g: Gfx, s: Slide, k: number, t: number, vw: 
             g.rr(x0, top, w0, hh, 10); g.fillStroke(tone, '', 0);
             (s.columns || []).forEach((c, i) => label(g, c, x0 + i * cw + 12, top + hh / 2, cw - 18, narrow ? 14 : 17, 1, { weight: 800, color: '#ffffff' }));
             rows.forEach((r, i) => { const a = enter(k, s.marks, i); if (a <= 0) return; const y = top + hh + i * rh, on = i === now && k < 1, d = during(k, s.marks, i);
-                g.alpha(a, () => { if (on) { ctx.fillStyle = withAlpha(tint(g, i), 0.2); ctx.fillRect(x0, y, w0, rh); ctx.fillStyle = tint(g, i); ctx.fillRect(x0, y, 5, rh); } g.line(x0, y + rh, x0 + w0, y + rh, g.c.line, 1);
+                g.alpha(a * focus(k, s.marks, i), () => { if (on) { ctx.fillStyle = withAlpha(tint(g, i), 0.2); ctx.fillRect(x0, y, w0, rh); ctx.fillStyle = tint(g, i); ctx.fillRect(x0, y, 5, rh); } g.line(x0, y + rh, x0 + w0, y + rh, g.c.line, 1);
                     r.slice(0, cols).forEach((c, j) => { if (on && d < (j / cols) * 0.8) return; let size = narrow ? 14 : 17; while (size > 10.5 && words2(g, c, cw - 20, size, 6, 600).length * (size + 4) > rh - 8) size -= 0.5; const l = Math.min(6, words2(g, c, cw - 20, size, 6, 600).length); label(g, c, x0 + j * cw + 12, y + rh / 2 - ((l - 1) * (size + 5)) / 2, cw - 20, size, 6, { weight: j ? 550 : 750 }); }); }); });
             break;
         }
