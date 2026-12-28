@@ -212,7 +212,9 @@ async function translate() {
 }
 
 function stopSpeech() {
-  try { window.speechSynthesis?.cancel(); } catch { /* none */ }
+  // ONLY this popup's own voice. `cancel()` silences the whole browser, and this runs on every
+  // scroll and resize: it was stopping an animated lesson each time it went full screen.
+  if (speaking.value) { try { window.speechSynthesis?.cancel(); } catch { /* none */ } }
   if (audio) { audio.pause(); audio = null; }
   speaking.value = '';
 }
@@ -249,6 +251,7 @@ async function speak(value: string, lang: string, which: 'source' | 'target') {
   u.rate = 0.95;
   u.onend = done;
   u.onerror = done;
+  window.speechSynthesis.cancel();      // the reader asked for this word now: a lesson being read pauses
   window.speechSynthesis.speak(u);
 }
 

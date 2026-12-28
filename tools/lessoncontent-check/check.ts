@@ -547,6 +547,7 @@ console.log('\nThe voice is the clock: where it is, and where it starts again');
     const marks = [0, 0.3, 0.6];
     check('only the point being spoken stands out: earlier ones are faint until the sentence is over', focus(0.5, marks, 1) === 1 && focus(0.5, marks, 0) < 0.35 && focus(1, marks, 0) === 1);
     const player = source('src/components/labs/docs/ExplainStory.vue'), reader = source('src/composables/useReader.ts');
+    check('the translate popup never silences a lesson: it cancels only its own voice', /if \(speaking\.value\) \{ try \{ window\.speechSynthesis\?\.cancel/.test(source('src/components/SelectionTranslator.vue')));
     check('pause keeps the letter and play goes on from it', /hold = over/.test(reader) && /run\(mine, from\.at, from\.char\)/.test(reader) && /char, between/.test(player));
     check('the picture never starts on a guess: no timer pretends that sound began', !/setTimeout\(start/.test(reader));
     check('a lesson is rebuilt when its words change, not when its page redraws', /vwatch\(\(\) => JSON\.stringify/.test(player));
