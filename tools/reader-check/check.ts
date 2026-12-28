@@ -55,6 +55,7 @@ import {
     tableSpeech,
     type ReaderLang,
 } from '../../src/utils/reader';
+import { offersTranslation, targetLanguage } from '../../src/utils/selectionContext';
 import { blocks, type TableBlock } from '../../src/utils/lessonContent';
 
 let failures = 0;
@@ -814,6 +815,20 @@ console.log('\n18. The catalogues cover every string the control can render');
             withoutComments(source(`src/i18n/messages/${locale}/index.ts`))
                 .includes('...reader,'));
     }
+}
+
+// The highlight-to-translate box. Its language comes from the profile, and neither the login of the
+// website nor the local sign-in of the desktop app carries it: the refresh at every start does.
+{
+    const refresh = withoutComments(source('src/store/auth.ts')).split('const refreshAdminFlag')[1]?.split('catch (err)')[0] || '';
+    check('translate: every start of the app reads the native language again',
+        /native_language:\s*profile\.native_language/.test(refresh) && refresh.includes('setUser('));
+    check('translate: the saved language wins', targetLanguage('fr', 'ar', 'ar') === 'fr');
+    check('translate: with none saved, the interface language', targetLanguage('', 'ar', 'en') === 'ar');
+    check('translate: with none saved and an English interface, the place', targetLanguage('', 'en', 'ar') === 'ar');
+    check('translate: English everywhere asks for a language', targetLanguage('', 'en', 'en') === '');
+    check('translate: an Arabic interface still offers it on an English lesson', offersTranslation('ar', 'ar', 'The kernel'));
+    check('translate: not offered on a text already in that language', !offersTranslation('ar', 'ar', 'النواة'));
 }
 
 console.log(failures === 0

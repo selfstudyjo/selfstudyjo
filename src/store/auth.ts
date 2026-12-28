@@ -99,13 +99,21 @@ export const useAuthStore = defineStore('auth', () => {
 
     /**
      * Refresh the user's is_admin flag from their profile and persist it.
+     *
+     * The native language comes with it: app 15's login does not carry it (nor does the desktop
+     * app's local sign-in), and without it a highlighted word has no language to be translated to.
      */
     const refreshAdminFlag = async (): Promise<boolean> => {
         if (!user.value?.id) return false;
+        const asked = user.value.id;
         try {
-            const profile = await userService.getUserProfile(user.value.id);
-            if (user.value) {
-                user.value = { ...user.value, is_admin: !!profile.is_admin };
+            const profile = await userService.getUserProfile(asked);
+            if (user.value && user.value.id === asked) {
+                user.value = {
+                    ...user.value,
+                    is_admin: !!profile.is_admin,
+                    native_language: profile.native_language ?? user.value.native_language,
+                };
                 authService.setUser(user.value);
             }
             return !!profile.is_admin;

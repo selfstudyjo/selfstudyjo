@@ -26,6 +26,25 @@ export function translationNeeded(native: string | null | undefined, interfaceLo
     return !!native && native !== interfaceLocale;
 }
 
+/**
+ * The language to translate into: the one saved in the profile, else the language the reader
+ * chose for the interface, else the one of their time zone. '' only when all of them say English,
+ * which is also what most of the material is written in.
+ */
+export function targetLanguage(profile: string, interfaceLocale: string, zone: string): string {
+    if (profile) return profile;
+    if (interfaceLocale && interfaceLocale !== 'en') return interfaceLocale;
+    return zone && zone !== 'en' ? zone : '';
+}
+
+/**
+ * Whether to offer a translation of THIS text. An Arabic reader with an Arabic interface still
+ * reads English lessons, so the text decides, not only the interface.
+ */
+export function offersTranslation(target: string, interfaceLocale: string, text: string): boolean {
+    return !target || translationNeeded(target, interfaceLocale) || guessLanguage(text, 'en') !== target;
+}
+
 /** A selection worth a box: has a letter, is not just whitespace or punctuation. */
 export function isTranslatable(text: string, max: number): boolean {
     const t = String(text || '').trim();

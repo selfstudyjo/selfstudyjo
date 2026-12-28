@@ -65,6 +65,8 @@
             <button type="button" class="sfs-sel__btn" @click="copy">
               <span>{{ copied ? $t('Copied') : $t('Copy') }}</span>
             </button>
+            <!-- the language was guessed, not chosen: the way to choose it -->
+            <router-link v-if="!savedNative" to="/profile" class="sfs-sel__link" @click="close">{{ $t('Native language') }}</router-link>
             <span v-if="sourceName" class="sfs-sel__from">{{ $t('Translated from {v0}', { v0: sourceName }) }}</span>
           </div>
         </template>
@@ -83,8 +85,8 @@
  * the E-Learning desktop app (which runs this same build). Nothing reaches
  * `v-html`: a translation is model output and is rendered as text.
  *
- * No translation is offered when the interface language IS the native language
- * (requirement 4) - only the speaker. Signed-out readers get no box at all.
+ * No translation is offered for a text already in the native language when the
+ * interface is in it too - only the speaker. Signed-out readers get no box at all.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -96,7 +98,8 @@ import {
   selectionTranslateService, MAX_SELECTION_CHARS,
   type SelectionTranslation,
 } from '@/services/selectionTranslate.service';
-import { guessLanguage, isTranslatable, kindForPath, surroundingText, translationNeeded } from '@/utils/selectionContext';
+import { guessLanguage, isTranslatable, kindForPath, offersTranslation, surroundingText, targetLanguage } from '@/utils/selectionContext';
+import { countryFromTimeZone, languageForCountry } from '@/utils/nativeLanguage';
 import { newsService } from '@/services/news.service';
 
 const auth = useAuthStore();
@@ -116,12 +119,15 @@ const box = ref<HTMLElement | null>(null);
 const pos = reactive({ x: 0, y: 0 });
 let context = { kind: 'page' as ReturnType<typeof kindForPath>, title: '', surrounding: '' };
 let anchorRect: DOMRect | null = null;
+let anchorRange: Range | null = null;
 let audio: HTMLAudioElement | null = null;
 let seq = 0;
 
-const native = computed<string>(() => String((auth.user as any)?.native_language || ''));
+const zoneLanguage = languageForCountry(countryFromTimeZone());
+const savedNative = computed<string>(() => String(auth.user?.native_language || ''));
+const native = computed<string>(() => targetLanguage(savedNative.value, localeId.value, zoneLanguage));
 const nativeLocale = computed(() => (isLocaleId(native.value) ? getLocale(native.value) : null));
-const offerTranslate = computed(() => !native.value || translationNeeded(native.value, localeId.value));
+const offerTranslate = computed(() => offersTranslation(native.value, localeId.value, text.value));
 const targetDir = computed(() => (result.value ? getLocale(result.value.target).direction : 'ltr'));
 const sourceLang = computed(() => result.value?.source_language || guessLanguage(text.value, localeId.value));
 const sourceName = computed(() => {
@@ -164,6 +170,7 @@ function readSelection() {
   }
   text.value = value;
   anchorRect = rect;
+  anchorRange = range.cloneRange();
   open.value = true;
   place();
 }
@@ -192,7 +199,14 @@ function onKeyUp(e: KeyboardEvent) {
 function onPointerDown(e: Event) {
   if (open.value && box.value && !box.value.contains(e.target as Node)) close();
 }
-function onScroll() { if (open.value && !expanded.value) close(); }
+function onScroll() {
+  if (!open.value || expanded.value || !anchorRect) return;
+  // Every scroll on the page arrives here, a chat or a console scrolling by itself included: the
+  // box closes only when the highlighted text itself has moved.
+  const now = anchorRange?.getBoundingClientRect();
+  if (now && Math.abs(now.top - anchorRect.top) < 4 && Math.abs(now.left - anchorRect.left) < 4) return;
+  close();
+}
 
 async function translate() {
   expanded.value = true;
