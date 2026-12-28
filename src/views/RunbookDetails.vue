@@ -69,7 +69,7 @@
 
         <!-- A narrated, animated walk through the procedure, drawn with the teaching objects. -->
         <ExplainStory v-if="runbook.sections?.length" :id="'runbook-story-' + runbookId" :title="$td(runbook)"
-                      :blocks="storyBlocks" :heading="$t('Animated walkthrough')" />
+                      :blocks="storyBlocks" :en="englishBlocks" :heading="$t('Animated walkthrough')" />
 
         <!-- Sections -->
         <div class="sections-container">
@@ -157,7 +157,7 @@ import ReadAloud from '@/components/ReadAloud.vue';
 import { blocksFromSections } from '@/utils/labDocs2d/storyBlocks';
 import LessonTrail from '@/components/LessonTrail.vue';
 import RunbookDocument from '@/components/runbook/RunbookDocument.vue';
-import { td } from '@/i18n/runtime';
+import { localeId, td } from '@/i18n/runtime';
 import { runbookService, type Runbook, type RunBookSection } from '@/services/runbook.service';
 
 /**
@@ -196,6 +196,9 @@ const spokenParts = computed(() =>
 /** The animated walkthrough: every step - its heading, its prose, and its code typed into the right tool. */
 const storyBlocks = computed(() => blocksFromSections((runbook.value?.sections || []).map((s) => ({
     title: td(s), content: s.is_code_block ? (s.content || '') : td(s, 'content'), code: !!s.is_code_block }))));
+/** The English sections: a translated walkthrough chooses its pictures from them. */
+const englishBlocks = computed(() => (localeId.value === 'en' ? undefined : blocksFromSections((runbook.value?.sections || []).map((s) => ({
+    title: s.title || '', content: s.content || '', code: !!s.is_code_block })))));
 
 const fetchRunbook = async () => {
   if (isNaN(runbookId) || runbookId <= 0) {

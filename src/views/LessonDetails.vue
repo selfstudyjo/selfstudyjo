@@ -187,7 +187,7 @@
             -->
             <!-- A narrated, animated walk through this lesson, drawn with the teaching objects. -->
             <ExplainStory v-if="contentBlocks.length" id="lesson-story" :key="'story-' + lessonId" :title="$td(lesson)"
-                          :blocks="allBlocks" :heading="hasFilm ? $t('Animated lesson') : $t('Animated lesson summary')" />
+                          :blocks="allBlocks" :en="englishBlocks" :heading="$t('Animated lesson')" />
             <div v-if="contentBlocks.length" class="lesson-body">
               <template v-for="(block, index) in contentBlocks" :key="index">
                 <h3 v-if="block.kind === 'heading'" class="lesson-h3">
@@ -478,7 +478,7 @@ import ReadAloud from '@/components/ReadAloud.vue';
 import TopicInterview from '@/components/topicinterview/TopicInterview.vue';
 import { buildScope } from '@/utils/topicInterview';
 import RichText from '@/components/RichText.vue';
-import { rel, td } from '@/i18n/runtime';
+import { localeId, rel, td } from '@/i18n/runtime';
 import { courseService, type Comment, type Course, type Homework, type Lesson } from '@/services/course.service';
 import { quizService } from '@/services/quiz.service';
 import { runbookService, type Runbook } from '@/services/runbook.service';
@@ -561,9 +561,10 @@ const loginLink = computed(() => ({
 /** The write-up, in the reader's language, as blocks. */
 const allBlocks = computed(() =>
     lesson.value ? blocks(td(lesson.value, 'content')) : []);
+/** The English write-up beside a translated one: the animated lesson chooses its pictures from it. */
+const englishBlocks = computed(() => (localeId.value === 'en' || !lesson.value ? undefined : blocks(lesson.value.content || '')));
 /** What is READ on the page: the film's storyboard is played, never printed. */
 const contentBlocks = computed(() => allBlocks.value.filter(b => !isFilm(b)));
-const hasFilm = computed(() => allBlocks.value.length !== contentBlocks.value.length);
 const headings = computed(() =>
     lesson.value ? outline(td(lesson.value, 'content')) : []);
 const minutes = computed(() =>

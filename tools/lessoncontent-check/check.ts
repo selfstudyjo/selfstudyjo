@@ -40,7 +40,9 @@ import {
 import { Gfx } from '../../src/utils/labDocs2d/explainers';
 import { FILM_KINDS, buildFilm, parseFilm } from '../../src/utils/labDocs2d/film';
 import { buildExample, columnsOf, pageItems, NARROW } from '../../src/utils/labDocs2d/example';
-import { buildStory } from '../../src/utils/labDocs2d/story';
+import { buildStory, sentences } from '../../src/utils/labDocs2d/story';
+import { explainCode, CODE_ENGLISH } from '../../src/utils/labDocs2d/explainCode';
+import { warp, during, marksIn, portions } from '../../src/utils/labDocs2d/timing';
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -466,7 +468,7 @@ console.log('\nA lesson film: the storyboard in an `animation` fence');
     // THE PRACTICAL EXAMPLE (example.ts): simulated, from the page's own code and output.
     const page = 'We count the orders.\n\n## Look at the table\nCount the rows per day:\n\n```sql\nSELECT day, COUNT(*) AS orders FROM shop.orders GROUP BY day -- one row for each day\n```\n\n| day | orders |\n|---|---|\n| Mon | 12 |\n\n## Run the report\nStart the script.\n\n```bash\n$ python report.py\n```\n\n```\nMon 12 orders\n```\n\n```animation\nbig A @ b || First.\n```\n';
     const ex = buildExample({ title: 'Orders', blocks: blocks(page) as any });
-    check('an example sets the task, does each step, shows its result and closes', ex.beats.map(b => b.kind).join(' ') === 'task write look run write run done', ex.beats.map(b => b.kind).join(' '));
+    check('an example sets the task, does each step, shows its result and closes', ex.beats.map(b => b.kind).join(' ') === 'task task write look run write run done', ex.beats.map(b => b.kind).join(' '));
     const grid = ex.beats.find(b => b.view === 'grid'), out = ex.beats.find(b => b.view === 'out');
     check("a query's result is the table the page prints", grid?.code?.rows[0]?.join() === 'Mon,12');
     check("a command's output is the block the page prints after it", out?.code?.out.join() === 'Mon 12 orders' && out.code.win === 'terminal');
@@ -492,7 +494,23 @@ console.log('\nA lesson film: the storyboard in an `animation` fence');
     const rg = new Gfx(real, { ink: '#fff', muted: '#999', accent: '#667eea', accent2: '#f472b6', accent3: '#22d3ee', surface: '#fff', good: '#22c55e', bad: '#ef4444' } as any);
     try { for (const e of [ex, plainEx]) for (const w of [960, NARROW]) { e.setWidth(w); e.beats.forEach((_, i) => { for (let k = 0; k <= 1; k += 0.005) e.draw(rg, { t: k * 5, beat: i, k }); }); } } catch (e) { strict = String(e); }
     check('no frame asks the canvas for a shape it refuses', !strict, strict);
+    // THE WHOLE PAGE IS TAUGHT, AND THE VOICE IS THE CLOCK.
+    const long = Array.from({ length: 14 }, (_, i) => `Sentence number ${i} explains one more idea, and it is long enough to need its own moment on the screen.`);
+    const full = `${long.join(' ')}\n\n## Points\n${long.map(x => '- ' + x).join('\n')}\n\n| name | use |\n|---|---|\n${long.map((_, i) => `| tool ${i} | job ${i} |`).join('\n')}\n\n\`\`\`python\nimport os\n# read the file once\nrows = load()\nfor r in rows:\n    print(r)\n\`\`\`\n`;
+    const lesson = buildStory({ title: 'Everything', blocks: blocks(full) as any }), said = lesson.beats.map(b => b.caption).join(' ');
+    check('every sentence, list item and table row of a page is spoken, none cut off', long.every(x => said.split(x).length >= 3) && long.every((_, i) => said.includes(`tool ${i}: job ${i}`)) && !/…/.test(said));
+    const typedLines = lesson.beats.flatMap(b => b.stage?.mode === 'write' ? Array.from({ length: b.stage.to! - b.stage.from! + 1 }, (_, i) => b.stage!.from! + i) : []);
+    check('every line of a listing is typed once, in order, with a sentence of its own', typedLines.join() === '0,1,2,3,4', typedLines.join());
+    check("the author's comment is what is said while its lines are typed", lesson.beats.some(b => b.caption.includes('read the file once')));
+    check('things on a slide enter in the order they are said, inside the sentence', lesson.beats.every(b => !b.slide || b.slide.marks.every((m, i, a) => m >= 0 && m <= 1 && (!i || m >= a[i - 1]!))));
+    const mk = marksIn('First the plan, then the review.', ['plan', 'review']);
+    check('an item arrives when it is named, and the drawing completes with the last word', warp(mk[1]! - 0.01, mk, 0.8) < 0.41 && warp(mk[1]!, mk, 0.8) >= 0.4 && warp(1, mk, 0.8) === 1 && during(1, mk, 1) === 1);
+    check('a long passage is divided, never shortened', portions([long.join(', ')], 230).join(' ').replace(/\s+/g, '') === long.join(', ').replace(/\s+/g, ''));
+    const opt = explainCode('aws s3 cp \\\n  --recursive \\\n  ./a s3://b', 'terminal', CODE_ENGLISH, columnsOf);
+    check('one command over several lines is one part, and --option is not a comment', opt.length === 1 && opt[0]!.say === 'We run aws s3 cp.', opt);
+    check('sentences keep file names and decimals whole', sentences('Open main.py now. It takes 3.5 seconds.').length === 2);
     const player = readFileSync('src/components/labs/docs/ExplainStory.vue', 'utf8');
+    check('the picture is driven by the voice: its progress, its start, and a rest before the next passage', /reader\.progress\(\)/.test(player) && /reader\.voiced\.value/.test(player) && /between:/.test(player) && !/locate\(|beatStart\(/.test(player));
     check('the player never opens a real playground, the assistant stage or Drawing Papers', !/AssistantStage|labsService|to="\/draw"/.test(player));
     const eager = ['LessonDetails', 'RunbookDetails', 'LabWorkspace'].filter(v => /^import .*(ExplainStory\.vue|labDocs2d\/(story|example|scenes|explainers)')/m.test(readFileSync(`src/views/${v}.vue`, 'utf8')));
     check('no page loads the player or its drawings up front', eager.length === 0, eager.join());

@@ -638,7 +638,9 @@ export interface SpeechAudio {
      * anything the server voiced correctly. `1` skips the resynthesis pass
      * entirely rather than running an identity transform over it.
      */
-    play(url: string, ratio?: number): Promise<void>;
+    play(url: string, ratio?: number, onStart?: () => void): Promise<void>;
+    /** How much of the clip has been HEARD, 0..1. 0 when nothing is playing. */
+    progress(): number;
     /** Stop whatever is playing. Safe to call when nothing is. */
     stop(): void;
     /**
@@ -666,7 +668,7 @@ function elementFallback(): SpeechAudio {
     return {
         capable: false,
         prime() { /* nothing to unlock */ },
-        play(url) {
+        play(url, _ratio, onStart) {
             return new Promise<void>(resolve => {
                 let done = false;
                 const finish = () => {
@@ -679,6 +681,7 @@ function elementFallback(): SpeechAudio {
                     const audio = new Audio(url);
                     audio.volume = 1;
                     audio.onended = finish;
+                    audio.onplaying = () => { onStart?.(); onStart = undefined; };
                     audio.onerror = finish;
                     element = audio;
                     playing = true;
@@ -696,6 +699,7 @@ function elementFallback(): SpeechAudio {
         // No measurement is possible, so a nominal level keeps the mouth moving
         // rather than leaving a speaking figure sitting with its jaw shut.
         energy() { return playing ? 0.62 : 0; },
+        progress() { return element && playing && element.duration > 0 ? Math.min(1, element.currentTime / element.duration) : 0; },
         dispose() { this.stop(); },
     };
 }
@@ -710,6 +714,8 @@ export function createSpeechAudio(): SpeechAudio {
     let chain: VoiceChain | null = null;
     let probe: Float32Array | null = null;
     let source: AudioBufferSourceNode | null = null;
+    /** Context time the clip began and how long it lasts as played. */
+    let startedAt = 0, lasts = 1;
     /**
      * Every `stop()` and every new `play()` invalidates whatever was in flight.
      *
@@ -751,7 +757,7 @@ export function createSpeechAudio(): SpeechAudio {
             const ctx = ensure();
             if (ctx && ctx.state === 'suspended') void ctx.resume();
         },
-        async play(url, ratio = IDENTITY_RATIO) {
+        async play(url, ratio = IDENTITY_RATIO, onStart) {
             const mine = ++generation;
             const ctx = ensure();
             if (!ctx || !chain) return;
@@ -808,6 +814,9 @@ export function createSpeechAudio(): SpeechAudio {
                     };
                     source = node;
                     node.start();
+                    startedAt = ctx.currentTime;
+                    lasts = Math.max(0.05, buffer!.duration / ratio);
+                    onStart?.();
                 } catch {
                     resolve();
                 }
@@ -816,6 +825,12 @@ export function createSpeechAudio(): SpeechAudio {
         stop() {
             generation++;
             stopSource();
+        },
+        progress() {
+            if (!context || !source) return 0;
+            // a Bluetooth headset is heard a quarter of a second late: count what has been heard
+            const late = context.outputLatency || context.baseLatency || 0;
+            return Math.max(0, Math.min(1, (context.currentTime - startedAt - late) / lasts));
         },
         energy() {
             if (!chain || !probe || !source) return 0;

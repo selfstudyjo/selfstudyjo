@@ -27,12 +27,13 @@
       <div ref="stage" class="exs__stage" dir="ltr">
         <canvas ref="canvas" class="exs__canvas" :style="{ aspectRatio: stageW + ' / ' + H, '--exs-ar': stageW / H }" role="img" :aria-label="caption" />
       </div>
-      <p class="exs__caption" dir="auto" aria-live="polite">{{ caption }}</p>
+      <p class="exs__caption" :class="{ 'is-waiting': waiting }" dir="auto" aria-hidden="true"><span class="exs__said">{{ caption.slice(0, spoken) }}</span><span class="exs__rest">{{ caption.slice(spoken) }}</span></p>
+      <p class="exs__sr" aria-live="polite">{{ caption }}</p>
       <div class="exs__controls">
         <button type="button" class="exs__ctl" :aria-label="$t('Previous step')" @click="step(-1)">‹</button>
         <button type="button" class="exs__ctl exs__ctl--play" :aria-label="running ? $t('Pause') : $t('Play')" @click="toggle">{{ running ? '❚❚' : '▶' }}</button>
         <button type="button" class="exs__ctl" :aria-label="$t('Next step')" @click="step(1)">›</button>
-        <ol class="exs__dots">
+        <ol class="exs__dots" :class="{ 'is-many': (story?.beats.length || 0) > 24 }">
           <li v-for="(b, i) in story?.beats || []" :key="i">
             <button type="button" class="exs__dot" :class="{ 'is-on': i === beat, 'is-done': i < beat }" :aria-label="b.caption" @click="jump(i)" />
           </li>
@@ -51,27 +52,30 @@
 
 <script setup lang="ts">
 /**
- * A narrated, animated explanation of any text (labDocs2d/story.ts), drawn with the
- * platform's teaching objects (eduObjects.ts). "Listen and watch" reads the steps
- * aloud through the ONE reader (useReader) and the picture follows the voice: the
- * current beat IS the passage being spoken, so they cannot drift apart. Without the
- * voice it plays on its own timer and can be stepped.
+ * A narrated, animated explanation of any page (labDocs2d/story.ts) or its practical
+ * example (labDocs2d/example.ts), read aloud through the ONE reader (useReader).
  *
- * TWO SHOWS, ONE PLAYER. `story` explains the page; `example` (labDocs2d/example.ts) solves
- * its problem step by step in a simulated terminal, query editor, file editor or browser.
- * The example replaced the live demo that drove the student's real playground inside the
- * page: nothing here contacts a server or loads a tool, and neither show starts the other.
- * A show is built on the first press, so a page nobody plays costs nothing.
+ * THE VOICE IS THE CLOCK. Each scene is drawn from `k`, how much of its sentence has been
+ * HEARD (reader.progress), and everything in the scene enters at the word that names it
+ * (labDocs2d/timing.ts). A scene appears when its sound starts, not while it is being
+ * fetched; it completes with the last word; and the reader then waits a moment
+ * (`between`) before the next passage, so no scene is cut off. Before this the picture ran on
+ * a clock of its own and typed a whole file during one unrelated sentence. Without the
+ * voice the same `k` runs at reading speed.
  *
- * `translate` is for English-only sources (the lab glossary): the captions are put
- * into the reader's language through app 27 before they are drawn and spoken, and
- * cached; a failure keeps the English (an English sentence in an English voice,
- * never English words in another language's voice).
+ * TWO SHOWS, ONE PLAYER, neither starts the other, and nothing here opens a playground. A
+ * show is built on the first press, so a page nobody plays costs nothing; the models and
+ * icons (labDocs2d/art.ts) are downloaded then too, and a scene never waits for them.
+ *
+ * `translate` is for English-only sources (the lab glossary): the TEXT is translated through
+ * app 27 before the show is built, so the slides, the caption and the voice are one
+ * language; a failure keeps the English, in an English voice.
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch as vwatch, nextTick } from 'vue';
-import { Gfx, H, W, locate, beatStart, type Explainer } from '@/utils/labDocs2d/explainers';
-import { buildStory } from '@/utils/labDocs2d/story';
-import { buildExample, NARROW, type PracticalExample } from '@/utils/labDocs2d/example';
+import { Gfx, H, W, type Beat, type Explainer } from '@/utils/labDocs2d/explainers';
+import { buildStory, sentences, type StorySource } from '@/utils/labDocs2d/story';
+import { buildExample, NARROW } from '@/utils/labDocs2d/example';
+import { loadArt } from './loadArt';
 import type { StoryBlock } from '@/utils/labDocs2d/storyBlocks';
 import type { Tool } from '@/utils/labDocs2d/scenes';
 import { themePalette } from './themePalette';
@@ -79,15 +83,19 @@ import { useReader } from '@/composables/useReader';
 import { useFullscreen } from '@/composables/useFullscreen';
 import { plain, detectLang, emptyPlan, type ReadingPlan, type ReaderLang } from '@/utils/reader';
 import { localeId, t } from '@/i18n/runtime';
-import { languagesService } from '@/services/languages.service';
+import { assistantService } from '@/services/assistant.service';
 import { note as noteActivity } from '@/composables/useActivity';
 
 const props = defineProps<{ id: string; title: string; text?: string; steps?: string[]; blocks?: StoryBlock[];
+  /** The same blocks in English when the page is translated: they choose the pictures. */
+  en?: StoryBlock[];
   example?: string; ask?: string; heading?: string; translate?: boolean;
   /** Start by itself, with the voice: the assistant opens an example the student chose. */
   autoplay?: 'story' | 'example' }>();
 const emit = defineEmits<{ (e: 'done'): void }>();
-const source = () => ({ title: props.title, text: props.text || '', steps: props.steps, blocks: props.blocks, example: props.example, ask: props.ask });
+/** The source in the reader's language, once `translate` has brought it. */
+let translated: Partial<StorySource> | null = null;
+const source = (): StorySource => ({ title: props.title, text: props.text || '', steps: props.steps, blocks: props.blocks, en: props.en, example: props.example, ask: props.ask, ...(translated || {}) });
 
 const reader = useReader();
 const root = ref<HTMLElement | null>(null);
@@ -98,17 +106,31 @@ const playing = ref(false);
 const beat = ref(0);
 const note = ref('');
 const canvas = ref<HTMLCanvasElement | null>(null);
-const captions = ref<string[] | null>(null);
+/** Characters of the caption already said: they are marked as the voice passes them. */
+const spoken = ref(0);
 type Mode = 'story' | 'example';
+type Show = Explainer & { tool: Tool | null; setWidth?(w: number): void };
 const mode = ref<Mode>('story');
 /** The show on screen. Null until something is played. */
-const story = shallowRef<(Explainer & { tool: Tool | null }) | null>(null);
-const built: Partial<Record<Mode, Explainer & { tool: Tool | null }>> = {};
+const story = shallowRef<Show | null>(null);
+const built: Partial<Record<Mode, Show>> = {};
 /** The logical width drawn: a phone gets a narrower stage with larger words. */
 const stageW = ref(W);
 const stage = ref<HTMLElement | null>(null);
 /** The tool this page is about: offered as a plain link, for practising afterwards. */
 const liveTool = computed(() => { const x = story.value?.tool; return x && (x.route || x.playground) ? x : null; });
+/** What each kind of line in a listing does (labDocs2d/explainCode.ts). */
+function codeWords() {
+  return {
+    import: t('We import {v0}.'), func: t('We define the function {v0}.'), cls: t('We define the class {v0}.'), set: t('We set {v0}.'), call: t('We call {v0}.'),
+    when: t('This condition decides what happens next.'), loop: t('This loop repeats the lines inside it.'), ret: t('This line gives the result back.'),
+    select: t('We choose the columns {v0}.'), from: t('The data comes from {v0}.'), join: t('We join it with {v0}.'), where: t('We keep only the rows that match this condition.'),
+    group: t('We group the rows by {v0}.'), sort: t('We sort the result by {v0}.'), cmd: t('We run {v0}.'), block: t('This part configures {v0}.'),
+    html: t('We add {v0} to the page.'), create: t('We create {v0}.'), insert: t('We add rows to {v0}.'), show: t('Look at these lines.'),
+    lines: t('Then we write these lines.'), prints: t('It prints: {v0}'), row: t('The first row shows {v0}.'),
+  };
+}
+const storyWords = () => ({ code: codeWords(), result: t('We run it and read the result.'), run: t('Run'), saved: t('Saved'), output: t('Output'), recap: t('That is the whole lesson. We covered these points.') });
 function exampleWords() {
   return {
     task: t('Practical example: {v0}.'), plan: t('This is our plan.'),
@@ -117,19 +139,19 @@ function exampleWords() {
     columns: t('We run the query. The result has these columns: {v0}.'), look: t('Look at the highlighted line: {v0}'),
     page: t('We open the page in the browser and check what the user sees.'),
     done: t('Done. These are the steps we followed. Now try it yourself.'),
-    run: t('Run'), saved: t('Saved'), output: t('Output'), steps: t('Steps'),
+    run: t('Run'), saved: t('Saved'), output: t('Output'), steps: t('Steps'), code: codeWords(),
   };
 }
 function load(m: Mode) {
   if (story.value && mode.value === m) return;
   mode.value = m;
-  story.value = built[m] || (built[m] = m === 'example' ? buildExample(source(), exampleWords()) : buildStory(source()));
-  captions.value = null; beat.value = 0; time = 0;
+  story.value = built[m] || (built[m] = m === 'example' ? buildExample(source(), exampleWords()) : buildStory(source(), storyWords()));
+  setBeat(0);
 }
 /** One id per show, so each button knows whether IT is the one being read. */
 const readId = computed(() => (mode.value === 'example' ? props.id + '-example' : props.id));
-const beats = () => story.value?.beats || [];
-const caption = computed(() => (captions.value?.[beat.value]) || story.value?.beats[beat.value]?.caption || '');
+const beats = (): Beat[] => story.value?.beats || [];
+const caption = computed(() => story.value?.beats[beat.value]?.caption || '');
 /** The reader pressed something that ends the voice, as opposed to it finishing or failing. */
 let asked = false;
 /** This show was started WITH the voice, so Play after a pause or a stop brings the voice back. */
@@ -137,15 +159,33 @@ let withVoice = false;
 const hush = () => { asked = true; reader.stop(); };
 const running = computed(() => (voiceOn.value ? reader.state.value !== 'paused' : playing.value));
 const voiceOn = computed(() => reader.isReading(readId.value) && reader.state.value !== 'idle');
+/** Pressed, but no sound yet: the picture waits for the voice. */
+const waiting = computed(() => voiceOn.value && reader.voiced.value < 0);
 
 vwatch(() => [props.title, props.text, props.steps, props.blocks, props.example, localeId.value], () => {
-  delete built.story; delete built.example;
+  translated = null; delete built.story; delete built.example;
   if (!open.value) { story.value = null; return; }
   const m = mode.value; story.value = null; load(m); resize();
 });
 
 const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/** `time` only turns gears and blinks lights. What is ON the picture comes from `k`. */
 let time = 0, last = 0, raf = 0;
+/** 0..1 of the current sentence; seconds into it when nobody is speaking; the cut between scenes. */
+let k = 0, since = 0, cutAt = 1;
+/** Rest at the end of a scene, everything on it said and drawn. */
+const REST = 0.75;
+function setBeat(i: number, at = 0) {
+  const a = beats()[beat.value] as { stage?: { code?: unknown } } | undefined, b = beats()[i] as typeof a;
+  if (i !== beat.value && !(a?.stage && a.stage.code === b?.stage?.code)) cutAt = 0;      // the same window simply goes on
+  beat.value = i; k = at; since = 0; mark();
+}
+/** Moves the mark in the caption, a whole word at a time. */
+function mark() {
+  const s = caption.value, n = k >= 1 ? s.length : Math.floor(s.length * k);
+  const end = n <= 0 ? 0 : n >= s.length ? s.length : (s.indexOf(' ', n) + 1 || (/\s/.test(s) ? s.length : n));
+  if (end !== spoken.value) spoken.value = end;
+}
 let gfx: Gfx | null = null;
 let ro: ResizeObserver | null = null;
 let io: IntersectionObserver | null = null;
@@ -156,19 +196,12 @@ function draw() {
   if (!el || !story.value) return;
   if (!gfx) { const ctx = el.getContext('2d'); if (!ctx) return; gfx = new Gfx(ctx, themePalette()); }
   const ctx = gfx.ctx;
-  const list = beats();
-  let k: number;
-  if (voiceOn.value) {
-    k = Math.min(1, (time - beatStart(list, beat.value)) / Math.max(1, list[beat.value]?.dur || 3));
-    k = Math.max(0, k);
-  } else {
-    const at = locate(list, time); beat.value = at.beat; k = at.k;
-  }
   ctx.setTransform(el.width / stageW.value, 0, 0, el.height / H, 0, 0);
   ctx.clearRect(0, 0, W, H);
   ctx.save();
   gfx.background();
-  try { story.value.draw(gfx, { t: time, beat: beat.value, k: reduced && !playing.value ? 0.85 : k }); } finally { ctx.restore(); }
+  try { story.value.draw(gfx, { t: time, beat: beat.value, k: reduced && !playing.value ? 1 : k }); } finally { ctx.restore(); }
+  if (cutAt < 1 && !reduced) { ctx.save(); ctx.globalAlpha = 1 - cutAt; gfx.background(); ctx.restore(); }   // a soft cut between scenes
 }
 
 function tick(now: number) {
@@ -178,18 +211,31 @@ function tick(now: number) {
   if (last && now - last < 30) { raf = requestAnimationFrame(tick); return; }
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
   last = now;
-  if (!(voiceOn.value && reader.state.value === 'paused')) time += dt;
-  if (voiceOn.value) {   // hold on the spoken beat; idle motion keeps going
-    const b0 = beatStart(beats(), beat.value), b1 = b0 + (beats()[beat.value]?.dur || 3);
-    if (time >= b1) time = b1 - 0.001;
-    if (time < b0) time = b0;
-  } else if (time >= length()) {   // the show ends on its last picture; Play starts it again
-    time = length() - 0.001; playing.value = false; draw(); return;
+  if (voiceOn.value) {
+    if (reader.state.value !== 'paused') {
+      time += dt; cutAt = Math.min(1, cutAt + dt * 5);
+      const heard = reader.voiced.value;
+      if (heard >= 0) {
+        if (heard !== beat.value) setBeat(Math.min(heard, beats().length - 1));
+        const to = reader.progress();
+        // word by word from the voice, smoothed; said again after a pause, it starts again
+        if (to < k - 0.15) k = to; else k = to >= 1 ? Math.min(1, k + Math.max(dt * 3, (1 - k) * dt * 14)) : Math.max(k, k + (to - k) * Math.min(1, dt * 12));
+      }
+    }
+  } else {
+    time += dt; since += dt; cutAt = Math.min(1, cutAt + dt * 5);
+    const dur = Math.max(2, beats()[beat.value]?.dur || 3);
+    if (since >= dur + REST) {
+      if (beat.value >= beats().length - 1) { k = 1; playing.value = false; mark(); draw(); return; }   // it ends on its last picture; Play starts it again
+      setBeat(beat.value + 1);
+    }
+    k = Math.min(1, since / dur);
   }
+  mark();
   draw();
   raf = requestAnimationFrame(tick);
 }
-const length = () => beatStart(beats(), beats().length);
+const ended = () => beat.value >= beats().length - 1 && k >= 1;
 const wake = () => start();
 function start() { if (!raf && playing.value) { last = 0; raf = requestAnimationFrame(tick); } }
 function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
@@ -199,9 +245,9 @@ function resize() {
   if (!el) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(220, el.clientWidth);
-  const logical = mode.value === 'example' && w < 600 ? NARROW : W;
+  const logical = story.value?.setWidth && w < 600 ? NARROW : W;      // a lesson film is drawn for the wide stage only
   stageW.value = logical;
-  if (mode.value === 'example') (story.value as PracticalExample | null)?.setWidth(logical);
+  story.value?.setWidth?.(logical);
   const px = Math.min(Math.round(w * dpr), 1920);   // a 4K screen must not mean a 4K canvas
   el.width = px; el.height = Math.round(px * (H / logical));
   draw();
@@ -224,10 +270,12 @@ async function show() {
     document.addEventListener('visibilitychange', wake);
   }
   resize();
+  void loadArt().then(() => { if (open.value && !raf) draw(); });
 }
 
 async function watch(m: Mode) {
   withVoice = false;
+  await localise();
   load(m);
   await show();
   playing.value = !reduced;
@@ -245,89 +293,78 @@ function toggle() {
     if (reader.state.value === 'paused') { reader.resume(); playing.value = true; start(); } else reader.pause();
     return;
   }
-  if (withVoice) { void speakFrom(time >= length() - 0.01 ? 0 : beat.value); return; }
+  if (withVoice) { void speakFrom(ended() ? 0 : beat.value); return; }
   playing.value = !playing.value;
-  if (playing.value && time >= length() - 0.01) { time = 0; beat.value = 0; }
+  if (playing.value && ended()) setBeat(0); else if (playing.value && k >= 1) { k = 0; since = 0; }
   if (playing.value) start(); else stopLoop();
 }
 
 function jump(i: number) {
   if (voiceOn.value) { void speakFrom(i); return; }   // the voice moves to the step, it does not stop
-  beat.value = i;
-  time = beatStart(beats(), i) + 0.01;
+  setBeat(i, playing.value ? 0 : 1);      // stepping by hand shows the finished scene
+  if (!playing.value) cutAt = 1;
   draw();
 }
 function step(d: number) { jump(Math.max(0, Math.min(beats().length - 1, beat.value + d))); }
 
 const CACHE = 'sfs-explain-tr:';
-async function localised(lines: string[]): Promise<string[]> {
+async function localise(): Promise<void> {
   const lang = localeId.value;
-  if (!props.translate || lang === 'en') return lines;
+  if (!props.translate || lang === 'en' || translated) return;
+  const text = sentences(props.text || ''), lines = [...text, ...(props.example ? [props.example] : [])];
+  if (!lines.length) return;
+  const use = (out: string[]) => { translated = { text: out.slice(0, text.length).join(' '), ...(props.example ? { example: out[out.length - 1] } : {}) }; delete built.story; delete built.example; story.value = null; };
   const key = CACHE + lang + ':' + lines.join('\u241e').slice(0, 400);
-  try { const hit = localStorage.getItem(key); if (hit) { const v = JSON.parse(hit); if (Array.isArray(v) && v.length === lines.length) return v; } } catch { /* private mode */ }
-  try {
-    const out = (await languagesService.translate(lines.join('\n'), 'en', lang)).split('\n').map((s) => s.trim()).filter(Boolean);
-    if (out.length !== lines.length) return lines;
-    try { localStorage.setItem(key, JSON.stringify(out)); } catch { /* full */ }
-    return out;
-  } catch {
-    note.value = '';
-    return lines;
-  }
+  try { const hit = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(hit) && hit.length === lines.length) { use(hit); return; } } catch { /* private mode */ }
+  const out = await assistantService.translateLines(lines, lang).catch(() => []);
+  if (out.length !== lines.length || localeId.value !== lang) return;
+  try { localStorage.setItem(key, JSON.stringify(out)); } catch { /* full */ }
+  use(out);
 }
 
 /** Read the show aloud from one step. Called inside a click: the reader primes audio there. */
 async function speakFrom(i: number) {
-  const said = captions.value || beats().map((b) => b.caption);
+  const said = beats().map((b) => b.caption);
   const fallback = (localeId.value || 'en') as ReaderLang;
   const passages = said.map((s) => ({ text: plain(s), lang: detectLang(s, fallback) }));
   const plan: ReadingPlan = { passages, skippedCode: 0, languages: Array.from(new Set(passages.map((p) => p.lang))),
                               chars: passages.reduce((n, p) => n + p.text.length, 0) };
-  beat.value = i; time = beatStart(beats(), i) + 0.001;
+  setBeat(i);
   playing.value = true; start();
-  await reader.read(readId.value, plan, i);
+  // the scene completes and rests before the next sentence begins
+  await reader.read(readId.value, plan, i, { between: () => new Promise((r) => setTimeout(r, REST * 1000)) });
 }
 
 /** Must run from the click: the reader primes audio inside the gesture. */
 async function playWithVoice(m: Mode) {
   if (voiceOn.value) { const same = mode.value === m; hush(); if (same) return; }
   withVoice = true;
+  // prime audio INSIDE the click (an empty plan does exactly that); a translation may come first
+  void reader.read(props.id, emptyPlan());
+  await localise();
   load(m);
-  const id = readId.value;
-  const lines = beats().map((b) => b.caption);
-  // prime audio INSIDE the click (an empty plan does exactly that), then fetch the translation
-  void reader.read(id, emptyPlan());
   await show();
-  playing.value = true;
-  start();
-  const said = await localised(lines);
   if (mode.value !== m || !open.value) return;   // closed, or the other show was pressed meanwhile
-  captions.value = said === lines ? null : said;
   await speakFrom(0);
 }
 
-// the picture follows the voice
-vwatch(() => reader.index.value, (i) => {
-  if (!voiceOn.value) return;
-  if (i !== beat.value) { beat.value = Math.min(i, beats().length - 1); time = beatStart(beats(), beat.value) + 0.01; }
-});
 // The voice ended. Stopped by the reader, or finished: hold the picture - nothing else
 // starts by itself. Failed half way (no voice for this language): play on in silence.
 vwatch(voiceOn, (on, was) => {
   if (!was || on) return;
   const done = beat.value >= beats().length - 1, byReader = asked;
   asked = false;
-  if (!done && !byReader) { start(); return; }
-  if (done && !byReader) { time = length() - 0.001; emit('done'); }
-  playing.value = false; stopLoop(); draw();
-});
+  if (!done && !byReader) { since = k * (beats()[beat.value]?.dur || 3); start(); return; }
+  if (done && !byReader) { k = 1; cutAt = 1; emit('done'); }
+  mark(); playing.value = false; stopLoop(); draw();
+}, { flush: 'sync' });      // before the next frame, or one frame would be drawn with no clock
 
 onMounted(() => { if (props.autoplay) void playWithVoice(props.autoplay); });
 onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop(); });
 </script>
 
 <style scoped>
-.exs { border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.25)); border-radius: 14px; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.05); margin: 0.9rem 0; overflow: hidden; }
+.exs { position: relative; border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.25)); border-radius: 14px; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.05); margin: 0.9rem 0; overflow: hidden; }
 .exs__bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; padding: 0.6rem 0.8rem; }
 .exs__title { display: inline-flex; gap: 0.45rem; align-items: center; font-weight: 700; color: var(--sfs-text, inherit); min-width: 0; }
 .exs__actions { display: inline-flex; gap: 0.4rem; flex-wrap: wrap; }
@@ -340,11 +377,19 @@ onBeforeUnmount(() => { stopLoop(); release(); if (voiceOn.value) reader.stop();
 .exs__stage { border-radius: 10px; overflow: hidden; }
 .exs__canvas { display: block; width: 100%; }
 .exs__caption { margin: 0.6rem 0 0.4rem; font-size: 1.02rem; line-height: 1.5; color: var(--sfs-text, inherit); min-height: 3em; unicode-bidi: plaintext; }
+.exs__said { color: var(--sfs-text, inherit); }
+.exs__rest { color: var(--sfs-text-muted, inherit); }
+.exs__caption.is-waiting { animation: exs-wait 1.2s ease-in-out infinite; }
+@keyframes exs-wait { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.exs__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
 .exs__controls { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .exs__ctl { min-width: max(2.25rem, 36px); min-height: max(2.25rem, 36px); border-radius: 8px; border: 1px solid var(--sfs-border, rgba(127, 127, 127, 0.3)); background: transparent; color: var(--sfs-text, inherit); cursor: pointer; }
 .exs__ctl--play { background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08); }
 .exs__dots { display: flex; gap: 0.3rem; list-style: none; margin: 0 0.3rem; padding: 0; flex: 1 1 8rem; min-width: 0; }
 .exs__dots li { flex: 1 1 0; min-width: 0.6rem; }
+.exs__dots.is-many { gap: 1px; }
+.exs__dots.is-many li { min-width: 1px; }
+.exs__dots.is-many .exs__dot { border-radius: 0; }
 .exs__dot { width: 100%; height: 6px; border-radius: 3px; border: 0; padding: 0; background: rgb(var(--sfs-line-rgb, 127 127 127) / 0.3); cursor: pointer; }
 .exs__dot.is-done { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.55); }
 .exs__dot.is-on { background: var(--sfs-accent, #667eea); }

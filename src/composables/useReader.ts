@@ -82,6 +82,40 @@ const error = ref('');
 
 let plan: ReadingPlan | null = null;
 
+/* ------------------------------------------------------------------ *
+ * WHERE THE VOICE REALLY IS
+ *
+ * A picture that follows the voice needs three facts the state above cannot give:
+ * which passage is being HEARD (`index` moves while its audio is still being fetched),
+ * how far into it the voice is, and when it has finished. `voiced` changes at the
+ * moment sound starts and `progress()` is read once per frame. The server route is
+ * exact (the audio clock); a device voice reports each word (`onboundary`), and one
+ * that does not is paced by how fast it spoke the passages before.
+ * ------------------------------------------------------------------ */
+/** The passage whose sound has started, or -1. */
+const voiced = ref(-1);
+let heard = 0;                       // 0..1 of the voiced passage, never moves back
+let onDevice: { len: number; began: number; at: number; when: number; pace: number } | null = null;
+/** Characters a millisecond, learned per voice from passages already spoken. */
+const paces = new Map<string, number>();
+/** Awaited after each passage: the player lets its picture finish and rest. */
+let between: ((index: number) => Promise<void> | void) | null = null;
+
+function began(at: number): void { heard = 0; onDevice = null; voiced.value = at; }
+
+function progress(): number {
+    if (voiced.value < 0) return 0;
+    let p = heard;
+    if (onDevice) {
+        const d = onDevice;
+        // between two reported words, carry on at the voice's own pace, but never far past them
+        const ahead = d.at + (performance.now() - d.when) * d.pace;
+        p = Math.min(0.985, Math.min(ahead, d.at > 0 ? d.at + 14 : ahead) / d.len);
+    } else if (state.value === 'playing') p = audio.progress();
+    if (p > heard) heard = p;
+    return heard;
+}
+
 /**
  * Bumped by every stop, pause and new read.
  *
@@ -261,6 +295,7 @@ function clearTimers(): void {
 
 function cancelSpeech(): void {
     clearTimers();
+    onDevice = null;
     audio.stop();
     speakingNow = null;
     cancelledAt = Date.now();
@@ -273,7 +308,7 @@ function cancelSpeech(): void {
  * Never rejects. The caller is a loop over a document, and a rejection there
  * would leave the bar stuck on passage four of forty with no way forward.
  */
-function sayOnDevice(passage: Passage, mine: number): Promise<void> {
+function sayOnDevice(passage: Passage, mine: number, at: number): Promise<void> {
     const locale = getLocale(passage.lang);
     const plan = planSpeech(voices.value, passage.lang, NARRATOR, 0,
                             serverFor(passage.lang), audio.capable);
@@ -301,6 +336,16 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
             resolve();
         };
 
+        const voiceKey = () => `${plan.voice?.name || plan.lang}|${rate.value}`;
+        let started = 0;
+        const start = () => {
+            if (started || mine !== turn || settled) return;
+            started = performance.now();
+            began(at);
+            const guess = Math.max(1, passage.text.length) / Math.max(400, estimateDurationMs(passage.text, passage.lang, rate.value));
+            onDevice = { len: Math.max(1, passage.text.length), began: started, at: 0, when: started, pace: paces.get(voiceKey()) || guess };
+        };
+
         let utterance: SpeechSynthesisUtterance;
         try {
             utterance = new SpeechSynthesisUtterance(passage.text);
@@ -317,7 +362,20 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
         // what lets the platform match on the language itself and often reach
         // an OS voice `getVoices()` never listed at all.
         if (plan.voice) utterance.voice = plan.voice as unknown as SpeechSynthesisVoice;
-        utterance.onend = finish;
+        utterance.onstart = start;
+        utterance.onboundary = (e: SpeechSynthesisEvent) => {
+            start();
+            if (!onDevice || mine !== turn || !(e.charIndex > 0)) return;
+            const now = performance.now();
+            onDevice.at = e.charIndex; onDevice.when = now;
+            if (e.charIndex > 25) onDevice.pace = e.charIndex / Math.max(1, now - onDevice.began);
+        };
+        utterance.onend = () => {
+            // a real ending teaches the pace of this voice; a cancelled one does not
+            const took = performance.now() - started;
+            if (started && mine === turn && passage.text.length > 30 && took > 700) paces.set(voiceKey(), passage.text.length / took);
+            finish();
+        };
         utterance.onerror = finish;
 
         // Chrome stops speaking after ~15 seconds and `onend` frequently never
@@ -345,6 +403,7 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
                 // an engine left paused accepts speak() and says nothing
                 window.speechSynthesis.resume();
                 window.speechSynthesis.speak(utterance);
+                setTimeout(start, 1500);   // an engine that never reports its start
             } catch {
                 finish();
             }
@@ -362,7 +421,7 @@ function sayOnDevice(passage: Passage, mine: number): Promise<void> {
  * abandon the document -- and a partly-read section is the failure this whole
  * feature exists to avoid.
  */
-async function sayOnServer(passage: Passage, mine: number): Promise<boolean> {
+async function sayOnServer(passage: Passage, mine: number, at: number): Promise<boolean> {
     const locale = getLocale(passage.lang);
     const server = serverFor(passage.lang);
     const spoken = planSpeech(voices.value, passage.lang, NARRATOR, 0,
@@ -380,8 +439,9 @@ async function sayOnServer(passage: Passage, mine: number): Promise<boolean> {
         // never bent -- bending one that did not need it only makes it sound
         // synthetic.
         const ratio = serverRatio(spoken.shapeTo ? shapeRatio(clip.gender, spoken.shapeTo) : 1, narratorVoice());
-        await audio.play(clip.url, ratio);
-        return true;
+        let sounded = false;
+        await audio.play(clip.url, ratio, () => { sounded = true; if (mine === turn) began(at); });
+        return sounded || mine !== turn;   // a clip that would not decode is said by the device instead
     } catch {
         return false;
     }
@@ -425,7 +485,7 @@ async function run(mine: number, from: number): Promise<void> {
         state.value = 'playing';
         prefetch(plan.passages[at + 1]);
 
-        const said = await sayOnServer(passage, mine);
+        const said = await sayOnServer(passage, mine, at);
         if (mine !== turn) return;
 
         if (said) {
@@ -438,9 +498,13 @@ async function run(mine: number, from: number): Promise<void> {
             // abandon the read after three passages on every machine that has
             // its own voices -- i.e. on the fast path.
             if (spoken.route === 'server') failures++;
-            await sayOnDevice(passage, mine);
+            await sayOnDevice(passage, mine, at);
             if (mine !== turn) return;
         }
+        // Said to the end: whatever is drawn may complete, and rests before the next passage.
+        if (voiced.value !== at) began(at);
+        onDevice = null; heard = 1;
+        if (between) { await between(at); if (mine !== turn) return; }
 
         if (failures >= MAX_FAILURES) {
             // Skipping one failed line is right; skipping silently through
@@ -463,6 +527,7 @@ function finishRead(): void {
     section.value = null;
     index.value = 0;
     total.value = 0;
+    voiced.value = -1; heard = 0; between = null;
     plan = null;
 }
 
@@ -478,10 +543,12 @@ function finishRead(): void {
  * no error, no event, a section that reads in complete silence. `prime()` is
  * the unlock, and it is the first thing this does for that reason.
  */
-async function read(id: string, next: ReadingPlan, from = 0): Promise<void> {
+async function read(id: string, next: ReadingPlan, from = 0, options: { between?: (index: number) => Promise<void> | void } = {}): Promise<void> {
     cancelSpeech();
     turn++;
     const mine = turn;
+    between = options.between || null;
+    voiced.value = -1; heard = 0;
 
     audio.prime();
     error.value = '';
@@ -606,6 +673,8 @@ export function useReader() {
         currentLanguage,
         remainingMs,
         rate,
+        voiced,
+        progress,
 
         /* actions */
         read,

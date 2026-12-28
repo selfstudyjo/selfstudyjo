@@ -28,6 +28,7 @@
  */
 import { Gfx, W, H, ease, withAlpha, fit, type Frame } from './explainers';
 import type { Story, StoryBeat } from './story';
+import { current, during, marksIn, spokenSeconds, warp } from './timing';
 
 export const FILM_KINDS = ['chat', 'flow', 'loop', 'stack', 'tokens', 'gate', 'compare', 'bars', 'code', 'term', 'tree', 'events', 'points', 'big'] as const;
 export type FilmKind = typeof FILM_KINDS[number];
@@ -288,11 +289,40 @@ function screen(g: Gfx, a: string, k: number, t: number, term: boolean) {
     });
 }
 
+/** What each kind reveals one by one: its labels, looked for in the narration. */
+function labelsOf(s: FilmScene): string[] {
+    const a = s.args, bare = (x: string) => x.replace(/\s+[\d.]+$/, '');
+    switch (s.kind) {
+        case 'flow': return cut(a, '>').slice(0, 7);
+        case 'gate': return cut(a.split('!')[0]!, '?').slice(0, 6);
+        case 'events': return cut(a, ',').slice(0, 8);
+        case 'points': return cut(a, ';').slice(0, 6);
+        case 'chat': return cut(a, ';').slice(0, 5).map((x) => x.replace(/^\w+\s*:\s*/, ''));
+        case 'stack': return cut(a.split('@')[0]!.split('/')[0]!, ',').slice(0, 7).map(bare);
+        case 'bars': return cut(a.split('@')[0]!, ',').slice(0, 6).map(bare);
+        default: return [];
+    }
+}
+/** The voice's position turned into the drawing's own progress, so an item arrives when it is named
+ *  and the drawing is complete with the last word - not at three quarters of the sentence. */
+function paced(s: FilmScene, k: number, marks: number[]): number {
+    const n = marks.length;
+    if (s.kind === 'code' || s.kind === 'term') return k * 0.78;
+    if (n < 2) return k;
+    if (s.kind === 'flow' || s.kind === 'events' || s.kind === 'gate') {      // a pointer that travels: it is AT item i when i is said
+        const last = s.kind === 'gate' ? Math.min(Number(s.args.split('!')[1]) || n - 1, n - 1) : n - 1, i = Math.min(last, current(k, marks));
+        const at = i >= last ? last : i + Math.max(0, during(k, marks, i) * 1.6 - 0.6);
+        return k >= 0.999 ? 1 : (at / Math.max(1, last)) * (s.kind === 'gate' ? 0.8 : 0.85);
+    }
+    return warp(k, marks, s.kind === 'bars' ? 0.75 : 0.8);
+}
+
 /** The film as the Story ExplainStory plays. Null when nothing parses. */
 export function buildFilm(title: string, text: string): Story | null {
     const scenes = parseFilm(text);
     if (!scenes.length) return null;
-    const beats: StoryBeat[] = scenes.map(s => ({ scene: 'objects', caption: s.say, dur: Math.min(22, Math.max(4.5, s.say.split(/\s+/).length * 0.42)) }));
+    const beats: StoryBeat[] = scenes.map(s => ({ caption: s.say, dur: spokenSeconds(s.say) }));
+    const marks = scenes.map((s) => marksIn(s.say, labelsOf(s)));
     return {
         beats, objects: [], tool: null,
         draw(g: Gfx, f: Frame) {
@@ -301,7 +331,7 @@ export function buildFilm(title: string, text: string): Story | null {
             g.rr(24, 18, W - 48, 34, 10); g.fillStroke(withAlpha(g.c.a1, 0.12), withAlpha(g.c.a1, 0.4), 1.5);
             g.text(fit(title, 80), W / 2, 36, { size: 16, weight: 800 });
             g.ctx.fillStyle = g.c.a1; g.ctx.fillRect(24, H - 8, (W - 48) * ((f.beat + clamp(f.k)) / scenes.length), 4);
-            DRAW[s.kind](g, s.args, clamp(f.k), f.t);
+            DRAW[s.kind](g, s.args, clamp(paced(s, clamp(f.k), marks[f.beat]!)), f.t);
         },
     };
 }
