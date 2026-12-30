@@ -1,1 +1,0 @@
-import{fs as e,is as t,rn as n,ys as r}from"./index-BLTLjMHU.js";var i=e({__name:`HardwareStudio`,setup(e){return(e,i)=>(r(),t(n,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};
