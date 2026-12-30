@@ -4253,5 +4253,10 @@
  "Then we write these lines.": "फिर हम ये पंक्तियाँ लिखते हैं।",
  "It prints: {v0}": "यह दिखाता है: {v0}",
  "The first row shows {v0}.": "पहली पंक्ति {v0} दिखाती है।",
- "That is the whole lesson. We covered these points.": "पाठ पूरा हुआ। हमने ये बातें सीखीं।"
+ "That is the whole lesson. We covered these points.": "पाठ पूरा हुआ। हमने ये बातें सीखीं।",
+ "Here is our plan for this lesson.": "यह इस पाठ की योजना है।",
+ "Part {v0} of {v1}: {v2}": "भाग {v0} / {v1}: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "एक छोटा सवाल। {v0} क्या है? थोड़ा सोचिए।",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "एक छोटा सवाल। इस भाग का मुख्य विचार क्या है: {v0}? थोड़ा सोचिए।",
+ "The answer:": "उत्तर:"
 }

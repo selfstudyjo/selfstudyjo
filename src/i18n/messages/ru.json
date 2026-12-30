@@ -4430,5 +4430,10 @@
  "Then we write these lines.": "Затем пишем эти строки.",
  "It prints: {v0}": "Выводится: {v0}",
  "The first row shows {v0}.": "Первая строка показывает {v0}.",
- "That is the whole lesson. We covered these points.": "Это весь урок. Мы рассмотрели эти пункты."
+ "That is the whole lesson. We covered these points.": "Это весь урок. Мы рассмотрели эти пункты.",
+ "Here is our plan for this lesson.": "Вот наш план на этот урок.",
+ "Part {v0} of {v1}: {v2}": "Часть {v0} из {v1}: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "Проверим себя. Что такое {v0}? Подумайте немного.",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "Проверим себя. Какова главная мысль этой части: {v0}? Подумайте немного.",
+ "The answer:": "Ответ:"
 }

@@ -393,6 +393,19 @@ class JobInterviewService {
         }
     }
 
+    /** The next question of a topic interview, with what the interviewer says about the last answer. */
+    async askInterviewer(body: InterviewerCallBody): Promise<{ text: string; reaction?: string } | null> {
+        try {
+            const baseUrl = await this.getBaseUrl();
+            const r = await apiService.post<{ text: string; reaction?: string }>(
+                baseUrl, `/api/jobinterview/bot/interviewer`, body, aiLanguageHeaders());
+            return r?.text ? { text: r.text, reaction: String(r.reaction || '').trim() } : null;
+        } catch (e) {
+            console.error('Interviewer bot failed:', e);
+            return null;
+        }
+    }
+
     /**
      * Fix the words speech recognition misheard -- and nothing else.
      *

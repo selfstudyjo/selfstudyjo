@@ -58,6 +58,7 @@
  */
 
 import type { Choice } from './assistantChoices';
+import type { ChatFile } from './chatFiles/model';
 import type { StoryBlock } from './labDocs2d/storyBlocks';
 import { drivingPrompt, normaliseScript, type DriveScript } from './realDemos';
 import { normaliseLesson, teachingPrompt, type Lesson } from './teachLesson';
@@ -1083,6 +1084,8 @@ export interface AssistantMessage {
     audio?: string;
     /** A demonstration she performs in a real tool; shown on the stage. */
     drive?: DriveScript | null;
+    /** Files she made (utils/chatFiles), shown as cards under the bubble. */
+    files?: { file: ChatFile; open: boolean }[];
     /** A drawing she made; opened on the drawing sheet. */
     sketch?: Sketch | null;
     /** The buttons under the answer: what the learner may see next (assistantChoices.ts). */

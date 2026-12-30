@@ -190,7 +190,8 @@ export function buildBlockyFigure(
     }
     const browL = box('browL', head, 0.24, 0.06, 0.05, -0.2, 0.3, 0.585, spec.hair, 0.7);
     const browR = box('browR', head, 0.24, 0.06, 0.05, 0.2, 0.3, 0.585, spec.hair, 0.7);
-    browL.rotation.z = -0.12; browR.rotation.z = 0.12;
+    // raised on the inside: a friendly face. The other way round everybody looked angry
+    browL.rotation.z = 0.1; browR.rotation.z = -0.1;
     const mouth = ball('mouth', head, 0.32, 0.06, 0.06, 0, -0.24, 0.585, '#3a1010', 0.4);
     const smile = box('smile', head, 0.3, 0.035, 0.04, 0, -0.21, 0.6, darken(skin, 0.55), 0.6);
 

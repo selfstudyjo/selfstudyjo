@@ -27,6 +27,7 @@
 //     `v-html` and never imports `marked`.
 
 import { readFileSync } from 'node:fs';
+import { taught } from './taught';
 import { resolve } from 'node:path';
 
 import {
@@ -554,6 +555,7 @@ console.log('\nThe voice is the clock: where it is, and where it starts again');
     check('the space bar in full screen is Play / Pause, whichever button has the focus', /act = key === ' '/.test(player) && /onKeyUp/.test(player));
 }
 
+taught(check);
 console.log(failures === 0
     ? '\nAll checks passed.'
     : `\n${failures} check(s) FAILED.`);

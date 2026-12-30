@@ -9,6 +9,9 @@
  *
  * The caption of a beat is exactly what is spoken, and everything drawn has a mark in it
  * (timing.ts), so picture and voice begin together, move together and end together.
+ * TAUGHT, NOT ONLY READ. A page of three parts or more opens with what it will cover, says
+ * which part begins, and after a part asks about it, waits, and then gives the answer in the
+ * page's own words (`checks`): people keep what they had to recall, not what went past them.
  * Plain module; deterministic for a given page.
  */
 import { Gfx, W, H, withAlpha, type Beat, type Explainer, type Frame } from './explainers';
@@ -40,10 +43,16 @@ export interface StorySource {
     ask?: string;
 }
 /** The narrator's own sentences, already in the reader's language. */
-export interface StoryWords { code: CodeWords; result: string; run: string; saved: string; output: string; recap: string }
-export const STORY_ENGLISH: StoryWords = { code: CODE_ENGLISH, result: 'We run it and read the result.', run: 'Run', saved: 'Saved', output: 'Output', recap: 'That is the whole lesson. We covered these points.' };
+export interface StoryWords { code: CodeWords; result: string; run: string; saved: string; output: string; recap: string;
+    /** The plan at the start; `{v0}` of `{v1}`: `{v2}`; a question about a term and one about a part; before the answer. */
+    plan?: string; part?: string; ask?: string; askPart?: string; answer?: string }
+export const STORY_ENGLISH: StoryWords = { code: CODE_ENGLISH, result: 'We run it and read the result.', run: 'Run', saved: 'Saved', output: 'Output', recap: 'That is the whole lesson. We covered these points.',
+    plan: 'Here is our plan for this lesson.', part: 'Part {v0} of {v1}: {v2}', ask: 'Quick check. What is {v0}? Think for a moment.', askPart: 'Quick check. What is the main idea of this part: {v0}? Think for a moment.', answer: 'The answer:' };
+const SUMMARY = /summary|recap|conclusion|next step|what to try|ملخص|خلاصة|الخاتمة|总结|小结/i;
+/** Seconds of quiet after a question: long enough to try an answer. */
+export const THINK = 3.2;
 
-export interface StoryBeat extends Beat { slide?: Slide; stage?: CodeBeat; heading?: string }
+export interface StoryBeat extends Beat { /** Quiet after it, when it is more than the usual rest. */ rest?: number; slide?: Slide; stage?: CodeBeat; heading?: string }
 export interface Story extends Explainer { beats: StoryBeat[]; objects: EduObject[]; tool: Tool | null; setWidth?(w: number): void }
 
 export const clean = (s: string) => (s || '')
@@ -169,15 +178,42 @@ export function buildStory(src: StorySource, words: StoryWords = STORY_ENGLISH):
     
     let heading = '', opened = false;
     const chapters: string[] = [];
+    // the parts that really have something in them, counted before the first is taught
+    const headed = blocks.map((b, i) => (b.kind === 'heading' && blocks[i + 1] && blocks[i + 1]!.kind !== 'heading' ? clean(b.text || '') : '')).filter(Boolean);
+    const guided = headed.length >= 3 && !!words.plan;
+    let chapter: { name: string; main: string; topic: string; term: string; beats: number } | null = null, asked = 0, untilAsk = 0;
+    /** Leaves a part: a question about it, quiet, then the answer in the page's own words. */
+    const checkPart = () => {
+        const c = chapter; chapter = null;
+        // the closing summary is the answer to everything: no question about it
+        if (!guided || !c || !c.main || SUMMARY.test(c.name) || !words.ask || !words.askPart || asked >= 3 || c.beats < 2 || untilAsk > 0) { untilAsk -= 1; return; }
+        asked += 1; untilAsk = headed.length > 5 ? 1 : 0;
+        const q = (c.term ? words.ask : words.askPart).replace('{v0}', () => c.term || c.name), parts = phrases(q);
+        slide('note', q, parts, placed(q, parts), c.topic);
+        beats[beats.length - 1]!.rest = THINK;
+        const a = `${words.answer} ${c.main}`, bits = phrases(a);
+        slide('phrases', a, bits, placed(a, bits), c.topic);
+    };
     if (title) slide('title', ended(title), [title], [0], `${title} ${allText.slice(0, 400)}`, {});
     /** A heading is said with the first thing under it, or alone when that is code or a list. */
-    const open = () => { if (heading && !opened) { opened = true; chapters.push(heading); return heading; } return ''; };
+    const open = () => {
+        if (!heading || opened) return '';
+        opened = true; chapters.push(heading);
+        chapter = { name: heading.replace(/[.:!?؟。]+$/, ''), main: '', topic: '', term: '', beats: 0 };
+        return guided && words.part ? words.part.replace('{v0}', String(chapters.length)).replace('{v1}', String(headed.length)).replace('{v2}', () => heading) : heading;
+    };
+    if (guided) {
+        const list = headed.slice(0, 8), { caption, marks } = compose([words.plan!, ...list.map(ended)]);
+        slide('timeline', caption, list, marks.slice(1), title, { head: title, numbered: true, model: '' });
+    }
 
     let last: CodeBeat['code'] | null = null, gap = 9;
     blocks.forEach((b, i) => {
         gap += 1;
         const en = same?.[i] || b;
-        if (b.kind === 'heading') { heading = clean(b.text || ''); opened = false; return; }
+        if (b.kind === 'heading') { checkPart(); heading = clean(b.text || ''); opened = false; return; }
+        const before = beats.length;
+        try {
         if (b.kind === 'paragraph' || b.kind === 'note') {
             const list = portions(sentences(b.text || '').filter((x) => /[\p{L}\p{N}]/u.test(x)));
             if (!list.length) return;
@@ -211,7 +247,24 @@ export function buildStory(src: StorySource, words: StoryWords = STORY_ENGLISH):
                 beats.push({ caption, dur: spokenSeconds(caption), heading, stage: { mode: 'write', code, from: p.from, to: p.to, lead: intro.length / caption.length, secs: spokenSeconds(p.say) } });
             });
         }
+        } finally {
+            const c = chapter as typeof chapter;
+            if (c) {
+                c.beats += beats.length - before;
+                if (b.kind === 'list' && b.items?.length && !c.main) {      // a part made of a list: its first points are its idea
+                    const items = b.items.map(clean).filter(Boolean), some = items.slice(0, items.slice(0, 3).join('').length < 260 ? 3 : 1).map(ended).join(' ');
+                    if (some.length > 30 && some.length < 280) { c.main = some; c.topic = (en.items || items).slice(0, 2).map(clean).join(' '); }
+                }
+                if (b.kind === 'paragraph' && b.text) {
+                    const list = sentences(b.text), def = list.find((x) => { const m = x.match(DEFINES); return m && !NOT_TERM.test(m[1]!.trim()) && x.length < 260; });
+                    const m = def && /^((?:an?|the)\s+)?(.+?)\s+is\s/i.exec(def);
+                    if (def && m && !c.term) { c.term = `${(m[1] || '').toLowerCase()}${m[2]!}`; c.main = def; c.topic = def; }
+                    else if (!c.main && list[0] && list[0].length > 30 && list[0].length < 260) { c.main = list[0]; c.topic = sentences(en.text || '')[0] || list[0]; }
+                }
+            }
+        }
     });
+    checkPart();
     // the end: what was covered, ticked off as it is named
     if (chapters.length > 1) {
         const list = chapters.slice(0, 10), { caption, marks } = compose([words.recap, ...list.map(ended)]);

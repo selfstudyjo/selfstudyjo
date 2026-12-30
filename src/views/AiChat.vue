@@ -173,6 +173,10 @@
 
         <div v-else-if="!messages.length" class="chat-empty">
           <p class="chat-empty-title">{{ $t('What are you working on?') }}</p>
+          <p>{{ $t('Ask for a file too: an Excel sheet, a CSV, a PDF, a Word document or slides. You can look at it here and download it.') }}</p>
+          <div class="starters">
+            <button v-for="s in starters" :key="s" type="button" @click="userInput = s; textarea?.focus()">{{ s }}</button>
+          </div>
           <p>{{ $t('Everything you say here is saved, and the assistant will remember the project next time you open this chat.') }}</p>
         </div>
 
@@ -189,37 +193,22 @@
               user can ask it for anything at all.
             -->
             <template v-if="msg.role === 'assistant'">
-              <div v-for="(block, i) in renderMarkdown(msg.content)" :key="i"
-                   class="md-block">
-                <pre v-if="block.kind === 'code'" class="md-code"><code
-                  >{{ block.text }}</code><button class="copy-code-btn" type="button"
-                    @click="copy(block.text, $event)"
-                    :aria-label="$t('Copy code')">📋</button></pre>
-                <h3 v-else-if="block.kind === 'heading'">{{ block.text }}</h3>
-                <ul v-else-if="block.kind === 'list'">
-                  <li v-for="(item, j) in block.items" :key="j">
-                    <RichText :text="item" tag="span" :mentions="false" />
-                  </li>
-                </ul>
-                <ol v-else-if="block.kind === 'ordered'" :start="block.start">
-                  <li v-for="(item, j) in block.items" :key="j">
-                    <RichText :text="item" tag="span" :mentions="false" />
-                  </li>
-                </ol>
-                <blockquote v-else-if="block.kind === 'quote'">
-                  <RichText :text="block.text" tag="span" :mentions="false" />
-                </blockquote>
-                <!--
-                  RichText, not `{{ }}`: an answer routinely cites a URL and dead
-                  text somebody has to select and copy is the exact complaint
-                  `linkify.ts` was written for. It is NOT a way back to raw HTML
-                  -- it escapes the whole string before inserting the anchors it
-                  built itself, allow-lists the scheme, and adds
-                  rel="noopener noreferrer". Mentions are off: `@something` in a
-                  code-adjacent answer is a decorator or an email fragment, not a
-                  person, and there is no profile route to point one at anyway.
-                -->
-                <RichText v-else :text="block.text" :mentions="false" />
+              <template v-for="(part, p) in partsOf(msg.content)" :key="p">
+                <ChatFile v-if="part.kind === 'file'" :file="part.file" :cut="part.open" />
+                <div v-for="(block, i) in part.kind === 'text' ? renderMarkdown(part.text) : []" v-else :key="i" class="md-block">
+                  <pre v-if="block.kind === 'code'" class="md-code"><code
+                    >{{ block.text }}</code><button class="copy-code-btn" type="button"
+                      @click="copy(block.text, $event)"
+                      :aria-label="$t('Copy code')">📋</button></pre>
+                  <DocBlocks v-else :blocks="[block]" />
+                </div>
+              </template>
+              <!-- Any answer can be kept as a file, whether or not one was asked for. -->
+              <div v-if="msg.content.length > 160 && !partsOf(msg.content).some(p => p.kind === 'file')" class="keep-row" role="group" :aria-label="$t('Save this answer')">
+                <button type="button" @click="copy(spokenReply(msg.content), $event)">{{ $t('Copy') }}</button>
+                <button v-for="f in keepFormats(msg.content)" :key="f.ext" type="button" :disabled="!!keeping" @click="keep(msg, f.ext)">
+                  {{ keeping === msg.id + f.ext ? $t('Preparing…') : f.label }}
+                </button>
               </div>
             </template>
             <div v-else-if="msg.content" class="plain-text">{{ msg.content }}</div>
@@ -345,10 +334,36 @@ import {
     type PendingAttachment,
 } from '@/utils/aichatAttachments';
 import { ApiError } from '@/services/api';
-import RichText from '@/components/RichText.vue';
+import ChatFile from '@/components/files/ChatFile.vue';
+import DocBlocks from '@/components/files/DocBlocks.vue';
+import { answerFile, splitReply, spokenReply, type Part } from '@/utils/chatFiles/model';
 import { SELFSTUDY_LM } from '@/utils/products';
 
-const { t } = useI18n();
+const { t, localeId } = useI18n();
+
+/* ---------------- files in an answer ---------------- */
+const split = new Map<string, Part[]>();
+function partsOf(content: string): Part[] {
+    let hit = split.get(content);
+    if (!hit) { hit = splitReply(content); if (split.size > 200) split.clear(); split.set(content, hit); }
+    return hit;
+}
+const keeping = ref('');
+const starters = computed(() => [t('Make an Excel file: a monthly budget with formulas and totals'), t('Write a PDF study guide about SQL joins, with examples'), t('Create slides that explain how the internet works')]);
+function keepFormats(content: string): { ext: string; label: string }[] {
+    const words = spokenReply(content);
+    if (words.length < 160) return [];
+    const table = renderMarkdown(words).some(b => b.kind === 'table');
+    return [{ ext: 'pdf', label: 'PDF' }, { ext: 'docx', label: 'Word' }, ...(table ? [{ ext: 'xlsx', label: 'Excel' }, { ext: 'csv', label: 'CSV' }] : [])];
+}
+async function keep(msg: ChatMessage, ext: string) {
+    keeping.value = msg.id + ext;
+    const at = messages.value.findIndex(m => m.id === msg.id);
+    const asked = messages.value.slice(0, at).reverse().find(m => m.role === 'user')?.content || '';
+    try { await (await import('@/utils/chatFiles')).saveFile(answerFile(msg.content, asked.split('\n')[0]!.slice(0, 90), ext), ext, localeId.value); }
+    catch (e) { console.error('keep', e); error.value = t('The file could not be made. Try another format.'); }
+    finally { keeping.value = ''; }
+}
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();

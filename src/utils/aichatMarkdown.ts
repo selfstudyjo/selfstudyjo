@@ -40,10 +40,20 @@
  */
 
 export interface CodeBlock { kind: 'code'; text: string; lang: string }
-export interface TextBlock { kind: 'paragraph' | 'heading' | 'quote'; text: string }
+export interface TextBlock { kind: 'paragraph' | 'quote'; text: string }
+export interface HeadingBlock { kind: 'heading'; text: string; level?: number }
+export interface TableBlock { kind: 'table'; head: string[]; rows: string[][] }
 export interface ListBlock { kind: 'list'; items: string[] }
 export interface OrderedBlock { kind: 'ordered'; items: string[]; start: number }
-export type MdBlock = CodeBlock | TextBlock | ListBlock | OrderedBlock;
+export type MdBlock = CodeBlock | TextBlock | HeadingBlock | ListBlock | OrderedBlock | TableBlock;
+
+/** The `|---|---|` line is what makes a table: a pipe alone is shell (`ls | grep x`). */
+const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+function cells(line: string): string[] {
+    // `\|` is a pipe inside a cell
+    const s = line.trim().replace(/\\\|/g, '\u0001').replace(/^\|/, '').replace(/\|$/, '');
+    return s.split('|').map(x => x.replace(/\u0001/g, '|').trim());
+}
 
 const FENCE = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9+#._-]*)\s*$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
@@ -128,13 +138,23 @@ export function renderMarkdown(content: string): MdBlock[] {
             continue;
         }
 
-        if (!line.trim()) { flushAll(); i++; continue; }
+        if (!line.trim() || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushAll(); i++; continue; }      // a rule only separates
 
         const heading = HEADING.exec(line);
         if (heading) {
             flushAll();
-            blocks.push({ kind: 'heading', text: heading[2].trim() });
+            blocks.push({ kind: 'heading', text: heading[2].trim(), level: heading[1].length });
             i++;
+            continue;
+        }
+
+        if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('-') && lines[i + 1].includes('|') && TABLE_RULE.test(lines[i + 1])) {
+            flushAll();
+            const head = cells(line), rows: string[][] = [];
+            i += 2;
+            // a short row is filled: one missing cell would move every column after it
+            while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { const r = cells(lines[i]); while (r.length < head.length) r.push(''); rows.push(r.slice(0, head.length)); i++; }
+            blocks.push({ kind: 'table', head, rows });
             continue;
         }
 
@@ -185,7 +205,7 @@ export function previewOf(content: string, limit = 120): string {
         if (block.kind === 'code') continue;
         const text = block.kind === 'list' || block.kind === 'ordered'
             ? block.items.join(', ')
-            : block.text;
+            : block.kind === 'table' ? block.head.join(', ') : block.text;
         if (text.trim()) {
             return text.length > limit ? text.slice(0, limit).trimEnd() + '…' : text;
         }

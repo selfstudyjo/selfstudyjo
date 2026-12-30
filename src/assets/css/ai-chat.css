@@ -1216,3 +1216,14 @@
 .ai-chat-container .local-ai-list em { font-style: normal; font-size: .8em; color: var(--sfs-success-text, #6ee7b7); }
 .ai-chat-container .local-ai-actions { display: flex; flex-wrap: wrap; gap: var(--aic-sp-sm); margin: 0; }
 .ai-chat-container .local-ai-actions a { text-decoration: none; }
+
+/* keep an answer as a file; ideas for a first message */
+.ai-chat-container .keep-row, .ai-chat-container .starters { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; }
+.ai-chat-container .starters { justify-content: center; }
+.ai-chat-container .keep-row button, .ai-chat-container .starters button {
+  min-height: max(1.9rem, 30px); padding: 0.2rem 0.7rem; border-radius: 999px; font: inherit; font-size: 0.8rem; cursor: pointer;
+  border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.2); background: transparent; color: var(--sfs-text-muted, #9ca3af);
+}
+.ai-chat-container .starters button { font-size: 0.9rem; padding: 0.45rem 0.9rem; color: var(--sfs-text, #e5e7eb); }
+.ai-chat-container .keep-row button:hover:not(:disabled), .ai-chat-container .starters button:hover { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.16); color: var(--sfs-text, #e5e7eb); }
+.ai-chat-container .message-content { min-width: 0; }

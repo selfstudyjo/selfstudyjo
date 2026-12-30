@@ -4257,5 +4257,10 @@
  "Then we write these lines.": "Kemudian kita menulis baris-baris ini.",
  "It prints: {v0}": "Ia memaparkan: {v0}",
  "The first row shows {v0}.": "Baris pertama menunjukkan {v0}.",
- "That is the whole lesson. We covered these points.": "Itulah keseluruhan pelajaran. Kita telah membincangkan perkara ini."
+ "That is the whole lesson. We covered these points.": "Itulah keseluruhan pelajaran. Kita telah membincangkan perkara ini.",
+ "Here is our plan for this lesson.": "Inilah rancangan pelajaran ini.",
+ "Part {v0} of {v1}: {v2}": "Bahagian {v0} daripada {v1}: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "Soalan ringkas. Apakah {v0}? Fikir sebentar.",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "Soalan ringkas. Apakah idea utama bahagian ini: {v0}? Fikir sebentar.",
+ "The answer:": "Jawapannya:"
 }

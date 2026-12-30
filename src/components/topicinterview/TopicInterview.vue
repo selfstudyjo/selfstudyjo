@@ -36,7 +36,7 @@
       <div
         ref="dialog"
         class="ti-dialog"
-        :class="{ 'is-full': fs.active.value }"
+        :class="{ 'is-full': fs.active.value, 'is-room': phase === 'running' || phase === 'finishing' }"
         role="dialog"
         aria-modal="true"
         :aria-label="$t('Interview on this topic')"
@@ -88,6 +88,10 @@
             <input v-model="speakAloud" type="checkbox">
             <span>{{ $t('Read the questions aloud') }}</span>
           </label>
+          <label v-if="micSupported" class="ti-check">
+            <input v-model="handsFree" type="checkbox">
+            <span>{{ $t('Open the microphone after each question') }}</span>
+          </label>
 
           <div class="ti-actions">
             <button type="button" class="ti-btn ti-btn--primary" @click="start">{{ $t('Start the interview') }}</button>
@@ -104,6 +108,19 @@
             </span>
           </div>
 
+          <!-- The interviewer: a Roblox avatar in an office, whose mouth follows the voice. -->
+          <div class="ti-stage">
+            <PersonStage :key="interviewer.id" :seats="seats" :speaking="talking ? 'interviewer' : null" :energy="energy"
+                         grid-class="ti-stage__grid" tile-class="ti-stage__tile">
+              <template #tile>
+                <span class="ti-stage__name">{{ interviewer.name }} · {{ $t('Interviewer') }}</span>
+                <span v-if="thinking" class="ti-stage__think" aria-hidden="true"><span class="ti-dots"><i></i><i></i><i></i></span></span>
+              </template>
+            </PersonStage>
+            <p class="ti-stage__said" :dir="langDir" :lang="langTag" aria-hidden="true">{{ lastSaid }}</p>
+            <button v-if="currentQuestion && speakAloud" type="button" class="ti-btn ti-btn--ghost ti-stage__again" :disabled="talking || recording" @click="sayAgain">{{ $t('Say it again') }}</button>
+          </div>
+          <div class="ti-talk">
           <p v-if="voiceNote" class="ti-note">{{ voiceNote }}</p>
           <ol ref="thread" class="ti-thread" :dir="langDir" :lang="langTag">
             <li v-for="(m, i) in messages" :key="i" class="ti-msg" :class="'ti-msg--' + m.who">
@@ -200,6 +217,7 @@
             <p v-if="improveError" class="ti-note ti-note--warn">{{ improveError }}</p>
           </div>
           <p v-else class="ti-note">{{ $t('Writing your report…') }}</p>
+          </div>
         </section>
 
         <!-- 3. The report -->
@@ -243,7 +261,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import QaCoaching from '@/components/jobinterview/QaCoaching.vue';
 import { jobInterviewService, type QAPair, type EvaluationResult } from '@/services/jobinterview.service';
 import { useAuthStore } from '@/store/auth';
@@ -261,6 +279,14 @@ import { OrderedResults, transcriptContext } from '@/utils/speechSegmenter';
 import { MicCapture } from '@/utils/micCapture';
 import { createSpeechAudio } from '@/utils/speechAudio';
 import { newsService, type SpeechClip } from '@/services/news.service';
+import { platformCaster } from '@/services/platformVoices.service';
+import { serverRatio } from '@/utils/platformVoices';
+import { shapeRatio } from '@/components/newscast/voiceShaper';
+import { pickInterviewer } from '@/cast/actors';
+import { spokenEnergy } from '@/stage3d/figures';
+import { askedBefore, rememberAsked, sittingNumber } from '@/utils/topicInterview';
+/** Its own chunk: a lesson page must not download the people in it until an interview starts. */
+const PersonStage = defineAsyncComponent(() => import('@/components/stage3d/PersonStage.vue'));
 
 const props = defineProps<{
   scope: TopicScope;
@@ -285,6 +311,14 @@ const open = ref(false);
 const phase = ref<Phase>('setup');
 const lang = ref<string>(localeId.value);
 const speakAloud = ref(true);
+/** The microphone opens by itself once the question has been said. Off: it asks for a permission. */
+const handsFree = ref(false);
+/** Another person each time, in the interview room. */
+const interviewer = ref(pickInterviewer());
+const seats = computed(() => [{ key: 'interviewer', figure: interviewer.value.id, label: interviewer.value.name, office: 'corporate' }]);
+const talking = ref(false);
+const energy = ref(0);
+const lastSaid = ref('');
 const plan = ref<string[]>([]);
 const qIndex = ref(0);
 const currentQuestion = ref('');
@@ -305,6 +339,9 @@ let opener: HTMLElement | null = null;
 
 let sessionId = '';
 let sessionSeed = 0;
+/** Questions of earlier sittings on this material, and how many there were. */
+let avoid: string[] = [];
+let attempt = 1;
 let startedAt = 0;
 let askedAt = 0;
 let runToken = 0;
@@ -391,6 +428,7 @@ function common() {
     interview_type: 'Technical',
     topic: props.scope.title,
     qualifications: '',
+    interviewer_name: interviewer.value.name,
   };
 }
 
@@ -398,11 +436,16 @@ function userName(): string {
   return authStore.user?.first_name || authStore.user?.username || t('candidate');
 }
 
-function say(text: string) {
+/** Resolves when the line has been said (or cut short), so the lines come one after the other. */
+let line: Promise<void> = Promise.resolve();
+function say(text: string): Promise<void> {
   messages.value.push({ who: 'bot', text });
   scrollThread();
-  speak(text);
+  const mine = speakToken;
+  line = line.then(() => { if (mine !== speakToken) return; lastSaid.value = text; return speak(text); });
+  return line;
 }
+function sayAgain() { if (currentQuestion.value) { stopSpeaking(); lastSaid.value = currentQuestion.value; void speak(currentQuestion.value); } }
 
 async function start() {
   const token = ++runToken;
@@ -415,16 +458,22 @@ async function start() {
   saveNote.value = '';
   sessionId = (crypto as any).randomUUID ? crypto.randomUUID() : `ti-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   sessionSeed = Math.floor(Math.random() * 1e9);
+  // Never the same person twice running, and never the questions of an earlier sitting
+  const before = interviewer.value.id;
+  for (let i = 0; i < 6 && interviewer.value.id === before; i++) interviewer.value = pickInterviewer();
+  avoid = askedBefore(props.scope, lang.value);
+  attempt = sittingNumber(props.scope, lang.value);
+  lastSaid.value = '';
   startedAt = Date.now();
   thinking.value = true;
 
   const [areas, intro] = await Promise.all([
-    jobInterviewService.planQuestions({ ...common(), count: 'auto', session_seed: sessionSeed }),
+    jobInterviewService.planQuestions({ ...common(), count: 'auto', session_seed: sessionSeed, avoid_questions: avoid, attempt }),
     jobInterviewService.callInterviewer({ ...common(), stage: 'intro', user_name: userName() }),
   ]);
   if (token !== runToken) return;
   plan.value = clampPlan(areas, props.scope, lang.value);
-  if (intro) say(intro);
+  if (intro) void say(intro);
   qIndex.value = 0;
   queueSave('in_progress');
   await ask(token);
@@ -434,9 +483,11 @@ async function ask(token: number) {
   thinking.value = true;
   const i = qIndex.value;
   const area = plan.value[i] || '';
-  const text = await jobInterviewService.callInterviewer({
+  const reply = await jobInterviewService.askInterviewer({
     ...common(),
     stage: 'question',
+    avoid_questions: avoid,
+    attempt,
     user_name: userName(),
     question_number: i + 1,
     focus: area,
@@ -445,12 +496,19 @@ async function ask(token: number) {
     session_seed: sessionSeed,
   });
   if (token !== runToken) return;
-  const question = (text || '').trim() || fallbackQuestion(props.scope, area, i, lang.value);
+  const question = (reply?.text || '').trim() || fallbackQuestion(props.scope, area, i + attempt, lang.value);
+  rememberAsked(props.scope, lang.value, question, i === 0);
   currentQuestion.value = question;
   thinking.value = false;
   askedAt = Date.now();
-  say(question);
+  // What the interviewer says about the last answer first, then the question: two bubbles,
+  // and only the question itself is kept in the report.
+  if (reply?.reaction) void say(reply.reaction);
+  const said = say(question);
   nextTick(() => answerBox.value?.focus());
+  void said.then(() => {
+    if (handsFree.value && micSupported && token === runToken && currentQuestion.value === question && !recording.value && !answerState.value.text) void toggleRecording();
+  });
 }
 
 function skip() { void record(''); }
@@ -504,7 +562,7 @@ async function finish(token: number) {
   thinking.value = true;
   const closing = await jobInterviewService.callInterviewer({ ...common(), stage: 'closing', user_name: userName() });
   if (token !== runToken) return;
-  if (closing) say(closing);
+  if (closing) void say(closing);
 
   const [result] = await Promise.all([
     jobInterviewService.evaluate({ ...common(), qa_pairs: qaPairs.value }),
@@ -587,45 +645,82 @@ let speakToken = 0;
 let lastClipUrl = '';
 const voiceNote = ref('');
 
-async function speak(text: string) {
-  if (!speakAloud.value || !text) return;
-  const mine = ++speakToken;
-  stopSpeaking(false);
-  let clip: SpeechClip | null = null;
-  try {
-    clip = await newsService.speech(text, lang.value as any, 'female', 1, '', true);
-  } catch {
-    clip = null;
-  }
-  if (mine !== speakToken) { if (clip) URL.revokeObjectURL(clip.url); return; }
-  if (clip) {
-    voiceNote.value = '';
-    lastClipUrl = clip.url;
-    try { await speechAudio.play(clip.url, 1); } catch { /* the text is on screen */ }
-    if (lastClipUrl === clip.url) { URL.revokeObjectURL(clip.url); lastClipUrl = ''; }
-    return;
-  }
-  speakOnDevice(text);
+let energyTimer: ReturnType<typeof setInterval> | null = null;
+let boundary = 0;
+/** The mouth: the real loudness of a clip, or one pulse a word where the engine gives no sound to measure. */
+function mouth(on: boolean, measured = true) {
+  if (energyTimer) { clearInterval(energyTimer); energyTimer = null; }
+  talking.value = on; energy.value = 0; boundary = 0;
+  if (!on) return;
+  energyTimer = setInterval(() => {
+    energy.value = measured && speechAudio.capable ? speechAudio.energy()
+      : spokenEnergy(boundary ? (performance.now() - boundary) / 1000 : Infinity);
+  }, 40);
+}
+/** Ends the line being said, whoever is waiting for it. */
+let endLine: (() => void) | null = null;
+
+function speak(text: string): Promise<void> {
+  if (!speakAloud.value || !text) return Promise.resolve();
+  return new Promise<void>(resolve => {
+    const mine = speakToken;
+    const done = () => { if (endLine !== done) return; endLine = null; mouth(false); stopKeepAlive(); resolve(); };
+    endLine = done;
+    void (async () => {
+      const gender = interviewer.value.gender as 'male' | 'female';
+      let clip: SpeechClip | null = null;
+      const voice = (await platformCaster().catch(() => null))?.voiceFor('interviewer', gender, 'interview') || null;
+      if (endLine !== done || mine !== speakToken) return;
+      try {
+        clip = await newsService.speech(text, lang.value as any, gender, voice ? voice.rate : 1, '', true);
+      } catch { clip = null; }
+      if (endLine !== done || mine !== speakToken) { if (clip) URL.revokeObjectURL(clip.url); return; }
+      if (!clip) { speakOnDevice(text, done); return; }
+      voiceNote.value = '';
+      lastClipUrl = clip.url;
+      // a replica with one voice answers with a woman's: brought down for a man
+      const ratio = serverRatio(clip.gender && clip.gender !== gender ? shapeRatio(clip.gender, gender) : 1, voice);
+      let sounded = false;
+      try { await speechAudio.play(clip.url, ratio, () => { sounded = true; if (endLine === done) mouth(true); }); } catch { /* the text is on screen */ }
+      if (lastClipUrl === clip.url) { URL.revokeObjectURL(clip.url); lastClipUrl = ''; }
+      if (!sounded && endLine === done && mine === speakToken) { speakOnDevice(text, done); return; }
+      done();
+    })();
+  });
 }
 
 let keepAlive: ReturnType<typeof setInterval> | null = null;
-function speakOnDevice(text: string) {
+function speakOnDevice(text: string, done: () => void) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     voiceNote.value = t('The voice is unavailable right now — the question is shown on screen.');
+    done();
     return;
   }
   const u = new SpeechSynthesisUtterance(text);
   // `lang` only, never an assigned voice: an explicit voice overrides `lang`,
   // and a wrong-language voice reads Arabic as noise.
   u.lang = speechTag(lang.value);
-  u.onend = () => stopKeepAlive();
+  let began = false;
+  u.onstart = () => { began = true; if (endLine === done) mouth(true, false); };
+  u.onboundary = () => { boundary = performance.now(); };
+  u.onend = done;
+  u.onerror = done;
   window.speechSynthesis.speak(u);
+  // an engine that never starts, or never says it has ended, must not hold the interview
+  setTimeout(() => {
+    if (endLine !== done || began) return;
+    voiceNote.value = t('The voice is unavailable right now — the question is shown on screen.');
+    window.speechSynthesis.cancel(); done();
+  }, 6000);
+  setTimeout(() => { if (endLine === done) { window.speechSynthesis.cancel(); done(); } }, 8000 + text.length * 130);
   keepAlive = setInterval(() => { window.speechSynthesis.pause(); window.speechSynthesis.resume(); }, 9000);
 }
 function stopKeepAlive() { if (keepAlive) { clearInterval(keepAlive); keepAlive = null; } }
 function stopSpeaking(bump = true) {
   if (bump) speakToken++;
   stopKeepAlive();
+  endLine?.();
+  mouth(false);
   speechAudio.stop();
   if (lastClipUrl) { URL.revokeObjectURL(lastClipUrl); lastClipUrl = ''; }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -898,7 +993,24 @@ html.ti-lock { overflow: hidden; }
 .ti-btn.is-recording { border-color: var(--sfs-danger, #f87171); color: var(--sfs-danger-text, #fca5a5); }
 .ti-btn:focus-visible { outline: 2px solid var(--sfs-focus, #a5b4fc); outline-offset: 2px; }
 
-.ti-room { display: flex; flex-direction: column; gap: 0.75rem; }
+.ti-room { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; align-content: start; }
+.ti-room > .ti-progress { grid-column: 1 / -1; }
+.ti-talk { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.ti-stage { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.ti-stage :deep(.ti-stage__grid) { display: grid; }
+.ti-stage :deep(.ti-stage__tile) { aspect-ratio: 16 / 10; border-radius: 0.9rem; overflow: hidden; border: 2px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.16); transition: border-color 0.2s; }
+.ti-stage :deep(.s3d__canvas) { border-radius: 0.9rem; }
+.ti-stage :deep(.ti-stage__tile.speaking) { border-color: var(--sfs-accent, #667eea); }
+.ti-stage__name { position: absolute; inset-inline-start: 0.5rem; bottom: 0.5rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: var(--sfs-overlay, rgba(8, 10, 24, 0.7)); color: var(--sfs-on-overlay, #fff); }
+.ti-stage__think { position: absolute; inset-inline-end: 0.5rem; bottom: 0.5rem; padding: 0.35rem 0.6rem; border-radius: 999px; background: var(--sfs-overlay, rgba(8, 10, 24, 0.7)); color: var(--sfs-on-overlay, #fff); }
+.ti-stage__said { margin: 0; min-height: 1.5em; line-height: 1.5; font-weight: 600; unicode-bidi: plaintext; overflow-wrap: anywhere; }
+.ti-stage__again { align-self: flex-start; }
+.ti-dialog.is-room { width: min(66rem, 100%); }
+/* side by side: the person on one side, the talk on the other */
+@media (min-width: 900px) {
+  .ti-room { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); column-gap: 1.1rem; }
+  .ti-stage { position: sticky; top: 0; align-self: start; }
+}
 .ti-progress { display: flex; align-items: center; gap: 0.75rem; font-size: 0.85rem; color: var(--sfs-text-muted, #9ca3af); }
 .ti-meter { flex: 1; height: 0.4rem; border-radius: 999px; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.1); overflow: hidden; }
 .ti-meter__fill { display: block; height: 100%; background: var(--sfs-accent, #667eea); transition: width 0.3s; }
@@ -959,6 +1071,8 @@ html.ti-lock { overflow: hidden; }
 @media (max-width: 640px) {
   .ti-layer { padding: 0; align-items: stretch; }
   .ti-dialog { max-height: 100dvh; border-radius: 0; width: 100%; }
-  .ti-thread { max-height: 34dvh; }
+  .ti-thread { max-height: 34dvh; min-height: 4rem; }
+  .ti-stage { width: min(100%, 22rem); margin-inline: auto; }
+  .ti-stage__said { display: none; }
 }
 </style>

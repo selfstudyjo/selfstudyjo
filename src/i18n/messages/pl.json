@@ -4252,5 +4252,10 @@
  "Then we write these lines.": "Następnie piszemy te wiersze.",
  "It prints: {v0}": "Wyświetla: {v0}",
  "The first row shows {v0}.": "Pierwszy wiersz pokazuje {v0}.",
- "That is the whole lesson. We covered these points.": "To cała lekcja. Omówiliśmy te punkty."
+ "That is the whole lesson. We covered these points.": "To cała lekcja. Omówiliśmy te punkty.",
+ "Here is our plan for this lesson.": "Oto plan tej lekcji.",
+ "Part {v0} of {v1}: {v2}": "Część {v0} z {v1}: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "Szybkie pytanie. Czym jest {v0}? Zastanów się chwilę.",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "Szybkie pytanie. Jaka jest główna myśl tej części: {v0}? Zastanów się chwilę.",
+ "The answer:": "Odpowiedź:"
 }

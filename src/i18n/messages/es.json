@@ -4981,5 +4981,10 @@
  "Then we write these lines.": "Después escribimos estas líneas.",
  "It prints: {v0}": "Muestra: {v0}",
  "The first row shows {v0}.": "La primera fila muestra {v0}.",
- "That is the whole lesson. We covered these points.": "Esta es la lección completa. Hemos visto estos puntos."
+ "That is the whole lesson. We covered these points.": "Esta es la lección completa. Hemos visto estos puntos.",
+ "Here is our plan for this lesson.": "Este es el plan de la lección.",
+ "Part {v0} of {v1}: {v2}": "Parte {v0} de {v1}: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "Pregunta rápida. ¿Qué es {v0}? Piénsalo un momento.",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "Pregunta rápida. ¿Cuál es la idea principal de esta parte: {v0}? Piénsalo un momento.",
+ "The answer:": "La respuesta:"
 }

@@ -4386,5 +4386,10 @@
  "Then we write these lines.": "次にこれらの行を書きます。",
  "It prints: {v0}": "出力は次のとおりです：{v0}",
  "The first row shows {v0}.": "最初の行は {v0} です。",
- "That is the whole lesson. We covered these points.": "これでレッスンは終わりです。次の点を学びました。"
+ "That is the whole lesson. We covered these points.": "これでレッスンは終わりです。次の点を学びました。",
+ "Here is our plan for this lesson.": "このレッスンの流れです。",
+ "Part {v0} of {v1}: {v2}": "パート {v0}／{v1}：{v2}",
+ "Quick check. What is {v0}? Think for a moment.": "確認です。{v0}とは何ですか？少し考えてみましょう。",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "確認です。このパート「{v0}」の要点は何ですか？少し考えてみましょう。",
+ "The answer:": "答え："
 }

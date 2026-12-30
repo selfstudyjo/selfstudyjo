@@ -122,6 +122,8 @@ const canvas = ref<HTMLCanvasElement | null>(null);
 const spoken = ref(0);
 /** Rest at the end of a scene, everything on it said and drawn. */
 const REST = 0.75;
+/** A question is followed by a longer quiet, to think in (story.ts). */
+const restOf = (i: number) => (beats()[i] as { rest?: number } | undefined)?.rest || REST;
 type Mode = 'story' | 'example';
 type Show = Explainer & { tool: Tool | null; setWidth?(w: number): void };
 const mode = ref<Mode>('story');
@@ -144,7 +146,8 @@ function codeWords() {
     lines: t('Then we write these lines.'), prints: t('It prints: {v0}'), row: t('The first row shows {v0}.'),
   };
 }
-const storyWords = () => ({ code: codeWords(), result: t('We run it and read the result.'), run: t('Run'), saved: t('Saved'), output: t('Output'), recap: t('That is the whole lesson. We covered these points.') });
+const storyWords = () => ({ code: codeWords(), result: t('We run it and read the result.'), run: t('Run'), saved: t('Saved'), output: t('Output'), recap: t('That is the whole lesson. We covered these points.'),
+  plan: t('Here is our plan for this lesson.'), part: t('Part {v0} of {v1}: {v2}'), ask: t('Quick check. What is {v0}? Think for a moment.'), askPart: t('Quick check. What is the main idea of this part: {v0}? Think for a moment.'), answer: t('The answer:') });
 function exampleWords() {
   return {
     task: t('Practical example: {v0}.'), plan: t('This is our plan.'),
@@ -170,8 +173,11 @@ const caption = computed(() => story.value?.beats[beat.value]?.caption || '');
 let asked = false;
 /** This show was started WITH the voice, so Play after a pause or a stop brings the voice back. */
 let withVoice = false;
-const hush = () => { asked = true; reader.stop(); };
-const voiceOn = computed(() => reader.isReading(readId.value) && reader.state.value !== 'idle');
+/** The id this player gave the reader. NOT `readId`: that one follows the page, and when the page
+ *  moved to another lesson the voice of the old one was still speaking with no button to stop it. */
+const owner = ref('');
+const voiceOn = computed(() => !!owner.value && reader.isReading(owner.value) && reader.state.value !== 'idle');
+const hush = () => { asked = true; reader.stop(); asked = false; };
 /** Pressed, and the show is still being prepared (a translation may come first). */
 const starting = ref<Mode | null>(null);
 const running = computed(() => !!starting.value || (voiceOn.value ? reader.state.value !== 'paused' : playing.value));
@@ -179,8 +185,8 @@ const running = computed(() => !!starting.value || (voiceOn.value ? reader.state
 const voiceMode = computed<Mode | null>(() => starting.value || (voiceOn.value ? mode.value : null));
 /** The timeline: how much of the current scene is over, and the time of the whole show. */
 const part = ref(0);
-const length = computed(() => beats().reduce((n, b) => n + b.dur + REST, 0));
-const elapsed = computed(() => beats().slice(0, beat.value).reduce((n, b) => n + b.dur + REST, 0) + (beats()[beat.value]?.dur || 0) * part.value);
+const length = computed(() => beats().reduce((n, b, i) => n + b.dur + restOf(i), 0));
+const elapsed = computed(() => beats().slice(0, beat.value).reduce((n, b, i) => n + b.dur + restOf(i), 0) + (beats()[beat.value]?.dur || 0) * part.value);
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** Pressed, but no sound yet: the picture waits for the voice. */
 const waiting = computed(() => voiceOn.value && reader.voiced.value < 0);
@@ -189,7 +195,7 @@ const waiting = computed(() => voiceOn.value && reader.voiced.value < 0);
 // must not send a running lesson back to its first scene
 vwatch(() => JSON.stringify([props.id, props.title, props.text, props.steps, props.blocks, props.example, localeId.value]), () => {
   if (voiceOn.value) hush();
-  halt(); starting.value = null; press += 1;
+  halt(); starting.value = null; press += 1; note.value = '';
   translated = null; delete built.story; delete built.example;
   if (!open.value) { story.value = null; return; }
   const m = mode.value; story.value = null; load(m); resize();
@@ -198,6 +204,9 @@ vwatch(() => JSON.stringify([props.id, props.title, props.text, props.steps, pro
 const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 /** `time` only turns gears and blinks lights. What is ON the picture comes from `k`. */
 let time = 0, last = 0, raf = 0;
+/** Seconds the voice has stood still although it should be speaking, and where. */
+let still = 0, stoodAt = '';
+const STILL = 16;
 /** 0..1 of the current sentence; seconds into it when nobody is speaking; the cut between scenes. */
 let k = 0, since = 0, cutAt = 1;
 /** Where Play goes on: how much of the current scene has been taught. */
@@ -260,6 +269,10 @@ function tick(now: number) {
   if (voiceOn.value) {
     if (reader.state.value !== 'paused') {
       time += dt; cutAt = Math.min(1, cutAt + dt * 5);
+      const at = `${reader.voiced.value}:${Math.round(reader.position())}`;
+      if (at !== stoodAt) { stoodAt = at; still = 0; } else still += dt;
+      // An engine or a server that says nothing at all: the lesson goes on in text, it never hangs
+      if (still > STILL) { still = 0; hush(); goSilent(); return; }
       const v = voicePlace();
       if (v) {
         if (v.beat !== beat.value) setBeat(v.beat);
@@ -271,7 +284,7 @@ function tick(now: number) {
   } else {
     time += dt; since += dt; cutAt = Math.min(1, cutAt + dt * 5);
     const dur = Math.max(2, beats()[beat.value]?.dur || 3);
-    if (since >= dur + REST) {
+    if (since >= dur + restOf(beat.value)) {
       if (beat.value >= beats().length - 1) { k = goOn = 1; playing.value = false; mark(); draw(); save(); return; }   // it ends on its last picture; Play starts it again
       setBeat(beat.value + 1);
     }
@@ -340,13 +353,18 @@ function recall() {
 }
 
 async function watch(m: Mode) {
-  withVoice = false;
+  withVoice = false; note.value = '';
   const mine = ++press;
   await localise();
   if (mine !== press) return;
   load(m); recall();
   await show();
   if (reduced) { draw(); return; }
+  playSilent();
+}
+/** The voice failed: the lesson goes on without it, and says so. */
+function goSilent() {
+  withVoice = false; note.value = t('The voice is not available right now. The lesson goes on with text.');
   playSilent();
 }
 /** Without the voice, from where it was left. */
@@ -403,6 +421,8 @@ function onKeyUp(e: KeyboardEvent) { if (eaten && e.key === ' ') { e.preventDefa
 vwatch(fs.active, () => { onScreen = true; void nextTick(() => { resize(); wake(); }); });
 
 const CACHE = 'sfs-explain-tr:';
+/** A press must be answered: a translation that takes longer is kept for the next time. */
+const TRANSLATE_MS = 9000;
 async function localise(): Promise<void> {
   const lang = localeId.value;
   if (!props.translate || lang === 'en' || translated) return;
@@ -411,10 +431,13 @@ async function localise(): Promise<void> {
   const use = (out: string[]) => { translated = { text: out.slice(0, text.length).join(' '), ...(props.example ? { example: out[out.length - 1] } : {}) }; delete built.story; delete built.example; story.value = null; };
   const key = CACHE + lang + ':' + lines.join('\u241e').slice(0, 400);
   try { const hit = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(hit) && hit.length === lines.length) { use(hit); return; } } catch { /* private mode */ }
-  const out = await assistantService.translateLines(lines, lang).catch(() => []);
-  if (out.length !== lines.length || localeId.value !== lang) return;
-  try { localStorage.setItem(key, JSON.stringify(out)); } catch { /* full */ }
-  use(out);
+  const job = assistantService.translateLines(lines, lang).catch(() => [] as string[]).then((out) => {
+    if (out.length !== lines.length) return [];
+    try { localStorage.setItem(key, JSON.stringify(out)); } catch { /* full */ }
+    return out;
+  });
+  const out = await Promise.race([job, new Promise<string[]>((r) => setTimeout(() => r([]), TRANSLATE_MS))]);
+  if (out.length && localeId.value === lang) use(out);
 }
 
 /** Read the show aloud from a place in it. Called inside a click: the reader primes audio there. */
@@ -427,9 +450,9 @@ async function speakFrom(i: number, at = 0) {
                               chars: passages.reduce((n, p) => n + p.text.length, 0) };
   const c = said[i] || '', char = at > 0 ? follow(c, passages[i]!.text)(at * c.length) : 0;
   setBeat(i, at);
-  withVoice = true; playing.value = true; start();
+  withVoice = true; playing.value = true; still = 0; stoodAt = ''; owner.value = readId.value; start();
   // the scene completes and rests before the next sentence begins
-  await reader.read(readId.value, plan, i, { char, between: () => { save(); return new Promise((r) => setTimeout(r, REST * 1000)); } });
+  await reader.read(owner.value, plan, i, { char, between: (i) => { save(); return new Promise((r) => setTimeout(r, restOf(i) * 1000)); } });
 }
 
 /** Counts presses: a show still being prepared gives way to whatever is pressed next. */
@@ -440,7 +463,7 @@ async function playWithVoice(m: Mode, fresh = false) {
   if (starting.value) { const same = starting.value === m; starting.value = null; if (same) return; }
   if (voiceOn.value) { const same = mode.value === m; hush(); if (same) return; }
   halt();
-  starting.value = m; withVoice = true;
+  starting.value = m; withVoice = true; note.value = '';
   // prime audio INSIDE the click (an empty plan does exactly that); a translation may come first
   void reader.read(props.id, emptyPlan());
   await localise();
@@ -464,11 +487,13 @@ vwatch(() => (voiceOn.value ? reader.state.value : 'off'), (now, was) => {
   if (was === 'off') return;
   // The voice ended. Stopped by the reader, or finished: hold the picture - nothing else
   // starts by itself. Failed half way (no voice for this language): play on in silence.
-  const byReader = asked;
-  asked = false;
+  // Stopped from anywhere else (the page's own Read aloud bar, another lesson): that is a stop
+  // too. Only a voice that FAILED lets the picture go on; before this it went on after every
+  // such stop, silently, and the next Play had no voice.
+  const byReader = asked, failed = reader.error.value === 'speech-unavailable';
   if (was !== 'paused') catchUp();
-  if (!byReader && !ended()) { withVoice = false; playSilent(); return; }
-  if (!byReader) { k = 1; cutAt = 1; emit('done'); }
+  if (!byReader && failed && !ended()) { goSilent(); return; }
+  if (!byReader && !failed && ended()) { k = 1; cutAt = 1; emit('done'); }
   mark(); halt(); draw(); save();
 }, { flush: 'sync' });      // before the next frame, or one frame would be drawn with no clock
 

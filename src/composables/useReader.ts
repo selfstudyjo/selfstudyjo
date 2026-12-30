@@ -168,6 +168,7 @@ const voices = ref<VoiceLike[]>([]);
  */
 let capabilities: SpeechCapabilities | null = null;
 let probing: Promise<void> | null = null;
+const PROBE_MS = 10000;
 
 /**
  * THE NARRATOR IS FEMALE, and that is a practical decision rather than a
@@ -225,8 +226,9 @@ async function probe(languages: ReaderLang[]): Promise<void> {
     loadVoices();
     if (languages.every(lang => deviceCanSpeak(voices.value, lang))) return;
     // one request, awaited by everybody: a pause pressed while it runs must not lose its answer
-    probing ||= newsService.speechCapabilities().then(c => { capabilities = c; }, () => { capabilities = null; });
-    await probing;
+    probing ||= newsService.speechCapabilities().then(c => { capabilities = c; }, () => { capabilities = null; probing = null; });
+    // a sleeping server must not hold the Play button: the answer is still used when it comes
+    await Promise.race([probing, new Promise<void>(r => setTimeout(r, PROBE_MS))]);
 }
 
 function serverFor(lang: ReaderLang): ServerVoices {
@@ -366,7 +368,14 @@ function utter(piece: { at: number; text: string }, passage: Passage, plan: Retu
         // Left UNSET on the platform route: an assigned `voice` OVERRIDES `lang`, so leaving it
         // is what lets the platform reach an OS voice `getVoices()` never listed.
         if (plan.voice) utterance.voice = plan.voice as unknown as SpeechSynthesisVoice;
-        utterance.onstart = start;
+        // the second try uses a voice of this computer: an online one that stays silent stays silent
+        if (attempt && remote) { const own = voices.value.find(v => (v as unknown as SpeechSynthesisVoice).localService && v.lang?.toLowerCase().startsWith(passage.lang)); if (own) utterance.voice = own as unknown as SpeechSynthesisVoice; }
+        utterance.onstart = () => {
+            // Stop was pressed between speak() and the first sound: some engines ignore a cancel
+            // in that moment and read the sentence anyway
+            if (mine !== turn && (!speakingNow || speakingNow === utterance)) { cancelledAt = Date.now(); try { window.speechSynthesis.cancel(); } catch { /* gone */ } return; }
+            start();
+        };
         utterance.onboundary = (e: SpeechSynthesisEvent) => {
             start();
             if (mine !== turn || settled || (e.name && e.name !== 'word')) return;
@@ -405,7 +414,7 @@ function utter(piece: { at: number; text: string }, passage: Passage, plan: Retu
                 settled = true; cancelledAt = Date.now();
                 try { window.speechSynthesis.cancel(); } catch { /* gone */ }
                 resolve(false);
-            }, (remote ? 7000 : 3500) + attempt * 3000);
+            }, (remote ? 5000 : 3500) + attempt * 1500);
         };
         const since = Date.now() - cancelledAt;
         if (since < 120) setTimeout(speak, 120 - since); else speak();

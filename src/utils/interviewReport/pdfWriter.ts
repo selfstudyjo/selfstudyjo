@@ -127,7 +127,7 @@ function num(n: number): string {
 }
 
 /** The invisible text layer for one page. */
-export function textLayer(items: PdfTextItem[]): string {
+export function textLayer(items: PdfTextItem[], pageH = A4_H): string {
     const ops: string[] = [];
     for (const item of items) {
         const bytes = winAnsi(item.text);
@@ -135,7 +135,7 @@ export function textLayer(items: PdfTextItem[]): string {
         const natural = helveticaWidth(bytes, item.size);
         if (natural <= 0) continue;
         const scale = Math.max(1, Math.min(1000, (item.width / natural) * 100));
-        ops.push(`/F1 ${num(item.size)} Tf ${num(scale)} Tz 1 0 0 1 ${num(item.x)} ${num(A4_H - item.y)} Tm <${hex(bytes)}> Tj`);
+        ops.push(`/F1 ${num(item.size)} Tf ${num(scale)} Tz 1 0 0 1 ${num(item.x)} ${num(pageH - item.y)} Tm <${hex(bytes)}> Tj`);
     }
     return ops.length ? `BT 3 Tr\n${ops.join('\n')}\nET\n` : '';
 }
@@ -170,9 +170,11 @@ export function buildPdf(pages: PdfPage[], meta: PdfMeta = {}, now = new Date())
 
     pages.forEach((page, i) => {
         const p = pageObj(i);
-        const content = `q ${num(A4_W)} 0 0 ${num(A4_H)} 0 0 cm /Im0 Do Q\n${textLayer(page.text)}`;
+        // a page drawn wider than it is high is a landscape page
+        const [pw, ph] = page.pxW > page.pxH ? [A4_H, A4_W] : [A4_W, A4_H];
+        const content = `q ${num(pw)} 0 0 ${num(ph)} 0 0 cm /Im0 Do Q\n${textLayer(page.text, ph)}`;
         const contentBytes = new TextEncoder().encode(content);
-        obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(A4_W)} ${num(A4_H)}] `
+        obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(pw)} ${num(ph)}] `
             + `/Resources << /XObject << /Im0 ${p + 2} 0 R >> /Font << /F1 3 0 R >> >> /Contents ${p + 1} 0 R >>`);
         offsets[p + 1] = out.length;
         out.add(`${p + 1} 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`);

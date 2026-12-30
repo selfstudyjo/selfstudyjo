@@ -4342,5 +4342,10 @@
  "Then we write these lines.": "그다음 이 줄들을 작성합니다.",
  "It prints: {v0}": "출력 결과: {v0}",
  "The first row shows {v0}.": "첫 번째 행은 {v0} 값을 보여 줍니다.",
- "That is the whole lesson. We covered these points.": "수업이 모두 끝났습니다. 다음 내용을 배웠습니다."
+ "That is the whole lesson. We covered these points.": "수업이 모두 끝났습니다. 다음 내용을 배웠습니다.",
+ "Here is our plan for this lesson.": "이번 수업의 계획입니다.",
+ "Part {v0} of {v1}: {v2}": "{v1}개 중 {v0}번째 부분: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "확인 질문입니다. {v0}은(는) 무엇일까요? 잠시 생각해 보세요.",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "확인 질문입니다. 이 부분의 핵심은 무엇일까요: {v0}? 잠시 생각해 보세요.",
+ "The answer:": "정답:"
 }

@@ -106,6 +106,7 @@
                 message.failed ? 'sfs-bot__msg--error' : '',
               ]"
             >{{ message.content }}</p>
+            <ChatFileCard v-for="(f, k) in message.files || []" :key="k" :file="f.file" :cut="f.open" />
             <audio v-if="message.audio" class="sfs-bot__audio" :src="message.audio" controls preload="metadata" />
 
             <button
@@ -302,6 +303,8 @@ import { useAuthStore } from '@/store/auth';
 import { dir, localeId, t, td } from '@/i18n/runtime';
 import { newsService } from '@/services/news.service';
 import { assistantService, isServiceRefusal, type ChatTurn } from '@/services/assistant.service';
+import ChatFileCard from '@/components/files/ChatFile.vue';
+import { FILE_RULES, splitReply, spokenReply, wantsFile } from '@/utils/chatFiles/model';
 import { useTeleportTarget } from '@/composables/useFullscreen';
 import { createSpeechAudio } from '@/utils/speechAudio';
 import { MicCapture } from '@/utils/micCapture';
@@ -420,6 +423,27 @@ function push(role: 'user' | 'assistant', content: string,
     messages.value.push({ id, role, content, action, failed, lesson, at: Date.now() });
     scrollDown();
     return id;
+}
+
+async function makeFile(request: string, prior: AssistantMessage[]): Promise<boolean> {
+    thinking.value = true;
+    try {
+        const before = [...prior].reverse().find(m => m.files?.length)?.files?.[0]?.file;
+        const reply = await assistantService.ask([
+            { role: 'system', content: `You are ${t(cast.value.name)}, the assistant of SelfStudyJo, a learning platform. Answer in the language of the request.\n${FILE_RULES}\nNever write the answers of an exam or a quiz the reader is taking.`
+                + (before ? `\n\nTHE LAST FILE YOU MADE (change it when they ask for a change or another format):\n\`\`\`\`file ${before.name}\n${before.source.slice(0, 9000)}\n\`\`\`\`` : '') },
+            ...historyFor(prior).slice(-6).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+            { role: 'user', content: request },
+        ], 5000, true, 0.4).catch(() => '');
+        const parts = splitReply(reply), files = parts.flatMap(p => (p.kind === 'file' ? [{ file: p.file, open: p.open }] : []));
+        if (!files.length) return false;      // the ordinary answer takes over
+        const words = spokenReply(reply) || t('Here is your file: {v0}', { v0: files[0]!.file.name });
+        const id = push('assistant', words), msg = messages.value.find(m => m.id === id);
+        if (msg) msg.files = files;
+        scrollDown();
+        void say(words);
+        return true;
+    } finally { thinking.value = false; }
 }
 
 function stopSpeaking() {
@@ -1398,6 +1422,9 @@ async function ask(raw: string, opts: { voiceId?: string } = {}) {
         void say(t(REFUSAL));
         return;
     }
+    // A FILE: written in one go by a prompt of its own, since a document does not fit in the
+    // JSON of an ordinary reply. Built, previewed and saved in this browser.
+    if (wantsFile(text) && await makeFile(text, prior)) return;
 
     if (asksActivity(text) && await answerActivity()) return;
 

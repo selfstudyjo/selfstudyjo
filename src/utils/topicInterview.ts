@@ -156,6 +156,35 @@ export function fallbackQuestion(scope: TopicScope, area: string, index: number,
         .replace('{title}', scope.title);
 }
 
+/* ---------------- what was asked before, on this material ----------------
+ * App 27 is stateless: without this list the second interview on a lesson is the first one
+ * again, because the most probable question about a text is always the same one. */
+const ASKED = 'sfs-topic-asked';
+export const MAX_REMEMBERED = 24;
+interface Asked { k: string; n: number; q: string[] }
+const askedKey = (scope: Pick<TopicScope, 'kind' | 'title' | 'ref_id'>, lang: string) => `${scope.kind}|${scope.ref_id || scope.title}|${lang}`;
+function askedAll(): Asked[] {
+    try {
+        const all = JSON.parse(localStorage.getItem(ASKED) || '[]');
+        return Array.isArray(all) ? all.filter(x => x && typeof x.k === 'string' && Array.isArray(x.q)) : [];
+    } catch { return []; }
+}
+/** Questions of earlier interviews on this material, newest first. */
+export function askedBefore(scope: TopicScope, lang: string): string[] {
+    return askedAll().find(x => x.k === askedKey(scope, lang))?.q.slice(0, MAX_REMEMBERED) || [];
+}
+/** 1 for the first interview on this material, 2 for the next... */
+export function sittingNumber(scope: TopicScope, lang: string): number {
+    return (askedAll().find(x => x.k === askedKey(scope, lang))?.n || 0) + 1;
+}
+export function rememberAsked(scope: TopicScope, lang: string, question: string, first = false): void {
+    const key = askedKey(scope, lang), all = askedAll();
+    const row = all.find(x => x.k === key) || { k: key, n: 0, q: [] };
+    if (first) row.n = (Number(row.n) || 0) + 1;
+    row.q = [question, ...row.q.filter(q => q !== question)].slice(0, MAX_REMEMBERED);
+    try { localStorage.setItem(ASKED, JSON.stringify([row, ...all.filter(x => x !== row)].slice(0, 40))); } catch { /* private mode */ }
+}
+
 /** The `topic` column in My Interviews: kind and title, readable in a list. */
 export function sessionTopic(kindLabel: string, title: string): string {
     return `${kindLabel}: ${title}`.slice(0, 220);

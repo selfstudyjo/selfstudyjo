@@ -4431,5 +4431,10 @@
  "Then we write these lines.": "Sonra bu satırları yazıyoruz.",
  "It prints: {v0}": "Çıktı: {v0}",
  "The first row shows {v0}.": "İlk satır {v0} gösteriyor.",
- "That is the whole lesson. We covered these points.": "Dersin tamamı bu kadar. Şu konuları işledik."
+ "That is the whole lesson. We covered these points.": "Dersin tamamı bu kadar. Şu konuları işledik.",
+ "Here is our plan for this lesson.": "Bu dersin planı şöyle.",
+ "Part {v0} of {v1}: {v2}": "Bölüm {v0} / {v1}: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "Kısa bir soru. {v0} nedir? Biraz düşünün.",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "Kısa bir soru. Bu bölümün ana fikri nedir: {v0}? Biraz düşünün.",
+ "The answer:": "Cevap:"
 }

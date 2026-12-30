@@ -769,7 +769,8 @@ export function createSpeechAudio(): SpeechAudio {
             const ctx = ensure();
             if (!ctx || !chain) return;
             if (ctx.state === 'suspended') {
-                try { await ctx.resume(); } catch { /* still suspended; try anyway */ }
+                // resume() stays pending for ever with no sound device or no press: do not wait for ever
+                try { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 1500))]); } catch { /* still suspended; try anyway */ }
             }
             if (mine !== generation) return;
 
@@ -814,7 +815,18 @@ export function createSpeechAudio(): SpeechAudio {
                     // the duration back exactly. See `voiceShaper.ts`.
                     node.playbackRate.value = ratio;
                     node.connect(chain!.input);
+                    // A clip whose clock stands still (headset unplugged, device lost) never ends:
+                    // ask the engine to go on, then let the caller go on without it.
+                    let clock = -1, stood = 0;
+                    const guard = setInterval(() => {
+                        if (mine !== generation) { clearInterval(guard); return; }
+                        if (ctx.currentTime !== clock) { clock = ctx.currentTime; stood = 0; return; }
+                        stood++;
+                        if (stood < 4) { void ctx.resume().catch(() => undefined); return; }
+                        clearInterval(guard); stopSource(); resolve();
+                    }, 1000);
                     node.onended = () => {
+                        clearInterval(guard);
                         if (mine !== generation) return;
                         source = null;
                         resolve();

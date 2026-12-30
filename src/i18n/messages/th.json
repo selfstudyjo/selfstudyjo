@@ -4146,5 +4146,10 @@
  "Then we write these lines.": "จากนั้นเราเขียนบรรทัดเหล่านี้",
  "It prints: {v0}": "แสดงผลว่า: {v0}",
  "The first row shows {v0}.": "แถวแรกแสดง {v0}",
- "That is the whole lesson. We covered these points.": "จบบทเรียนแล้ว เราได้เรียนรู้ประเด็นเหล่านี้"
+ "That is the whole lesson. We covered these points.": "จบบทเรียนแล้ว เราได้เรียนรู้ประเด็นเหล่านี้",
+ "Here is our plan for this lesson.": "นี่คือแผนของบทเรียนนี้",
+ "Part {v0} of {v1}: {v2}": "ส่วนที่ {v0} จาก {v1}: {v2}",
+ "Quick check. What is {v0}? Think for a moment.": "คำถามสั้น ๆ {v0} คืออะไร? ลองคิดสักครู่",
+ "Quick check. What is the main idea of this part: {v0}? Think for a moment.": "คำถามสั้น ๆ ใจความสำคัญของส่วนนี้คืออะไร: {v0}? ลองคิดสักครู่",
+ "The answer:": "คำตอบ:"
 }
