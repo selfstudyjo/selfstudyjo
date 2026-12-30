@@ -259,9 +259,12 @@ export function rescueFile(request: string, reply: string): ChatFile | null {
     const name = `${topic}.${ext}`, blocks = renderMarkdown(text), code = blocks.find(b => b.kind === 'code');
     if (kind === 'sheet') {
         const from = blocks.some(b => b.kind === 'table') ? answerFile(text, topic, ext).source
-            : (code && code.kind === 'code' ? code.text : text).split('\n').map(l => l.trim()).filter(l => l.includes(',') && !/[.!?:]$/.test(l)).join('\n');
-        const rows = parseCsv(from);
-        return rows.length >= 2 && rows.every(r => r.length === rows[0]!.length) && rows[0]!.length > 1 ? { name, ext, kind, source: from } : null;
+            : code && code.kind === 'code' ? code.text : text.split('\n').map(l => l.trim()).filter(l => l.includes(',') && !/[.!?:]$/.test(l)).join('\n');
+        const read = parseCsv(from), wide = read[0]?.length || 0;
+        // `Washington, D.C.` without quotes: what is over belongs to the last column, no row is lost
+        const rows = read.map(r => (r.length > wide ? [...r.slice(0, wide - 1), r.slice(wide - 1).join(', ')] : r));
+        if (rows.length < 2 || wide < 2 || rows.some(r => r.length < wide)) return null;
+        return { name, ext, kind, source: rows.map(r => r.map(x => (/[",\n]/.test(x) && !x.startsWith('=') ? `"${x.replace(/"/g, '""')}"` : x)).join(',')).join('\n') };
     }
     if (kind === 'text' || kind === 'web') return code && code.kind === 'code' ? { name, ext, kind, source: code.text } : null;
     if (text.length < 200) return null;
