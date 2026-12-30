@@ -1,1 +1,0 @@
-import"./three.module-B_aEwTpb.js";import{n as e,r as t,t as n}from"./TransformControls-tgkWY3co.js";export{n as TransformControls};

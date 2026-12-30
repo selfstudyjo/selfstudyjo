@@ -1,0 +1,1 @@
+import"./dist-CMVA6fnz.js";import"./dist-Z1HWtW1Z.js";import"./dist-BwEcRo8A.js";import{a as e,i as t,n,r,t as i}from"./dist-Cp43rhSZ.js";import"./dist-CLWPw4wq.js";import"./dist-B7_LHtdU.js";import"./dist-DmYq01VC.js";export{i as autoCloseTags,n as html,r as htmlCompletionSource,t as htmlCompletionSourceWith,e as htmlLanguage};
