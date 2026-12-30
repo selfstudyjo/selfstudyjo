@@ -236,5 +236,36 @@ export function answerFile(answer: string, title: string, ext: string): ChatFile
     const own = /^\s*#\s/.test(words);
     return { name: `${base}.${ext}`, ext, kind: 'doc', source: own ? words : `# ${title || base}\n\n${words}` };
 }
+/** The format a request names, or '' when it only says "a file". */
+export function askedExt(q: string): string {
+    const s = String(q || '').toLowerCase();
+    const named = /\.?\b(xlsx|csv|pdf|docx|pptx|html|json|txt|md)\b/.exec(s)?.[1];
+    if (named) return named;
+    if (/excel|spreadsheet|إكسل|اكسل|جدول بيانات|电子表格|表格/.test(s)) return 'xlsx';
+    if (/power\s?point|slide|بوربوينت|عرض تقديمي|شرائح|幻灯片|演示/.test(s)) return 'pptx';
+    if (/\bword\b|وورد/.test(s)) return 'docx';
+    if (/بي دي اف/.test(s)) return 'pdf';
+    return '';
+}
+/**
+ * A small model (the offline one) answers with the CONTENTS and forgets the file block. The
+ * contents are what matters: a table or comma-separated lines become the sheet, prose the
+ * document. Null when the answer holds nothing the format could be made of.
+ */
+export function rescueFile(request: string, reply: string): ChatFile | null {
+    const ext = askedExt(request), kind = ext ? kindOfExt(ext) : null, text = String(reply || '').trim();
+    if (!kind || !text) return null;
+    const topic = request.replace(/^.*?\b(?:about|of|with|for|on)\b\s*/i, '').replace(/[^\p{L}\p{N} ]+/gu, ' ').trim().split(/\s+/).slice(0, 5).join('-').toLowerCase().slice(0, 40) || 'file';
+    const name = `${topic}.${ext}`, blocks = renderMarkdown(text), code = blocks.find(b => b.kind === 'code');
+    if (kind === 'sheet') {
+        const from = blocks.some(b => b.kind === 'table') ? answerFile(text, topic, ext).source
+            : (code && code.kind === 'code' ? code.text : text).split('\n').map(l => l.trim()).filter(l => l.includes(',') && !/[.!?:]$/.test(l)).join('\n');
+        const rows = parseCsv(from);
+        return rows.length >= 2 && rows.every(r => r.length === rows[0]!.length) && rows[0]!.length > 1 ? { name, ext, kind, source: from } : null;
+    }
+    if (kind === 'text' || kind === 'web') return code && code.kind === 'code' ? { name, ext, kind, source: code.text } : null;
+    if (text.length < 200) return null;
+    return { name, ext, kind, source: /^\s*#\s/m.test(text) ? text : `# ${titleFromName(name)}\n\n${text}` };
+}
 /** Marks taken off: a cell or a slide shows words, not asterisks. */
 export const plainInline = (s: string): string => s.replace(/\*\*([^*\s](?:[^*]*[^*\s])?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1');

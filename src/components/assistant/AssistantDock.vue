@@ -304,7 +304,7 @@ import { dir, localeId, t, td } from '@/i18n/runtime';
 import { newsService } from '@/services/news.service';
 import { assistantService, isServiceRefusal, type ChatTurn } from '@/services/assistant.service';
 import ChatFileCard from '@/components/files/ChatFile.vue';
-import { FILE_RULES, splitReply, spokenReply, wantsFile } from '@/utils/chatFiles/model';
+import { FILE_RULES, rescueFile, splitReply, spokenReply, wantsFile } from '@/utils/chatFiles/model';
 import { useTeleportTarget } from '@/composables/useFullscreen';
 import { createSpeechAudio } from '@/utils/speechAudio';
 import { MicCapture } from '@/utils/micCapture';
@@ -436,8 +436,10 @@ async function makeFile(request: string, prior: AssistantMessage[]): Promise<boo
             { role: 'user', content: request },
         ], 5000, true, 0.4).catch(() => '');
         const parts = splitReply(reply), files = parts.flatMap(p => (p.kind === 'file' ? [{ file: p.file, open: p.open }] : []));
+        const saved = files.length ? null : rescueFile(request, reply);
+        if (saved) files.push({ file: saved, open: false });
         if (!files.length) return false;      // the ordinary answer takes over
-        const words = spokenReply(reply) || t('Here is your file: {v0}', { v0: files[0]!.file.name });
+        const words = (saved ? '' : spokenReply(reply)) || t('Here is your file: {v0}', { v0: files[0]!.file.name });
         const id = push('assistant', words), msg = messages.value.find(m => m.id === id);
         if (msg) msg.files = files;
         scrollDown();

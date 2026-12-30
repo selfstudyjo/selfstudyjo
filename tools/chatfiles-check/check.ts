@@ -1,6 +1,6 @@
 // npm run check:chatfiles - files a conversation makes: found, named, worked out and written.
 import fs from 'node:fs';
-import { answerFile, cleanName, docBlocks, FILE_RULES, formatsFor, parseCsv, readSheets, readSlides, showCell, splitReply, spokenReply, toCsv, wantsFile, type ChatFile } from '../../src/utils/chatFiles/model';
+import { answerFile, cleanName, docBlocks, rescueFile, FILE_RULES, formatsFor, parseCsv, readSheets, readSlides, showCell, splitReply, spokenReply, toCsv, wantsFile, type ChatFile } from '../../src/utils/chatFiles/model';
 import { buildDocx, buildXlsx } from '../../src/utils/chatFiles/office';
 import { renderMarkdown } from '../../src/utils/aichatMarkdown';
 import { unzipStore } from '../../src/utils/interviewReport/zip';
@@ -35,6 +35,8 @@ ok('a name cannot carry a path', cleanName('../../etc/pass:wd.pdf').name === 'pa
 ok('what it was asked for comes first', formatsFor({ kind: 'doc', ext: 'docx' }).join() === 'docx,pdf,md');
 for (const q of ['Make me an Excel file of 5 countries', 'can you create a pdf about python?', 'give me that as a CSV', 'أنشئ ملف إكسل للميزانية', '生成一个PDF文件']) ok('wants a file: ' + q, wantsFile(q));
 for (const q of ['What is a PDF?', 'How do I open a file in Python?', 'Explain subnetting', 'كيف أفتح ملف في بايثون؟']) ok('does not: ' + q, !wantsFile(q));
+ok('contents without the file block still become the file', rescueFile('Make a CSV file of capitals', 'Sure!\n\n```\nCountry,Capital\nJordan,Amman\nFrance,Paris\n```')?.source === 'Country,Capital\nJordan,Amman\nFrance,Paris' && !!rescueFile('Make an Excel file of capitals', '| Country | Capital |\n|---|---|\n| Jordan | Amman |'));
+ok('a sentence is not a table', rescueFile('Make a CSV file of capitals', 'France, Jordan, and Japan are countries.') === null);
 const md = '# Report\n\nText with **bold** and `code`.\n\n| Name | Score |\n|---|---:|\n| Sara | 90 |\n| Ali |\n\n1. one\n2. two\n\n> note';
 const kinds = renderMarkdown(md).map(b => b.kind).join();
 ok('a table is a table, a short row is filled', kinds === 'heading,paragraph,table,ordered,quote' && (renderMarkdown(md)[2] as any).rows[1].length === 2, kinds);
