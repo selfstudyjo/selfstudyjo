@@ -1,0 +1,1 @@
+import{xo as e}from"./index-Ca-DRXsk.js";export{e as serviceRegistry};
