@@ -516,7 +516,7 @@ console.log('\n10. The view keeps its two hard rules');
         view.match(/import .*(marked|highlight).*/g));
     check('assistant text goes through renderMarkdown', /renderMarkdown\(/.test(view));
     check('...and prose through RichText, which escapes before it inserts',
-        /<DocBlocks/.test(view) && /h(RichText,/.test(readFileSync("src/components/files/DocBlocks.vue", "utf8")));
+        /<DocBlocks/.test(view) && /h\(RichText,/.test(readFileSync("src/components/files/DocBlocks.vue", "utf8")));
 
     // The message id is minted HERE, which is what makes Retry idempotent
     // rather than a second copy of the same sentence.

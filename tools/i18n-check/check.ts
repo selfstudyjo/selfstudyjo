@@ -86,6 +86,8 @@ import { BADGES as NETSIM_BADGES, LESSONS as NETSIM_LESSONS, TRACKS as NETSIM_TR
 import netsimAr from '../../src/netsim/i18n/ar.json';
 import netsimZh from '../../src/netsim/i18n/zh.json';
 import { BUCKET_LABELS, CONTEXT_KEYS } from '../../src/utils/aichatRooms';
+import { guideKeys } from '../../src/utils/modelGuide';
+import { SELFSTUDY_LM, SELFSTUDY_LM_EXTRA } from '../../src/utils/products';
 import { LANGUAGE_PATH_KEYS } from '../../src/utils/languagePath';
 import { CHOICE_LABELS, CHOICE_QUESTION, INTERFACE_QUESTION } from '../../src/utils/assistantChoices';
 import { SSM_KEYS } from '../../src/utils/ssmModel';
@@ -641,6 +643,8 @@ const LAB_STRINGS: string[] = [...new Set([
 const dynamicStrings = new Set<string>([
     ...Object.values(BUCKET_LABELS),
     ...CONTEXT_KEYS,
+    // what each AI model is for (modelGuide.ts): shown as `t(m.use)` from a list
+    ...guideKeys([...SELFSTUDY_LM, ...SELFSTUDY_LM_EXTRA].map((m) => m.id), [...SELFSTUDY_LM, ...SELFSTUDY_LM_EXTRA].map((m) => m.base)),
     // SelfStudy Languages: milestones, stage kinds, skills and panel titles (languagePath.ts)
     ...LANGUAGE_PATH_KEYS,
     // The Self-Study ML JSON Model's FAQ answers and fixed replies (ssmModel.ts)

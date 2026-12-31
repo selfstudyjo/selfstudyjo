@@ -1227,3 +1227,8 @@
 .ai-chat-container .starters button { font-size: 0.9rem; padding: 0.45rem 0.9rem; color: var(--sfs-text, #e5e7eb); }
 .ai-chat-container .keep-row button:hover:not(:disabled), .ai-chat-container .starters button:hover { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.16); color: var(--sfs-text, #e5e7eb); }
 .ai-chat-container .message-content { min-width: 0; }
+
+/* what each downloadable model is for, and which model answered */
+.ai-chat-container .local-ai-list .local-ai-about { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; }
+.ai-chat-container .local-ai-panel { max-height: min(60dvh, 34rem); overflow-y: auto; }
+.ai-chat-container .answered-by { margin: var(--aic-sp-xs) 0 0; font-size: .78rem; color: var(--sfs-text-muted, #94a3b8); }

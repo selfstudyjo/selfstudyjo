@@ -59,6 +59,7 @@ import os from './os';
 import playground from './playground';
 import roadmap from './roadmap';
 import search from './search';
+import models from './models';
 import topicinterview from './topicinterview';
 import languages from './languages';
 
@@ -110,6 +111,7 @@ const zh: Catalogue = {
     ...roadmap,
     // The site search in the top bar: a whole-site finder, not a list filter.
     ...search,
+    ...models,
     // "Interview on this topic": a short oral check on one lesson, lab, quiz or exam.
     ...topicinterview,
     // SelfStudy Languages: the language-learning app.

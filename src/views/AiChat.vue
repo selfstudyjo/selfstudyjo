@@ -127,6 +127,7 @@
             <span dir="ltr">{{ m.size }}</span>
             <span>{{ $t('needs {v0} memory', { v0: m.ram }) }}</span>
             <em v-if="m.recommended">{{ $t('Recommended') }}</em>
+            <span v-if="m.guide" class="local-ai-about"><b>{{ $t('Best for:') }}</b> {{ $t(m.guide.use) }} <b>{{ $t('Strength:') }}</b> {{ $t(m.guide.strength) }}</span>
           </li>
         </ul>
         <p v-if="auth.hasPaidAiAccess" class="local-ai-actions">
@@ -228,6 +229,8 @@
               </li>
             </ul>
 
+            <p v-if="msg.model_label" class="answered-by">{{ $t('Answered by') }} <bdi>{{ msg.model_label }}</bdi></p>
+
             <button v-if="msg.failed" class="retry-btn" @click="retry(msg)">
               {{ $t('Retry') }}
             </button>
@@ -264,6 +267,7 @@
       <p v-else-if="transcribing" class="recording-line" role="status">{{ $t('Turning your voice into text…') }}</p>
       <p class="attach-hint">{{ $t('You can attach one image, text or code files, Word documents (.docx) and PDFs. Images up to 4 MB, files up to 1 MB.') }}</p>
 
+      <ModelPicker :models="onlineModels" :model-value="model" @update:model-value="pickModel" />
       <div class="input-area">
         <input ref="fileInput" type="file" class="sr-file-input" :accept="ACCEPT" multiple
                tabindex="-1" aria-hidden="true" @change="onFilesChosen" />
@@ -337,7 +341,9 @@ import { ApiError } from '@/services/api';
 import ChatFile from '@/components/files/ChatFile.vue';
 import DocBlocks from '@/components/files/DocBlocks.vue';
 import { answerFile, splitReply, spokenReply, type Part } from '@/utils/chatFiles/model';
-import { SELFSTUDY_LM } from '@/utils/products';
+import { SELFSTUDY_LM, SELFSTUDY_LM_EXTRA } from '@/utils/products';
+import ModelPicker from '@/components/ModelPicker.vue';
+import { guideFor, type OnlineModel } from '@/utils/modelGuide';
 
 const { t, localeId } = useI18n();
 
@@ -389,7 +395,21 @@ const rebuilding = ref(false);
 const sidebarOpen = ref(false);
 const contextOpen = ref(false);
 const localOpen = ref(false);
-const localModels = SELFSTUDY_LM.filter((m) => m.kind === 'llm');
+const localModels = [...SELFSTUDY_LM, ...SELFSTUDY_LM_EXTRA].filter((m) => m.kind === 'llm').map((m) => ({ ...m, guide: guideFor(m.id, m.base) }));
+
+/* The model that answers: kept on this device, sent with each message. */
+const MODEL_KEY = 'sfs-chat-model';
+const onlineModels = ref<OnlineModel[]>([]);
+const model = ref('auto');
+try { model.value = localStorage.getItem(MODEL_KEY) || 'auto'; } catch { /* private window */ }
+function pickModel(id: string) {
+    model.value = id;
+    try { localStorage.setItem(MODEL_KEY, id); } catch { /* private window */ }
+}
+async function loadModels() {
+    onlineModels.value = await aiChatService.listModels(userId.value);
+    if (onlineModels.value.length && !onlineModels.value.some((m) => m.id === model.value)) model.value = 'auto';
+}
 
 const messagesContainer = ref<HTMLElement | null>(null);
 const textarea = ref<HTMLTextAreaElement | null>(null);
@@ -560,7 +580,7 @@ async function deliver(id: string, content: string, files: PendingAttachment[] =
     scrollToBottom();
     isLoading.value = true;
     try {
-        const result = await aiChatService.send(userId.value, roomId, id, content, files);
+        const result = await aiChatService.send(userId.value, roomId, id, content, files, model.value);
         retryFiles.delete(id);
         // The room may have moved on while the model was thinking — a rename in
         // another tab, or the first reply naming the chat. Guard on it so a
@@ -897,6 +917,7 @@ watch(() => route.params.roomId, (id) => {
 });
 
 onMounted(async () => {
+    void loadModels();
     await loadRooms();
     const fromUrl = typeof route.params.roomId === 'string' ? route.params.roomId : '';
     if (fromUrl) await openRoom(fromUrl);

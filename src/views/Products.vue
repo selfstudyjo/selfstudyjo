@@ -358,6 +358,7 @@ Done. The total now rounds to 2 decimals.</pre>
                 <span class="prod-lm__name" dir="ltr">{{ m.name }}</span>
                 <span v-if="m.recommended" class="prod-lm__rec">{{ $t('Recommended') }}</span>
                 <span class="prod-lm__use">{{ m.use }}</span>
+                <span v-if="m.guide" class="prod-lm__use"><b>{{ $t('Best for:') }}</b> {{ $t(m.guide.best) }}. <b>{{ $t('Strength:') }}</b> {{ $t(m.guide.strength) }}</span>
               </th>
               <td role="cell">
                 <span class="prod-lm__label" aria-hidden="true">{{ $t('Built on') }}</span>
@@ -404,6 +405,7 @@ import {
   ADMIN_PRODUCT_IDS, formatSize, groupByOs, isProductId, pickAssets, releaseDate, tabFromQuery,
   type CliRoute, type Detected, type DownloadAsset, type ProductId, type ProductInfo,
 } from '@/utils/products';
+import { guideFor } from '@/utils/modelGuide';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -1036,8 +1038,8 @@ const lmUse = computed<Record<string, string>>(() => ({
   'selfstudy-coder-max': t('The strongest coding agent a PC can run: long projects, multi-file changes, terminal work.'),
   'selfstudy-coder-ultra': t('A workstation coding agent with a very long context, close to the best online coders.'),
 }));
-const lmRows = computed(() => SELFSTUDY_LM.map((m) => ({ ...m, use: lmUse.value[m.id] || '' })));
-const lmExtraRows = computed(() => SELFSTUDY_LM_EXTRA.map((m) => ({ ...m, use: lmUse.value[m.id] || '' })));
+const lmRows = computed(() => SELFSTUDY_LM.map((m) => ({ ...m, guide: guideFor(m.id, m.base), use: lmUse.value[m.id] || '' })));
+const lmExtraRows = computed(() => SELFSTUDY_LM_EXTRA.map((m) => ({ ...m, guide: guideFor(m.id, m.base), use: lmUse.value[m.id] || '' })));
 const lmTables = computed(() => [
   { id: 'prod-lm-models', title: t('The models'), lead: '', rows: lmRows.value },
   { id: 'prod-lm-more', title: t('More free models'), lead: t('Strong open models for coding, agents and images, free to download and run on your own computer in every SelfStudy desktop app with AI: open Settings, then Local AI. They are bigger, so choose one that fits your computer’s memory.'), rows: lmExtraRows.value },

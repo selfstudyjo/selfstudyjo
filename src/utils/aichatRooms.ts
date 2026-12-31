@@ -64,6 +64,9 @@ export interface ChatMessage {
     role: 'user' | 'assistant';
     content: string;
     created_at: string;
+    /** The model the student picked, or the one that answered in its place. */
+    model?: string;
+    model_label?: string;
     /** Files sent with the message: metadata and an image thumbnail, never bytes. */
     attachments?: ChatAttachment[];
     /**

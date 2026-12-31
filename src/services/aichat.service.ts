@@ -30,6 +30,7 @@ import { aiLanguageHeaders } from '@/i18n/runtime';
 import type { ChatContext, ChatMessage, ChatRoomSummary } from '@/utils/aichatRooms';
 import type { PendingAttachment } from '@/utils/aichatAttachments';
 
+import type { OnlineModel } from '@/utils/modelGuide';
 export type { ChatContext, ChatMessage, ChatRoomSummary };
 
 export interface SendResult {
@@ -75,6 +76,15 @@ class AiChatService {
      */
     private headers(userId: string, extra: Record<string, string> = {}) {
         return { 'X-User-ID': userId, ...extra };
+    }
+
+    /** The free online models and what each is good at. Never throws: without it the page has no
+     *  model list and "auto" answers, which is what it did before there was one. */
+    async listModels(userId: string): Promise<OnlineModel[]> {
+        try {
+            const r = await apiService.get<{ models?: OnlineModel[] }>(await this.base(), '/api/aichat/models/', this.headers(userId));
+            return (r.models || []).filter((m) => m.id && m.label && m.best && m.use && m.strength);
+        } catch { return []; }
     }
 
     async listRooms(userId: string, includeArchived = false): Promise<ChatRoomSummary[]> {
@@ -138,7 +148,7 @@ class AiChatService {
      * the thrown error rather than flattened into a message.
      */
     async send(userId: string, roomId: string, id: string, content: string,
-               attachments: PendingAttachment[] = []): Promise<SendResult> {
+               attachments: PendingAttachment[] = [], model = 'auto'): Promise<SendResult> {
         const base = await this.base();
         // Only the fields the server reads. `kind`, `id` and the rest are the
         // server's to decide - it classifies and limits every file again.
@@ -147,7 +157,7 @@ class AiChatService {
         }));
         return apiService.post<SendResult>(
             base, `/api/aichat/rooms/${encodeURIComponent(roomId)}/messages/`,
-            files.length ? { id, content, attachments: files } : { id, content },
+            { id, content, ...(files.length ? { attachments: files } : {}), ...(model !== 'auto' ? { model } : {}) },
             this.headers(userId, aiLanguageHeaders()));
     }
 
