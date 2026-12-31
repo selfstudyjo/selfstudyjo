@@ -117,15 +117,33 @@
                 <span v-if="thinking" class="ti-stage__think" aria-hidden="true"><span class="ti-dots"><i></i><i></i><i></i></span></span>
               </template>
             </PersonStage>
-            <p class="ti-stage__said" :dir="langDir" :lang="langTag" aria-hidden="true">{{ lastSaid }}</p>
+            <p v-if="!currentQuestion" class="ti-stage__said" :dir="langDir" :lang="langTag" aria-hidden="true">{{ lastSaid }}</p>
             <button v-if="currentQuestion && speakAloud" type="button" class="ti-btn ti-btn--ghost ti-stage__again" :disabled="talking || recording" @click="sayAgain">{{ $t('Say it again') }}</button>
+          <!-- THE QUESTION, whole and always in view: what is asked, what it is about, and what a
+               complete answer contains. A question about a query that nobody can see is not a question. -->
+          <section v-if="currentQuestion" class="ti-now" :dir="langDir" :lang="langTag" :aria-label="$t('The question')">
+            <p class="ti-now__q"><RichText tag="span" marks :mentions="false" :text="currentQuestion" /></p>
+            <ShownExample v-if="currentExample" :example="currentExample" />
+            <p v-if="currentRequired" class="ti-now__req"><strong>{{ $t('A complete answer:') }}</strong> <RichText tag="span" marks :mentions="false" :text="currentRequired" /></p>
+            <p v-for="(c, i) in clarifications" :key="i" class="ti-now__more"><strong>{{ $t('Interviewer') }}:</strong> <RichText tag="span" marks :mentions="false" :text="c.said" /></p>
+            <div class="ti-now__bar" :dir="pageDir" :lang="pageTag">
+              <button type="button" class="ti-btn ti-btn--ghost" :disabled="thinking || asking" @click="askAbout('')">{{ asking ? $t('Explaining…') : $t('💡 Explain the question') }}</button>
+              <button type="button" class="ti-btn ti-btn--ghost" :disabled="thinking || asking || replacementsLeft < 1" @click="replaceQuestion">
+                {{ $t('🔄 Another question ({v0} left)', { v0: replacementsLeft }) }}</button>
+            </div>
+            <form class="ti-now__ask" :dir="pageDir" :lang="pageTag" @submit.prevent="askAbout(askText)">
+              <input v-model="askText" type="text" maxlength="300" dir="auto" :disabled="thinking || asking"
+                     :placeholder="$t('Ask the interviewer about this question…')" :aria-label="$t('Ask the interviewer about this question…')">
+              <button type="submit" class="ti-btn ti-btn--ghost" :disabled="thinking || asking || !askText.trim()">{{ $t('Ask') }}</button>
+            </form>
+          </section>
           </div>
           <div class="ti-talk">
           <p v-if="voiceNote" class="ti-note">{{ voiceNote }}</p>
           <ol ref="thread" class="ti-thread" :dir="langDir" :lang="langTag">
             <li v-for="(m, i) in messages" :key="i" class="ti-msg" :class="'ti-msg--' + m.who">
               <span class="ti-msg__who">{{ m.who === 'bot' ? $t('Interviewer') : $t('You') }}</span>
-              <p class="ti-msg__text">{{ m.text }}</p>
+              <p class="ti-msg__text"><RichText tag="span" v-if="m.who === 'bot'" marks :mentions="false" :text="m.text" /><template v-else>{{ m.text }}</template></p>
             </li>
             <li v-if="thinking" class="ti-msg ti-msg--bot ti-msg--typing">
               <span class="ti-msg__who">{{ $t('Interviewer') }}</span>
@@ -263,13 +281,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import QaCoaching from '@/components/jobinterview/QaCoaching.vue';
-import { jobInterviewService, type QAPair, type EvaluationResult } from '@/services/jobinterview.service';
+import ShownExample from './ShownExample.vue';
+import RichText from '@/components/RichText.vue';
+import { jobInterviewService, type QAPair, type EvaluationResult, type ShownExample as Shown } from '@/services/jobinterview.service';
 import { useAuthStore } from '@/store/auth';
 import { useI18n } from '@/i18n/runtime';
 import { LOCALES, getLocale } from '@/i18n/locales';
 import { fullscreenHost, useFullscreen } from '@/composables/useFullscreen';
 import {
-  applyTopicChunk, clampPlan, extractTerms, fallbackQuestion, sessionTopic, speechTag,
+  MAX_REPLACEMENTS, applyTopicChunk, asksInterviewer, clampPlan, extractTerms, fallbackQuestion, planScope, scopeFor, sessionTopic, speechTag,
   type TopicScope,
 } from '@/utils/topicInterview';
 import {
@@ -322,6 +342,16 @@ const lastSaid = ref('');
 const plan = ref<string[]>([]);
 const qIndex = ref(0);
 const currentQuestion = ref('');
+/** What the question is about, on the screen for as long as it is being answered. */
+const currentExample = ref<Shown | null>(null);
+const currentRequired = ref('');
+const clarifications = ref<{ asked: string; said: string }[]>([]);
+const askText = ref('');
+const asking = ref(false);
+const replacementsLeft = ref(MAX_REPLACEMENTS);
+/** Examples already shown, and questions that were exchanged: neither comes back in this interview. */
+let usedExamples: string[] = [];
+let exchanged: string[] = [];
 const messages = ref<Message[]>([]);
 const qaPairs = ref<QAPair[]>([]);
 const answerState = ref<AnswerState>(emptyAnswer());
@@ -352,6 +382,8 @@ const KIND_KEYS = { lesson: 'Lesson', lab: 'Lab', quiz: 'Quiz', exam: 'Exam' } a
 const kindLabel = computed(() => t(KIND_KEYS[props.scope.kind as keyof typeof KIND_KEYS] || "Lesson"));
 const langTag = computed(() => getLocale(lang.value).tag);
 const langDir = computed(() => getLocale(lang.value).direction);
+const pageTag = computed(() => getLocale(localeId.value).tag);
+const pageDir = computed(() => getLocale(localeId.value).direction);
 const isLast = computed(() => plan.value.length > 0 && qIndex.value >= plan.value.length - 1);
 const progressPct = computed(() =>
   plan.value.length ? Math.round((qaPairs.value.length / plan.value.length) * 100) : 0);
@@ -403,8 +435,9 @@ function reset() {
   evaluation.value = null;
   answerState.value = emptyAnswer();
   improvement.value = null;
-  currentQuestion.value = '';
+  clearQuestion();
 }
+function clearQuestion() { currentQuestion.value = ''; currentExample.value = null; currentRequired.value = ''; clarifications.value = []; askText.value = ''; }
 
 function trapTab(event: KeyboardEvent) {
   const root = dialog.value;
@@ -421,9 +454,9 @@ function trapTab(event: KeyboardEvent) {
 
 /* ---------------- the conversation ---------------- */
 
-function common() {
+function common(area = '') {
   return {
-    scope: props.scope,
+    scope: scopeFor(props.scope, area),
     language: lang.value,
     interview_type: 'Technical',
     topic: props.scope.title,
@@ -458,6 +491,7 @@ async function start() {
   saveNote.value = '';
   sessionId = (crypto as any).randomUUID ? crypto.randomUUID() : `ti-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   sessionSeed = Math.floor(Math.random() * 1e9);
+  replacementsLeft.value = MAX_REPLACEMENTS; usedExamples = []; exchanged = []; clearQuestion();
   // Never the same person twice running, and never the questions of an earlier sitting
   const before = interviewer.value.id;
   for (let i = 0; i < 6 && interviewer.value.id === before; i++) interviewer.value = pickInterviewer();
@@ -468,7 +502,7 @@ async function start() {
   thinking.value = true;
 
   const [areas, intro] = await Promise.all([
-    jobInterviewService.planQuestions({ ...common(), count: 'auto', session_seed: sessionSeed, avoid_questions: avoid, attempt }),
+    jobInterviewService.planQuestions({ ...common(), scope: planScope(props.scope), count: 'auto', session_seed: sessionSeed, avoid_questions: avoid, attempt }),
     jobInterviewService.callInterviewer({ ...common(), stage: 'intro', user_name: userName() }),
   ]);
   if (token !== runToken) return;
@@ -479,26 +513,34 @@ async function start() {
   await ask(token);
 }
 
-async function ask(token: number) {
+async function ask(token: number, replacing = '') {
   thinking.value = true;
   const i = qIndex.value;
   const area = plan.value[i] || '';
   const reply = await jobInterviewService.askInterviewer({
-    ...common(),
+    ...common(area),
+    can_show: true,
+    used_examples: usedExamples,
+    ...(replacing ? { replacing } : {}),
     stage: 'question',
     avoid_questions: avoid,
     attempt,
     user_name: userName(),
-    question_number: i + 1,
+    // an exchanged question moves on to another KIND of question too
+    question_number: i + 1 + exchanged.length,
     focus: area,
-    asked_questions: qaPairs.value.map(q => q.question),
+    asked_questions: [...qaPairs.value.map(q => q.question), ...exchanged],
     previous_qa: qaPairs.value.slice(-2),
     session_seed: sessionSeed,
   });
   if (token !== runToken) return;
   const question = (reply?.text || '').trim() || fallbackQuestion(props.scope, area, i + attempt, lang.value);
   rememberAsked(props.scope, lang.value, question, i === 0);
+  clearQuestion();
   currentQuestion.value = question;
+  currentExample.value = reply?.example || null;
+  currentRequired.value = reply?.required || '';
+  if (reply?.example?.id) usedExamples.push(reply.example.id);
   thinking.value = false;
   askedAt = Date.now();
   // What the interviewer says about the last answer first, then the question: two bubbles,
@@ -511,10 +553,51 @@ async function ask(token: number) {
   });
 }
 
+/** The student asks, the interviewer explains the QUESTION again another way. Never the answer. */
+async function askAbout(message: string) {
+  const token = runToken, question = currentQuestion.value;
+  if (!question || asking.value || thinking.value) return;
+  const asked = message.trim();
+  askText.value = '';
+  asking.value = true;
+  stopSpeaking();
+  if (asked) messages.value.push({ who: 'me', text: asked });
+  const area = plan.value[qIndex.value] || '';
+  const said = await jobInterviewService.callInterviewer({
+    ...common(area), stage: 'clarify', user_name: userName(), focus: area, question,
+    example: currentExample.value, required: currentRequired.value,
+    message: asked, clarifications: clarifications.value,
+  });
+  if (token !== runToken || currentQuestion.value !== question) { asking.value = false; return; }
+  asking.value = false;
+  const text = (said || '').trim() || t('I cannot explain it right now. Read the question once more, and answer the part you know.');
+  clarifications.value.push({ asked: asked || t('Explain the question'), said: text });
+  void say(text);
+  nextTick(() => answerBox.value?.focus());
+}
+
+/** Another question instead of this one: up to three in one interview. */
+async function replaceQuestion() {
+  if (replacementsLeft.value < 1 || thinking.value || asking.value || !currentQuestion.value) return;
+  replacementsLeft.value--;
+  const old = currentQuestion.value;
+  exchanged.push(old);
+  stopSpeaking();
+  void stopRecording(true);
+  answerState.value = emptyAnswer();
+  improvement.value = null;
+  messages.value.push({ who: 'me', text: t('Another question, please.') });
+  clearQuestion();
+  scrollThread();
+  await ask(runToken, old);
+}
+
 function skip() { void record(''); }
 function submitAnswer() {
   const text = answerState.value.text.trim();
   if (!text || thinking.value || recording.value || pending.value) return;
+  // "Could you clarify the question?" said or typed as an answer is not an answer
+  if (asksInterviewer(text)) { answerState.value = emptyAnswer(); void askAbout(text); return; }
   void record(text);
 }
 
@@ -525,6 +608,9 @@ async function record(text: string) {
   const qa: QAPair = {
     question: currentQuestion.value,
     answer: text,
+    example: currentExample.value,
+    required: currentRequired.value,
+    clarifications: clarifications.value.slice(),
     seconds: Math.max(1, Math.round((Date.now() - askedAt) / 1000)),
     coaching_pending: true,
   };
@@ -534,12 +620,13 @@ async function record(text: string) {
   answerState.value = emptyAnswer();
   improvement.value = null;
   improveError.value = '';
-  currentQuestion.value = '';
+  const area = plan.value[qIndex.value] || '';
+  clearQuestion();
   scrollThread();
 
   // Coached now, while the next question is asked -- the report is ready when
   // the interview ends rather than a minute after.
-  coachJobs.push(jobInterviewService.coachOne({ ...common(), qa: { ...qa } }).then(c => {
+  coachJobs.push(jobInterviewService.coachOne({ ...common(area), qa: { ...qa } }).then(c => {
     if (token !== runToken) return;
     const row = qaPairs.value[index];
     if (!row) return;
@@ -661,6 +748,7 @@ function mouth(on: boolean, measured = true) {
 let endLine: (() => void) | null = null;
 
 function speak(text: string): Promise<void> {
+  text = text.replace(/[`*]/g, '');
   if (!speakAloud.value || !text) return Promise.resolve();
   return new Promise<void>(resolve => {
     const mine = speakToken;
@@ -876,7 +964,7 @@ async function improve() {
   improving.value = true;
   improveError.value = '';
   const result = await jobInterviewService.improveAnswer({
-    question: currentQuestion.value, answer: text, scope: props.scope, language: lang.value,
+    question: currentQuestion.value, answer: text, scope: scopeFor(props.scope, currentQuestion.value), language: lang.value,
   });
   improving.value = false;
   if (!result || !result.corrected) {
@@ -910,6 +998,16 @@ onBeforeUnmount(() => {
 html.ti-lock { overflow: hidden; }
 </style>
 <style scoped>
+.ti-now { border: 1px solid rgb(var(--sfs-accent-rgb, 102 126 234) / 0.45); border-radius: 12px; padding: 0.8rem 1rem;
+  background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.08); display: grid; gap: 0.35rem; }
+.ti-now p { margin: 0; }
+.ti-now__q { font-size: 1.08rem; font-weight: 600; line-height: 1.5; }
+.ti-now__req { font-size: 0.93rem; }
+.ti-now__more { font-size: 0.95rem; padding: 0.5rem 0.7rem; border-radius: 8px; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08); }
+.ti-now__bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.3rem; }
+.ti-now__ask { display: flex; gap: 0.5rem; }
+.ti-now__ask input { flex: 1; min-width: 0; padding: 0.5rem 0.75rem; border-radius: 9px; font: inherit; font-size: max(0.95rem, 16px);
+  border: 1px solid rgb(var(--sfs-line-rgb, 148 163 184) / 0.35); background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.2); color: inherit; }
 .ti-launch {
   display: inline-flex; align-items: center; gap: 0.45rem;
   padding: 0.5rem 0.9rem; min-height: max(2.5rem, 40px);
@@ -999,6 +1097,7 @@ html.ti-lock { overflow: hidden; }
 .ti-stage { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .ti-stage :deep(.ti-stage__grid) { display: grid; }
 .ti-stage :deep(.ti-stage__tile) { aspect-ratio: 16 / 10; border-radius: 0.9rem; overflow: hidden; border: 2px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.16); transition: border-color 0.2s; }
+.ti-stage:has(.ti-now) :deep(.ti-stage__tile) { aspect-ratio: auto; height: clamp(8.5rem, 24dvh, 13rem); }
 .ti-stage :deep(.s3d__canvas) { border-radius: 0.9rem; }
 .ti-stage :deep(.ti-stage__tile.speaking) { border-color: var(--sfs-accent, #667eea); }
 .ti-stage__name { position: absolute; inset-inline-start: 0.5rem; bottom: 0.5rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: var(--sfs-overlay, rgba(8, 10, 24, 0.7)); color: var(--sfs-on-overlay, #fff); }
@@ -1072,7 +1171,7 @@ html.ti-lock { overflow: hidden; }
   .ti-layer { padding: 0; align-items: stretch; }
   .ti-dialog { max-height: 100dvh; border-radius: 0; width: 100%; }
   .ti-thread { max-height: 34dvh; min-height: 4rem; }
-  .ti-stage { width: min(100%, 22rem); margin-inline: auto; }
+  .ti-stage:not(:has(.ti-now)) { width: min(100%, 22rem); margin-inline: auto; }
   .ti-stage__said { display: none; }
 }
 </style>

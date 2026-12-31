@@ -33,6 +33,8 @@
             <TopicInterview :scope="interviewScope" compact
               :disabled="quizStarted && !showResult && !showVoid"
               :disabled-reason="$t('Available before you start the quiz and after you submit it.')" />
+            <StudyHelp ref="studyHelp" :page="studyPage" :questions="studyQuestions" :definitions="!quizStarted || showResult || showVoid"
+              @permitted="permitted = $event" @sheets="sheetTitles = $event.map(s => s.title)" />
           </div>
           <div class="quiz-meta">
             <div class="meta-item">
@@ -200,6 +202,7 @@
               would teach the wrong habit on the cheaper of the two.
             -->
             <IntegrityRules context="quiz" />
+            <p v-if="sheetTitles.length" class="study-allowed">{{ $t('A cheat sheet is allowed in this paper: {v0}. Opening it is not a breach.', { v0: sheetTitles.join(', ') }) }}</p>
           </div>
           <div class="instructions-actions">
             <button class="btn-primary" @click="startQuiz">
@@ -338,6 +341,8 @@
             <!-- Question Text -->
             <div class="question-text">
               <h2>{{ $td(currentQuestion, 'text') }}</h2>
+              <button v-if="permitted[currentQuestion.external_id]" type="button" class="study-allowed study-allowed--btn"
+                      @click="studyHelp?.openSheet(permitted[currentQuestion.external_id])">{{ $t('A cheat sheet is allowed for this question. Open it') }}</button>
               <div class="question-score">
                 <span class="score-badge">{{ $t('Score: {v0} points', { v0: currentQuestion.score }) }}</span>
               </div>
@@ -454,6 +459,9 @@ import { usePracticeSitting } from '@/composables/usePracticeSitting';
 import { FAIL_BODY, FAIL_HEADLINE } from '@/utils/practiceIntegrity';
 import LessonTrail from '@/components/LessonTrail.vue';
 import TopicInterview from '@/components/topicinterview/TopicInterview.vue';
+import StudyHelp from '@/components/study/StudyHelp.vue';
+import type { StudyPage } from '@/utils/labDocs';
+import '@/assets/css/study.css';
 import { buildScope } from '@/utils/topicInterview';
 import { coursePath, lessonPath } from '@/utils/learningTrail';
 
@@ -467,6 +475,15 @@ const loading = ref(false);
 const loadingMessage = ref('Loading quiz...');
 const error = ref<string | null>(null);
 const quizStarted = ref(false);
+/** Which questions a sheet helps with, and the names of the sheets. */
+const studyHelp = ref<InstanceType<typeof StudyHelp> | null>(null);
+const permitted = ref<Record<string, string>>({});
+const sheetTitles = ref<string[]>([]);
+const studyQuestions = computed(() => (quiz.value?.questions || []).map(q => ({ id: String(q.external_id), text: String(q.text || '') })));
+const studyPage = computed<StudyPage>(() => ({
+  kind: 'quiz', title: quiz.value?.title || '', heading: quiz.value ? String(quiz.value.title || '') : '',
+  text: [quiz.value?.description || '', ...studyQuestions.value.map(q => q.text)].join('\n'),
+}));
 const showResult = ref(false);
 const submitting = ref(false);
 const quizResult = ref<SubmitQuizResponse | null>(null);

@@ -1354,7 +1354,6 @@ const labs: Catalogue = {
     'Key terms in this lab': '本实验的关键术语',
     'Loading the definitions...': '正在加载定义……',
     'Next step': '下一步',
-    'No term in this lab matches.': '本实验中没有匹配的术语。',
     'None of the graphical tools in this lab can do this step - it is a command, so the Terminal tab has the instructions. Everything you do there is saved and checked the same way.': '本实验中没有图形工具能完成这一步——它是一条命令，请查看“终端”标签页中的说明。你在那里的所有操作都会以同样方式保存和检查。',
     'Open the lab': '打开实验',
     'Open {v0} and do it': '打开 {v0} 并动手完成',

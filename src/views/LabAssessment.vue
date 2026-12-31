@@ -26,12 +26,13 @@
         <article class="sla__card">
           <h2>{{ $t('Scenario') }}</h2>
           <p v-for="(para, i) in scenarioParas" :key="i" class="sla__para" dir="auto">{{ para }}</p>
+          <ShownExample v-for="(block, i) in information" :key="'info' + i" :example="block" />
         </article>
         <aside class="sla__card">
           <h2>{{ $t('Questions') }} <span class="sla__muted">· {{ info.total_points }} {{ $t('points') }}</span></h2>
           <ol class="sla__qlist">
             <li v-for="q in info.questions" :key="q.id">
-              <span dir="auto">{{ q.title }}</span>
+              <span dir="auto">{{ q.title }}<small v-if="q.requirement" class="sla__req">{{ q.requirement }}</small></span>
               <span class="sla__pts">{{ q.points }}</span>
             </li>
           </ol>
@@ -73,11 +74,16 @@
         <span v-if="leftCount" class="sla__pill is-bad" :title="$t('Times you left this window')">
           {{ $t('Left the window: {v0}', { v0: leftCount }) }}
         </span>
+        <!-- The scenario, the facts and every question, whole, at any moment of the assessment. -->
+        <button type="button" class="sl-btn sl-btn--primary sl-btn--sm" aria-haspopup="dialog" @click="scenarioOpen = true">
+          <FileText class="sl-i" aria-hidden="true" /> {{ $t('Scenario and questions') }}
+        </button>
+        <StudyHelp ref="help" :page="sheetPage" :lab-id="baseId" :definitions="false" />
         <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm" @click="panelOpen = !panelOpen"
                 :aria-expanded="panelOpen">
           <ListChecks class="sl-i" /> {{ panelOpen ? $t('Hide questions') : $t('Show questions') }}
         </button>
-        <button type="button" class="sl-btn sl-btn--primary sl-btn--sm" @click="confirmOpen = true">
+        <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm sla__submit" @click="confirmOpen = true">
           <Send class="sl-i" /> {{ $t('Submit') }}
         </button>
       </header>
@@ -93,6 +99,10 @@
               <span class="sla__pts">{{ q.points }} {{ $t('points') }}</span>
             </div>
             <p class="sla__qtitle" dir="auto">{{ q.title }}</p>
+            <p v-if="q.requirement" class="sla__req" dir="auto">{{ q.requirement }}</p>
+            <button v-if="q.cheatsheet" type="button" class="sla__sheet" @click="help?.openSheet(q.cheatsheet)">
+              {{ $t('A cheat sheet is allowed for this question. Open it') }}
+            </button>
             <label class="sla__lbl" :for="`ans-${q.id}`">
               {{ q.kind === 'answer' ? $t('Your answer (the value)') : q.kind === 'written' ? $t('Your answer') : $t('What you did and why (optional, graded)') }}
             </label>
@@ -172,6 +182,39 @@
       </div>
     </section>
 
+    <!-- ───────────── the scenario again, over the work ───────────── -->
+    <Teleport :to="teleportTo">
+      <div v-if="scenarioOpen && info" class="sla__overlay" role="presentation" @click.self="scenarioOpen = false">
+        <div ref="scenarioBox" class="sla__reader" role="dialog" aria-modal="true" :aria-label="$t('Scenario and questions')" tabindex="-1"
+             @keydown.esc="scenarioOpen = false">
+          <header class="sla__readerhead">
+            <h2 dir="auto">{{ info.title }}</h2>
+            <button type="button" class="sl-btn sl-btn--primary sl-btn--sm" @click="scenarioOpen = false">{{ $t('Back to the work') }}</button>
+          </header>
+          <div class="sla__readerbody">
+            <h3>{{ $t('Scenario') }}</h3>
+            <p v-for="(para, i) in scenarioParas" :key="i" class="sla__para" dir="auto">{{ para }}</p>
+            <template v-if="information.length">
+              <h3>{{ $t('Information you need') }}</h3>
+              <ShownExample v-for="(block, i) in information" :key="i" :example="block" />
+            </template>
+            <h3>{{ $t('Questions') }} · {{ info.total_points }} {{ $t('points') }}</h3>
+            <ol class="sla__readerq">
+              <li v-for="q in info.questions" :key="q.id" dir="auto">
+                <strong>{{ q.title }}</strong> <span class="sla__pts">{{ q.points }} {{ $t('points') }}</span>
+                <p v-if="q.requirement">{{ q.requirement }}</p>
+                <p class="sla__muted">{{ q.kind === 'answer' ? $t('Find the value and write it in the answer box.')
+                  : q.kind === 'written' ? $t('Explain it in your own words in the answer box.')
+                  : $t('Do it in the tools. The environment itself is checked.') }}
+                  <template v-if="q.cheatsheet"> {{ $t('A cheat sheet is allowed.') }}</template></p>
+                <p v-if="(answers[q.id] || '').trim()" class="sla__muted">{{ $t('Your answer so far:') }} {{ answers[q.id] }}</p>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- ───────────── confirm submit ───────────── -->
     <Teleport :to="teleportTo">
       <div v-if="confirmOpen" class="sla__overlay" role="dialog" aria-modal="true" :aria-label="$t('Submit')"
@@ -205,9 +248,11 @@
  *      results before storing the final report.
  * When step 2 fails the automatic result stands and the page says so.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ClipboardCheck, ListChecks, PlayCircle, RotateCcw, Send, Timer } from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { ClipboardCheck, FileText, ListChecks, PlayCircle, RotateCcw, Send, Timer } from 'lucide-vue-next';
 import LabWorkspace from './LabWorkspace.vue';
+import StudyHelp from '@/components/study/StudyHelp.vue';
+import ShownExample from '@/components/topicinterview/ShownExample.vue';
 import { labsService, type AssessmentAttempt, type AssessmentResult, type LabAssessment } from '@/services/labs.service';
 import { labAiService } from '@/services/lab-ai.service';
 import { useAuthStore } from '@/store/auth';
@@ -233,6 +278,14 @@ const result = ref<AssessmentResult | null>(null);
 const aiError = ref('');
 const starting = ref(false);
 const confirmOpen = ref(false);
+/** The scenario window: open over the work, which keeps running underneath. */
+const scenarioOpen = ref(false);
+const scenarioBox = ref<HTMLElement | null>(null);
+watch(scenarioOpen, on => { if (on) void nextTick(() => scenarioBox.value?.focus()); });
+const help = ref<InstanceType<typeof StudyHelp> | null>(null);
+const sheetPage = computed(() => ({ kind: 'lab' as const, title: info.value?.title || '', text: '' }));
+const information = computed(() => String(info.value?.information || '').split(/\n{2,}/).filter(Boolean)
+  .map(code => ({ title: t('Information'), lang: 'table', code })));
 const panelOpen = ref(true);
 const gradingStep = ref('');
 const answers = reactive<Record<string, string>>({});
@@ -393,6 +446,15 @@ onBeforeUnmount(() => {
 .sla__qhead { display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; flex-wrap: wrap; }
 .sla__qnum { font-weight: 800; color: var(--sfs-accent-text, #a5b4fc); }
 .sla__qtitle { margin: 0; font-weight: 600; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.sla__req { margin: 0; font-size: 0.92rem; line-height: 1.5; overflow-wrap: anywhere; unicode-bidi: plaintext; display: block; }
+.sla__sheet { justify-self: start; font: inherit; font-size: 0.85rem; padding: 0; border: 0; background: none; cursor: pointer; text-align: start; text-decoration: underline; color: var(--sfs-accent-text, #a5b4fc); }
+.sla__reader { width: min(100%, 56rem); max-height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; outline: none;
+  background: var(--sfs-space, #0b1020); color: var(--sfs-text, #e5e7eb); border: 1px solid rgb(var(--sfs-line-rgb, 148 163 184) / 0.3); }
+.sla__readerhead { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between; padding: 0.9rem 1.25rem; border-bottom: 1px solid rgb(var(--sfs-line-rgb, 148 163 184) / 0.25); }
+.sla__readerhead h2 { margin: 0; font-size: 1.2rem; }
+.sla__readerbody { flex: 1; min-height: 0; overflow-y: auto; padding: 0.5rem 1.25rem 1.5rem; font-size: 1.02rem; line-height: 1.65; }
+.sla__readerq { padding-inline-start: 1.4rem; display: grid; gap: 0.9rem; }
+.sla__readerq p { margin: 0.2rem 0 0; }
 .sla__lbl { font-size: 0.8rem; color: var(--sfs-text-muted, #94a3b8); }
 .sla__input { width: 100%; box-sizing: border-box; border-radius: 8px; padding: 0.45rem 0.6rem; font: inherit; resize: vertical;
   border: 1px solid rgb(var(--sfs-line-rgb, 148 163 184) / 0.4); background: rgb(var(--sfs-sink-rgb, 0 0 0) / 0.25); color: var(--sfs-text, #e5e7eb); }

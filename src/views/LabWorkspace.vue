@@ -123,6 +123,8 @@
                  here or she is missing from the screen with the most to ask
                  about. One window either way - see `useAssistant`. -->
             <AssistantButton />
+            <!-- Fixed codes and commands this lab needs. On the page's own bar, so it is there from every tab. -->
+            <StudyHelp v-if="!playground && !assessment" :page="{ kind: 'lab', title: lab.title, text: '' }" :lab-id="lab.id" :definitions="false" />
             <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm" :title="$t('Open a drawing sheet to sketch an idea')" @click="openQuickDraw()">{{ $t('Draw') }}</button>
             <!-- The lab's practical assessment: a scenario, no brief, no help, AI-graded. -->
             <router-link v-if="lab.tasks?.length" :to="`/lab/${lab.id}/assessment`"
@@ -689,6 +691,7 @@ import IntegrityMeter from '@/components/practice/IntegrityMeter.vue';
 import { usePracticeSitting } from '@/composables/usePracticeSitting';
 import TourButton from '@/components/TourButton.vue';
 import TopicInterview from '@/components/topicinterview/TopicInterview.vue';
+import StudyHelp from '@/components/study/StudyHelp.vue';
 import { buildScope } from '@/utils/topicInterview';
 import LessonTrail from '@/components/LessonTrail.vue';
 import {

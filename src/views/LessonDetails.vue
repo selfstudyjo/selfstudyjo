@@ -46,9 +46,31 @@
         <h1 class="lesson-title">{{ $td(lesson) }}</h1>
         <!-- A short AI interview on THIS lesson only (app 27 enforces the scope). -->
         <div class="lesson-head-actions">
+          <StudyHelp :page="studyPage" />
           <TopicInterview :scope="interviewScope" />
         </div>
       </header>
+
+      <!-- WHAT IS EXPECTED, before anything else: what the student will be able to do, what it builds
+           on, and the steps of this lesson in the order they are meant to be done. -->
+      <section class="lesson-card lesson-plan" :aria-label="$t('Your plan for this lesson')">
+        <div v-if="goals.length" class="lesson-plan__part">
+          <h2 class="lesson-plan__h">{{ $t('What you will be able to do') }}</h2>
+          <ul class="lesson-plan__goals"><li v-for="(goal, i) in goals" :key="i"><RichText marks :mentions="false" :text="goal" /></li></ul>
+        </div>
+        <div class="lesson-plan__part">
+          <h2 class="lesson-plan__h">{{ $t('Your plan for this lesson') }}</h2>
+          <ol class="lesson-plan__steps">
+            <li v-if="previousLesson">{{ $t('This lesson builds on:') }}&nbsp;<router-link :to="`/course/${courseId}/lesson/${previousLesson.external_lesson_id}`">{{ $td(previousLesson) }}</router-link></li>
+            <li>{{ $t('Open Definitions and read the words that are new to you.') }}</li>
+            <li>{{ $t('Watch the animated lesson, then read the text at your own speed.') }}</li>
+            <li v-if="labId && authStore.hasLabAccess">{{ $t('Practise in the lab until you can do it without looking.') }}</li>
+            <li v-if="runbook">{{ $t('Use the runbook when you do the same work on a real system.') }}</li>
+            <li v-if="quizzes.length">{{ $t('Take the quiz. If an answer is wrong, read that part again.') }}</li>
+            <li>{{ $t('Explain it aloud: start the interview on this topic.') }}</li>
+          </ol>
+        </div>
+      </section>
 
       <!--
         THE RESOURCE ROW. Every related thing this lesson actually has, and
@@ -272,6 +294,11 @@
               </template>
             </div>
 
+            <aside v-if="keyPoints.length" class="lesson-remember">
+              <h3 class="lesson-h3">{{ $t('What to remember') }}</h3>
+              <ul class="lesson-ul"><li v-for="(point, i) in keyPoints" :key="i"><RichText marks :mentions="false" :text="point" /></li></ul>
+            </aside>
+
             <!--
               NO WRITE-UP IS A STATE, NOT AN ERROR. Content is optional on the
               record - only a title and a course are mandatory - so this says so
@@ -476,6 +503,8 @@ import { FlaskConical } from 'lucide-vue-next';
 
 import ReadAloud from '@/components/ReadAloud.vue';
 import TopicInterview from '@/components/topicinterview/TopicInterview.vue';
+import StudyHelp from '@/components/study/StudyHelp.vue';
+import type { StudyPage } from '@/utils/labDocs';
 import { buildScope } from '@/utils/topicInterview';
 import RichText from '@/components/RichText.vue';
 import { localeId, rel, td } from '@/i18n/runtime';
@@ -515,6 +544,21 @@ const interviewScope = computed(() => buildScope({
     refId: lessonId.value,
     url: route.fullPath,
     parts: [lesson.value?.title, lesson.value?.content],
+}));
+const linesOf = (text: unknown) => String(text || '').split('\n').map(x => x.trim()).filter(Boolean);
+const goals = computed(() => linesOf(lesson.value && td(lesson.value, 'goals')));
+const keyPoints = computed(() => linesOf(lesson.value && td(lesson.value, 'key_points')));
+/** What the Definitions window and the cheat sheet are about. English text: the glossary's words are English. */
+const studyPage = computed<StudyPage>(() => ({
+    kind: 'lesson',
+    title: lesson.value?.title || '',
+    text: lesson.value?.content || '',
+    track: lesson.value?.lab_track || '',
+    course: course.value?.title || '',
+    heading: lesson.value ? td(lesson.value) : '',
+    goals: goals.value,
+    outline: outline(td(lesson.value, 'content')),
+    before: previousLesson.value ? { title: td(previousLesson.value), to: `/course/${courseId.value}/lesson/${previousLesson.value.external_lesson_id}` } : null,
 }));
 const siblings = ref<Lesson[]>([]);
 const homeworks = ref<Homework[]>([]);

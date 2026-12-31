@@ -1,0 +1,7 @@
+/* The line a paper uses to say that a cheat sheet may be opened. Global: used by the quiz and the exam. */
+.study-allowed { margin: 0.8rem 0; padding: 0.6rem 0.9rem; border-radius: 10px; font-size: 0.93rem; line-height: 1.5; text-align: start;
+  color: var(--sfs-text, #e5e7eb); background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.12); border: 1px solid rgb(var(--sfs-accent-rgb, 102 126 234) / 0.4); }
+.study-allowed--btn { display: inline-block; font: inherit; font-size: 0.9rem; min-height: 40px; cursor: pointer; }
+.study-allowed--btn:hover { background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.22); }
+.study-goals { margin: 0 0 1rem; }
+.quiz-topic-interview { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }

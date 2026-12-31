@@ -33,7 +33,7 @@
                 </button>
               </li>
             </ul>
-            <p class="sld__group">{{ $t('Key terms in this lab') }} <span>({{ primaryTerms.length }})</span></p>
+            <p class="sld__group">{{ page ? $t('Words used on this page') : $t('Key terms in this lab') }} <span>({{ primaryTerms.length }})</span></p>
             <ul class="sld__toc sld__toc--terms">
               <li v-for="term in visibleTerms" :key="term.id">
                 <button type="button" :class="{ 'is-active': current === 'term:' + term.id, 'is-extra': !term.primary }"
@@ -42,7 +42,7 @@
                 </button>
               </li>
             </ul>
-            <p v-if="query && !visibleTerms.length" class="sld__none">{{ $t('No term in this lab matches.') }}</p>
+            <p v-if="query && !visibleTerms.length" class="sld__none">{{ $t('No term here matches.') }}</p>
             <template v-if="query">
               <button type="button" class="sl-btn sl-btn--ghost sl-btn--sm sld__all" @click="searchAll">
                 {{ $t('Search the whole glossary') }}
@@ -69,7 +69,29 @@
             </div>
 
             <!-- ABOUT THIS LAB -->
-            <article v-else-if="current === 'about'" class="sld__article">
+            <article v-else-if="page && current === 'about'" class="sld__article">
+              <h3>{{ $t('Before you read') }}</h3>
+              <p v-if="primaryTerms.length">{{ $t('These are the words this page uses, in the order you meet them. Open the ones that are new to you, then go back to the page.') }}</p>
+              <p v-else>{{ $t('This page uses no special words that need a definition.') }}</p>
+              <ol class="sld__first">
+                <li v-for="row in primaryTerms" :key="row.id">
+                  <button type="button" @click="select('term:' + row.id)">{{ row.term }}</button>
+                  <DocText :text="row.short" />
+                </li>
+              </ol>
+              <template v-if="page.goals?.length">
+                <h4>{{ $t('What you will be able to do') }}</h4>
+                <ul class="sld__list"><li v-for="(g, i) in page.goals" :key="i">{{ g }}</li></ul>
+              </template>
+              <template v-if="page.outline?.length">
+                <h4>{{ $t('The parts of this page, in order') }}</h4>
+                <ol class="sld__list"><li v-for="(g, i) in page.outline" :key="i">{{ g }}</li></ol>
+              </template>
+              <p v-if="page.before" class="sld__note">
+                {{ $t('This builds on:') }}&nbsp;<router-link :to="page.before.to" @click="$emit('close')">{{ page.before.title }}</router-link>
+              </p>
+            </article>
+            <article v-else-if="lab && current === 'about'" class="sld__article">
               <h3>{{ $t('About this lab') }}</h3>
               <p v-if="lab.summary" class="sld__lead">{{ $td(lab, 'summary') }}</p>
               <p v-for="(para, at) in prose" :key="at">{{ para }}</p>
@@ -174,7 +196,7 @@
                 <DocText tag="p" :text="term.analogy" />
               </div>
               <ConceptScene v-if="term.scene" :scene="term.scene" :caption="$t('{v0}, illustrated', { v0: term.term })" />
-              <p v-if="term.why"><strong>{{ $t('Why it matters in this lab') }}:</strong> <DocText :text="term.why" /></p>
+              <p v-if="term.why"><strong>{{ page ? $t('Why it matters') : $t('Why it matters in this lab') }}:</strong> <DocText :text="term.why" /></p>
               <template v-if="term.related.length">
                 <h4>{{ $t('Related terms') }}</h4>
                 <span class="sld__chips">
@@ -227,14 +249,18 @@ import { labsService } from '@/services/labs.service';
 import type { Lab, LabTask, LabTool } from '@/utils/labCatalogue';
 import {
   briefProse, labFlow, labToolsSummary, searchTerms,
-  type GlossaryIndexRow, type GlossaryTerm, type LabDefinitions,
+  type GlossaryIndexRow, type GlossaryTerm, type LabDefinitions, type StudyPage,
 } from '@/utils/labDocs';
 
 const props = defineProps<{
   open: boolean;
-  lab: Lab;
-  tasks: LabTask[];
-  tools: LabTool[];
+  /** The lab this is about, or `page` for a lesson, a runbook or a paper. */
+  lab?: Lab;
+  page?: StudyPage;
+  /** The definitions, when the page already has them. */
+  preloaded?: LabDefinitions | null;
+  tasks?: LabTask[];
+  tools?: LabTool[];
   /** `term:<id>` or a section id to land on. */
   start?: string;
 }>();
@@ -266,22 +292,23 @@ const globalHits = ref<GlossaryIndexRow[]>([]);
 const extraTerms = ref<Record<string, GlossaryTerm>>({});
 let loadedFor = '';
 
-const labTitle = computed(() => td(props.lab, 'title') || props.lab.title);
+const labTitle = computed(() => props.page ? props.page.heading || props.page.title : (props.lab && (td(props.lab, 'title') || props.lab.title)) || '');
+const pageKey = computed(() => props.page ? `${props.page.title}|${props.page.text.length}` : props.lab?.id || '');
 const track = computed(() => defs.value?.track || null);
 const terms = computed(() => defs.value?.terms || []);
 const primaryTerms = computed(() => terms.value.filter(term => term.primary !== false));
 const visibleTerms = computed(() => searchTerms(terms.value, query.value));
-const objectives = computed(() => tdl(props.lab, 'objectives') || props.lab.objectives || []);
-const prose = computed(() => briefProse(td(props.lab, 'brief') || props.lab.brief || '', 3));
+const objectives = computed(() => (props.lab && (tdl(props.lab, 'objectives') || props.lab.objectives)) || []);
+const prose = computed(() => briefProse((props.lab && (td(props.lab, 'brief') || props.lab.brief)) || '', 3));
 const taskList = computed(() => props.tasks || []);
 const toolList = computed(() => labToolsSummary(props.tools || []));
 const flow = computed(() => labFlow(taskList.value, { start: t('Open the lab'), end: t('Check my work') }));
 
 const sections = computed(() => [
-  { id: 'about', label: t('About this lab'), icon: Compass },
+  { id: 'about', label: props.page ? t('Before you read') : t('About this lab'), icon: Compass },
   ...(track.value ? [{ id: 'platform', label: t('What is {v0}?', { v0: track.value.product }), icon: Layers }] : []),
-  { id: 'flow', label: t('How this lab flows'), icon: Workflow },
-  { id: 'tools', label: t('The tools in this lab'), icon: Wrench },
+  ...(props.lab ? [{ id: 'flow', label: t('How this lab flows'), icon: Workflow },
+    { id: 'tools', label: t('The tools in this lab'), icon: Wrench }] : []),
 ]);
 
 const term = computed<GlossaryTerm | null>(() => {
@@ -327,14 +354,17 @@ async function searchAll() {
 }
 
 async function load(force = false) {
-  if (!force && loadedFor === props.lab.id && defs.value) return;
+  if (!force && loadedFor === pageKey.value && defs.value) return;
+  if (!force && props.preloaded) { defs.value = props.preloaded; loadedFor = pageKey.value; return; }
   loading.value = true;
   failed.value = false;
-  const payload = await labsService.getDefinitions(props.lab.id);
+  const p = props.page;
+  const payload = p ? (await labsService.getStudyHelp({ title: p.title, text: p.text, track: p.track, course: p.course }))?.definitions || null
+    : await labsService.getDefinitions(props.lab?.id || '');
   loading.value = false;
   if (!payload) { failed.value = true; return; }
   defs.value = payload;
-  loadedFor = props.lab.id;
+  loadedFor = pageKey.value;
 }
 
 watch(() => props.open, async (isOpen) => {
@@ -347,7 +377,7 @@ watch(() => props.open, async (isOpen) => {
   await load();
 }, { immediate: true });
 watch(() => props.start, (value) => { if (props.open && value) select(value); });
-watch(() => props.lab.id, () => { loadedFor = ''; defs.value = null; extraTerms.value = {}; });
+watch(pageKey, () => { loadedFor = ''; defs.value = null; extraTerms.value = {}; });
 watch(query, () => { globalHits.value = []; });
 
 defineExpose({ select });
@@ -398,6 +428,9 @@ defineExpose({ select });
 .sld__muted { color: var(--sfs-text-muted, #94a3b8); font-size: 0.92rem; }
 .sld__cat { margin: 0; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--sfs-accent-text, #a5b4fc); }
 .sld__list { padding-inline-start: 1.2rem; display: grid; gap: 0.3rem; }
+.sld__first { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.7rem; }
+.sld__first button { display: block; font: inherit; font-weight: 700; padding: 0; border: 0; background: none; cursor: pointer; color: var(--sfs-accent-text, #a5b4fc); text-align: start; }
+.sld__first button:hover { text-decoration: underline; }
 .sld__facts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
 .sld__facts span { display: inline-flex; gap: 0.35rem; align-items: center; font-size: 0.85rem; padding: 0.3rem 0.65rem;
   border-radius: 999px; background: rgb(var(--sfs-tint-rgb, 255 255 255) / 0.08); }

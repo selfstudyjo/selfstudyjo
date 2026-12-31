@@ -82,6 +82,21 @@ export interface LabDefinitions {
     previous: Array<{ id: string; title: string }>;
 }
 
+/** A page that is not a lab and still has definitions: a lesson, a runbook, a quiz. */
+export interface StudyPage {
+    kind: 'lesson' | 'runbook' | 'quiz' | 'exam' | 'lab';
+    title: string;
+    /** English: the words the glossary looks for. */
+    text: string;
+    track?: string;
+    course?: string;
+    /** In the reader's language. */
+    heading?: string;
+    goals?: string[];
+    outline?: string[];
+    before?: { title: string; to: string } | null;
+}
+
 export type GuiZone = 'top' | 'nav' | 'tab' | 'toolbar' | 'main' | 'panel' | 'dialog' | 'editor';
 export type GuiAction = 'click' | 'type' | 'select' | 'check' | 'drag' | 'see';
 

@@ -34,7 +34,13 @@ export interface TopicScope {
     url?: string;
     size?: number;
     material: string;
+    /** The queries, commands, code and tables the interviewer may put on the screen. */
+    examples?: TopicExample[];
+    /** The whole text. Never sent: each question is given the part it is about (`scopeFor`). */
+    full?: string;
 }
+
+export interface TopicExample { id: string; title: string; lang: string; code: string }
 
 /** A topic interview is a short check, never a second exam. Same cap as app 27. */
 export const MAX_TOPIC_QUESTIONS = 5;
@@ -45,7 +51,7 @@ export const MATERIAL_CHARS = 6000;
 /** Collapse whitespace and drop empties, keeping line structure for headings. */
 export function joinMaterial(parts: Array<string | null | undefined>, max = MATERIAL_CHARS): string {
     const text = parts
-        .map(p => String(p ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim())
+        .map(p => String(p ?? '').replace(/\r\n?/g, '\n').replace(/(\S)[ \t]+/g, '$1 ').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim())
         .filter(Boolean)
         .join('\n\n');
     if (text.length <= max) return text;
@@ -54,12 +60,107 @@ export function joinMaterial(parts: Array<string | null | undefined>, max = MATE
     return text.slice(0, cut > max * 0.8 ? cut : max).trim();
 }
 
+/** What app 27 accepts: this many, this long, this much altogether (topicask.py). */
+const EXAMPLES = 10, EXAMPLE_CHARS = 1100, EXAMPLES_BUDGET = 3800;
+
+/**
+ * Every query, command, code block and table of a text, with the heading it stands under.
+ *
+ * An interviewer who asks about "this query" has to be able to show it, and the material that is
+ * sent is one flat text of 6000 characters: a lesson's KQL was cut off, or was one line among
+ * others. Taken from the WHOLE text, with its lines and its indentation.
+ */
+export function extractExamples(text: string): Array<Omit<TopicExample, 'id'>> {
+    const out: Array<Omit<TopicExample, 'id'>> = [];
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    let title = '';
+    const push = (lang: string, code: string) => {
+        const body = code.replace(/^\n+|\s+$/g, '');
+        if (body.trim().length < 3 || lang === 'animation' || out.some(e => e.code === body)) return;
+        const cut = body.length > EXAMPLE_CHARS ? body.slice(0, Math.max(200, body.lastIndexOf('\n', EXAMPLE_CHARS))) : body;
+        out.push({ title, lang, code: cut });
+    };
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i] || '';
+        const heading = line.match(/^#{1,4}\s+(.+)$/);
+        if (heading) { title = (heading[1] || '').trim().slice(0, 120); continue; }
+        const fence = line.match(/^\s*(`{3,})\s*([\w+#.-]*)/);
+        if (fence) {
+            const mark = fence[1] || '```', body: string[] = [];
+            for (i++; i < lines.length && !(lines[i] || '').trim().startsWith(mark); i++) body.push(lines[i] || '');
+            push((fence[2] || '').toLowerCase(), body.join('\n'));
+            continue;
+        }
+        if (/^\s*\|/.test(line) && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1] || '')) {
+            const body: string[] = [];
+            for (; i < lines.length && /^\s*\|/.test(lines[i] || ''); i++) body.push((lines[i] || '').trim());
+            i--;
+            push('table', body.join('\n'));
+        }
+    }
+    return out;
+}
+
+const wordsOf = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\d_]{3,}/gu) || []));
+function closeness(want: Set<string>, text: string): number {
+    let n = 0;
+    for (const word of wordsOf(text)) if (want.has(word)) n++;
+    return n;
+}
+
+/** The part of a long text a question is about, and the examples nearest to it. */
+export function scopeFor(scope: TopicScope, area = ''): TopicScope {
+    const { full, ...rest } = scope;
+    if (!full) return rest;
+    const want = wordsOf(area), found = extractExamples(full);
+    const ranked = found.map((e, at) => ({ e, at, score: closeness(want, e.title + ' ' + e.code) }))
+        .sort((a, b) => b.score - a.score || a.at - b.at);
+    let spent = 0;
+    const chosen = ranked.filter(r => { if (spent + r.e.code.length > EXAMPLES_BUDGET) return false; spent += r.e.code.length; return true; }).slice(0, EXAMPLES);
+    const examples = chosen.sort((a, b) => a.at - b.at).map((r, i) => ({ id: `E${i + 1}`, ...r.e }));
+    let material = rest.material;
+    if (full.length > MATERIAL_CHARS) {
+        // Whole sections, the nearest first, back in the order they are read in.
+        const parts = full.split(/\n(?=#{1,3}\s)/);
+        const by = parts.map((p, at) => ({ p, at, score: closeness(want, p) / Math.sqrt(60 + p.length / 8) }))
+            .sort((a, b) => b.score - a.score || a.at - b.at);
+        let size = 0;
+        const keep = by.filter(r => { if (size && size + r.p.length > MATERIAL_CHARS) return false; size += r.p.length; return true; });
+        material = keep.sort((a, b) => a.at - b.at).map(r => r.p).join('\n').slice(0, MATERIAL_CHARS);
+    }
+    return { ...rest, material, examples };
+}
+
+/** The text a PLAN is made from: every heading of a long page, not only its first six thousand letters. */
+export function planScope(scope: TopicScope): TopicScope {
+    const { full, ...rest } = scope;
+    if (!full || full.length <= MATERIAL_CHARS) return rest;
+    const parts = full.split(/\n(?=#{1,3}\s)/), each = Math.max(160, Math.floor(MATERIAL_CHARS / parts.length) - 8);
+    return { ...rest, material: parts.map(p => p.slice(0, each)).join('\n').slice(0, MATERIAL_CHARS) };
+}
+
+/** How many questions of one interview may be exchanged for another. */
+export const MAX_REPLACEMENTS = 3;
+
+const ASKS_BACK = [
+    /\b(?:clarif|rephrase|re-?word|repeat (?:the|your|that)|say (?:it|that) (?:again|another|in)|explain (?:the|this|your|that) question|(?:don'?t|do not|didn'?t|did not) (?:understand|get|follow)(?: (?:the|this|your|that) question| you| it)?\b.{0,12}$|what do you mean|what does .{1,40} mean in (?:the|this|your) question|give me a hint|another example)/i,
+    /(?:وضّ?ح|توضيح|اشرح السؤال|شرح السؤال|أعد (?:السؤال|صياغة)|لم أفهم|لا أفهم|ماذا تقصد|بطريقة أخرى|تلميح)/,
+    /(?:再说一遍|换(?:一)?种(?:说法|方式)|解释一下(?:这个)?问题|没(?:听|看)?懂|不明白|什么意思|提示一下)/,
+    /(?:clarifier|reformul|expliquer la question|je ne comprends pas|puede(?:s)? aclarar|no entiendo|reformular|explicar la pregunta|können sie .{0,20}(?:erklären|wiederholen)|ich verstehe .{0,15}nicht|não entendi|soruyu açıkla|anlamadım|не понимаю|поясни|перефраз)/i,
+];
+/** The student is asking the interviewer something, not answering. Short, so an answer that uses the word stays one. */
+export function asksInterviewer(text: string): boolean {
+    const said = String(text || '').trim();
+    return said.length > 0 && said.length < 160 && ASKS_BACK.some(rx => rx.test(said));
+}
+
 export function buildScope(input: TopicScopeInput): TopicScope {
     const size = Math.max(0, Math.min(500, Math.floor(Number(input.size) || 0)));
     const scope: TopicScope = {
         kind: input.kind,
         title: String(input.title || '').trim().slice(0, 200),
         material: joinMaterial(input.parts || []),
+        full: joinMaterial(input.parts || [], 90000),
     };
     if (input.course) scope.course = String(input.course).trim().slice(0, 200);
     if (input.refId) scope.ref_id = String(input.refId).trim().slice(0, 120);

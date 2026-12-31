@@ -2,7 +2,7 @@
 import {
   applyTopicChunk, extractTerms, normaliseCommands, removeLastWords,
   buildScope, clampPlan, fallbackQuestion, joinMaterial, scopeQuestionCount,
-  MAX_TOPIC_QUESTIONS, MATERIAL_CHARS,
+  MAX_TOPIC_QUESTIONS, MATERIAL_CHARS, MAX_REPLACEMENTS, asksInterviewer, extractExamples, planScope, scopeFor,
 } from '../../src/utils/topicInterview';
 
 let failures = 0;
@@ -45,6 +45,26 @@ check('a sorry is literal when voice editing is off', applyTopicChunk(empty, 'I 
 const terms = extractTerms('Use `terraform plan` with AWS and S3. The Cloud is AWS.');
 check('terms are extracted, most frequent first', terms[0] === 'AWS' && terms.includes('terraform plan') && terms.includes('S3'), terms);
 check('ordinary capitalised words are not terms', !terms.includes('The') && !terms.includes('Use'), terms);
+
+// What the interviewer can show. The reported case: a question about a KQL query nobody could see.
+const kql = 'SigninLogs\n| where ResultType != 0\n| extend ip = IPAddress\n    | summarize count() by ip';
+const long = ['## Start', 'word '.repeat(1500), '## Failed sign-ins', '```kql\n' + kql + '\n```',
+  '## Event IDs', '| ID | Meaning |\n|---|---|\n| 4625 | Failed logon |', '## Film', '```animation\ntitle x || y\n```'].join('\n');
+const shown = extractExamples(long);
+check('a query and a table are examples, a film script is not', shown.length === 2 && shown[1]!.lang === 'table', shown);
+check('a query keeps its lines and its indentation', shown[0]!.code === kql, shown[0]);
+check('an example carries the heading it stands under', shown[0]!.title === 'Failed sign-ins');
+const soc = buildScope({ kind: 'lesson', title: 'KQL', parts: [long] });
+const sent = scopeFor(soc, 'failed sign-ins query');
+check('an example past the first 6000 letters is still sent', !soc.material.includes('SigninLogs') && !!sent.examples?.some(e => e.code === kql));
+check('the material sent is the part the question is about', sent.material.includes('Failed sign-ins') && sent.material.length <= MATERIAL_CHARS);
+check('the whole text is never sent', !('full' in sent) && !('full' in planScope(soc)));
+check('the plan sees every heading of a long page', ['Start', 'Failed sign-ins', 'Event IDs'].every(h => planScope(soc).material.includes(h)));
+for (const said of ['Could you clarify the question further?', 'I do not understand', 'Can you rephrase that?', 'لم أفهم السؤال', '可以换一种说法吗？'])
+  check('asks the interviewer: ' + said, asksInterviewer(said));
+for (const said of ['It filters the failed sign-ins and counts them by address.', 'I would clarify the scope with the team, then isolate the device and collect the logs, because the first step is always to stop the spread of the attack to other machines.'])
+  check('is an answer: ' + said.slice(0, 40), !asksInterviewer(said));
+check('three replacements in one interview', MAX_REPLACEMENTS === 3);
 
 if (failures) { console.log(`\n${failures} check(s) failed`); process.exit(1); }
 console.log('\nAll topic interview checks passed.');

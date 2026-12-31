@@ -93,6 +93,7 @@
         </div>
 
         <IntegrityRules context="exam" />
+        <p v-if="sheetTitles.length" class="study-allowed">{{ $t('A cheat sheet is allowed in this paper: {v0}. Opening it is not a breach.', { v0: sheetTitles.join(', ') }) }}</p>
 
         <div class="exam-gate__actions">
           <button type="button" class="exam-gate__go" @click="acceptRules">
@@ -101,6 +102,8 @@
           <!-- Practice (free) exams only, and only outside the sitting: before it
                starts (no answer key is sent) and after it is submitted. -->
           <TopicInterview v-if="isPractice" :scope="interviewScope" />
+          <StudyHelp :page="studyPage" :questions="studyQuestions" :definitions="isPractice"
+            @permitted="permitted = $event" @sheets="sheetTitles = $event.map(s => s.title)" />
           <button type="button" class="exam-gate__out" @click="goToExams">
             {{ $t('Not now') }}
           </button>
@@ -117,6 +120,7 @@
             <div class="question-header">
               <h3 class="question-number">{{ $t('Question {v0}', { v0: currentQuestionIndex + 1 }) }}</h3>
               <div class="question-meta">
+                <StudyHelp ref="studyHelp" :page="studyPage" :definitions="false" />
                 <span class="question-score">{{ $t('{v0} points', { v0: currentQuestion?.score }) }}</span>
                 <button @click="toggleFlag" class="flag-btn" :class="{ flagged: isQuestionFlagged(currentQuestion?.external_id) }" :disabled="examSubmitted">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -131,6 +135,8 @@
               <div class="question-text">
                 {{ $td(currentQuestion, 'text') }}
               </div>
+              <button v-if="currentQuestion && permitted[currentQuestion.external_id]" type="button" class="study-allowed study-allowed--btn"
+                      @click="studyHelp?.openSheet(permitted[currentQuestion.external_id])">{{ $t('A cheat sheet is allowed for this question. Open it') }}</button>
 
               <div class="answers-container">
                 <div v-for="answer in displayedAnswers" :key="answer.external_id"
@@ -456,6 +462,9 @@ import { attemptSeed, shuffleAnswers } from '@/utils/examShuffle';
 import IntegrityMeter from '@/components/practice/IntegrityMeter.vue';
 import IntegrityRules from '@/components/practice/IntegrityRules.vue';
 import TopicInterview from '@/components/topicinterview/TopicInterview.vue';
+import StudyHelp from '@/components/study/StudyHelp.vue';
+import type { StudyPage } from '@/utils/labDocs';
+import '@/assets/css/study.css';
 import { buildScope } from '@/utils/topicInterview';
 import { usePracticeSitting } from '@/composables/usePracticeSitting';
 import { FAIL_BODY, FAIL_HEADLINE } from '@/utils/practiceIntegrity';
@@ -562,6 +571,16 @@ const interviewScope = computed(() => {
     parts: [rows.join('\n')],
   });
 });
+
+/** Which questions a cheat sheet helps with. The paper itself says so, before it starts and on the question. */
+const studyHelp = ref<InstanceType<typeof StudyHelp> | null>(null);
+const permitted = ref<Record<string, string>>({});
+const sheetTitles = ref<string[]>([]);
+const studyQuestions = computed(() => (exam.value?.questions || []).map((q: any) => ({ id: String(q.external_id), text: String(q.text || '') })));
+const studyPage = computed<StudyPage>(() => ({
+  kind: 'exam', title: exam.value?.title || '', course: exam.value?.course_name || '',
+  text: studyQuestions.value.map(q => q.text).join('\n'),
+}));
 
 /** What app 20 actually stored the paper as - the answer, not the request. */
 const resultIsPractice = computed(() =>

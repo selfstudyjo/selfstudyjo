@@ -1,13 +1,20 @@
 <template>
   <div class="ji-qa-item">
     <div class="ji-qa-q">
-      Q{{ index + 1 }}. {{ qa.question }}
+      Q{{ index + 1 }}. <RichText tag="span" marks :mentions="false" :text="qa.question" />
       <!-- A question the candidate brought. Said on the question itself so a
            report mixing their list with the interviewer's additions reads
            unambiguously, and so a redo's report can be compared line by line. -->
       <span v-if="qa.source === 'candidate'" class="ji-qa-own">{{ $t('📝 Your question') }}</span>
       <span v-if="rating !== null" class="ji-qa-rating" :class="ratingClass">{{ rating }}/10</span>
     </div>
+
+    <ShownExample v-if="qa.example" :example="qa.example" />
+    <p v-if="qa.required" class="ji-qa-required"><strong>{{ $t('A complete answer:') }}</strong> <RichText tag="span" marks :mentions="false" :text="qa.required" /></p>
+    <details v-if="qa.clarifications?.length" class="ji-qa-legacy">
+      <summary>{{ $t('What you asked about this question') }}</summary>
+      <p v-for="(c, i) in qa.clarifications" :key="i"><strong>{{ c.asked }}</strong><br>{{ c.said }}</p>
+    </details>
 
     <div class="ji-qa-a">
       <span class="ji-qa-a-label">{{ $t('🗣️ Your answer:') }}</span>
@@ -32,7 +39,7 @@
            anybody who was asked this question. -->
       <div class="ji-qa-note ji-qa-feedback" v-if="coaching.feedback">
         <span class="ji-qa-note-label">{{ $t('📌 Feedback on your answer') }}</span>
-        {{ coaching.feedback }}
+        <RichText tag="span" marks :mentions="false" :text="coaching.feedback" />
       </div>
 
       <!--
@@ -60,7 +67,7 @@
         <span class="ji-qa-model-label">
           {{ coaching.generic ? '🧭 How to answer this kind of question' : '⭐ A strong answer, short' }}
         </span>
-        {{ coaching.model_answer }}
+        <RichText tag="span" marks :mentions="false" :text="coaching.model_answer" />
         <!-- A stand-in has to say it is one. Passing structural advice off as a
              tailored model answer is what made every question in this report
              look like it had the same answer. -->
@@ -69,14 +76,19 @@
         </span>
       </div>
 
+      <div class="ji-qa-note ji-qa-why" v-if="coaching.explanation">
+        <span class="ji-qa-note-label">{{ $t('📖 The answer, step by step') }}</span>
+        <RichText tag="span" marks :mentions="false" :text="coaching.explanation" />
+      </div>
+
       <div class="ji-qa-note ji-qa-fix" v-if="coaching.fix">
         <span class="ji-qa-note-label">{{ $t('🔧 The one thing to change') }}</span>
-        {{ coaching.fix }}
+        <RichText tag="span" marks :mentions="false" :text="coaching.fix" />
       </div>
 
       <div class="ji-qa-note ji-qa-why" v-if="coaching.why">
         <span class="ji-qa-note-label">{{ $t('🎯 Why they ask this') }}</span>
-        {{ coaching.why }}
+        <RichText tag="span" marks :mentions="false" :text="coaching.why" />
       </div>
 
       <!--
@@ -109,6 +121,8 @@
  * and nothing else. The oldest collapses to exactly what it always showed.
  */
 import { computed } from 'vue';
+import RichText from '@/components/RichText.vue';
+import ShownExample from '@/components/topicinterview/ShownExample.vue';
 import type { QACoaching, QAPair } from '@/services/jobinterview.service';
 
 const props = defineProps<{ qa: QAPair; index: number }>();

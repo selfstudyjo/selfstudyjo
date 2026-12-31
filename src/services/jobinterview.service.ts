@@ -18,6 +18,8 @@ import { aiLanguageHeaders } from '@/i18n/runtime';
  * report renders exactly as it did before.
  */
 export interface QACoaching {
+    /** Topic interviews: the correct answer taught step by step. */
+    explanation?: string;
     /**
      * A strong answer to this question, in the first person -- SHORT.
      *
@@ -91,8 +93,23 @@ export interface ScopedCall {
     language?: string;
 }
 
+/** What is on the screen beside a question: a query, a command, code or a table. */
+export interface ShownExample { id?: string; title?: string; lang?: string; code: string }
+
+export interface InterviewerQuestion {
+    text: string;
+    reaction?: string;
+    /** What a complete answer must contain, said without giving the answer. */
+    required?: string;
+    example?: ShownExample | null;
+}
+
 export interface QAPair {
     question: string;
+    example?: ShownExample | null;
+    required?: string;
+    /** What the student asked about the question, and what the interviewer said. */
+    clarifications?: { asked: string; said: string }[];
     answer: string;
     /** The model answer as a plain string. The original contract; still sent. */
     model_answer?: string;
@@ -394,12 +411,13 @@ class JobInterviewService {
     }
 
     /** The next question of a topic interview, with what the interviewer says about the last answer. */
-    async askInterviewer(body: InterviewerCallBody): Promise<{ text: string; reaction?: string } | null> {
+    async askInterviewer(body: InterviewerCallBody): Promise<InterviewerQuestion | null> {
         try {
             const baseUrl = await this.getBaseUrl();
-            const r = await apiService.post<{ text: string; reaction?: string }>(
+            const r = await apiService.post<InterviewerQuestion>(
                 baseUrl, `/api/jobinterview/bot/interviewer`, body, aiLanguageHeaders());
-            return r?.text ? { text: r.text, reaction: String(r.reaction || '').trim() } : null;
+            return r?.text ? { text: r.text, reaction: String(r.reaction || '').trim(),
+                required: String(r.required || '').trim(), example: r.example?.code ? r.example : null } : null;
         } catch (e) {
             console.error('Interviewer bot failed:', e);
             return null;

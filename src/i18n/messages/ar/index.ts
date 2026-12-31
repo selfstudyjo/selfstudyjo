@@ -85,6 +85,7 @@ import roadmap from './roadmap';
 import search from './search';
 import models from './models';
 import topicinterview from './topicinterview';
+import study from './study';
 import languages from './languages';
 
 /**
@@ -139,6 +140,7 @@ const ar: Catalogue = {
     ...models,
     // "Interview on this topic": a short oral check on one lesson, lab, quiz or exam.
     ...topicinterview,
+    ...study,
     // SelfStudy Languages: the language-learning app.
     ...languages,
 };

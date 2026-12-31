@@ -713,25 +713,25 @@ html.sfs-bot-lock body { overflow: hidden; }
  * click-through (`pointer-events: none`); only the panel and the stage catch
  * the pointer.
  * ================================================================== */
-.sfs-bot-layer { --sfs-panel-w: min(25rem, calc(100vw - 1.5rem)); background: none; pointer-events: none; display: block; padding: 0; animation: none; }
+.sfs-bot-layer { --asst-panel-w: min(25rem, calc(100vw - 1.5rem)); background: none; pointer-events: none; display: block; padding: 0; animation: none; }
 .sfs-bot-layer > .sfs-bot {
     position: absolute; pointer-events: auto;
     inset-block-start: max(0.75rem, env(safe-area-inset-top, 0px));
     inset-inline-end: max(0.75rem, env(safe-area-inset-right, 0px));
-    inline-size: var(--sfs-panel-w);
+    inline-size: var(--asst-panel-w);
     block-size: min(46rem, calc(100dvh - 1.5rem));
     max-block-size: calc(100dvh - 1.5rem);
 }
-.sfs-bot-layer > .sfs-bot.sfs-bot--wide { inline-size: var(--sfs-panel-w); }
+.sfs-bot-layer > .sfs-bot.sfs-bot--wide { inline-size: var(--asst-panel-w); }
 .sfs-bot-layer > .sfs-bot .sfs-bot__tile { max-block-size: 6.5rem; }
 .sfs-bot-layer > .sfs-bot.sfs-bot--staged .sfs-bot__tile { max-block-size: 5rem; }
-.sfs-bot-layer > .sfs-bot.sfs-bot--full { inline-size: var(--sfs-panel-w); block-size: calc(100dvh - 1.5rem); border-radius: var(--sfs-radius-lg, 18px); }
+.sfs-bot-layer > .sfs-bot.sfs-bot--full { inline-size: var(--asst-panel-w); block-size: calc(100dvh - 1.5rem); border-radius: var(--sfs-radius-lg, 18px); }
 
 .sfs-bot-stage {
     position: absolute; pointer-events: auto; z-index: 1;
     inset-block: max(0.75rem, env(safe-area-inset-top, 0px));
     inset-inline-start: max(0.75rem, env(safe-area-inset-left, 0px));
-    inset-inline-end: calc(var(--sfs-panel-w) + 1.5rem);
+    inset-inline-end: calc(var(--asst-panel-w) + 1.5rem);
     display: flex; flex-direction: column; min-block-size: 0; overflow: hidden;
     border-radius: var(--sfs-radius-lg, 18px);
     border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.16);

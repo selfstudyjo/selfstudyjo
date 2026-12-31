@@ -1366,7 +1366,6 @@ const labs: Catalogue = {
     'Key terms in this lab': 'المصطلحات الأساسية في هذا المختبر',
     'Loading the definitions...': 'جارٍ تحميل التعريفات...',
     'Next step': 'الخطوة التالية',
-    'No term in this lab matches.': 'لا يوجد مصطلح في هذا المختبر يطابق البحث.',
     'None of the graphical tools in this lab can do this step - it is a command, so the Terminal tab has the instructions. Everything you do there is saved and checked the same way.': 'لا تستطيع أي أداة رسومية في هذا المختبر تنفيذ هذه الخطوة - إنها أمر، لذا ستجد التعليمات في تبويب الطرفية. كل ما تفعله هناك يُحفظ ويُتحقّق منه بالطريقة نفسها.',
     'Open the lab': 'افتح المختبر',
     'Open {v0} and do it': 'افتح {v0} ونفّذها',

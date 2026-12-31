@@ -60,6 +60,9 @@ export interface Lesson {
      * rule 41 exists for.
      */
     content?: string;
+    /** One line each: what the student will be able to do, and what to remember. */
+    goals?: string;
+    key_points?: string;
     /**
      * Media held in Self Study Media (app 18) against this lesson id.
      *

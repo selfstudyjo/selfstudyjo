@@ -49,6 +49,7 @@
                 :parts="spokenParts"
                 :title="$td(runbook)"
               />
+              <StudyHelp :page="studyPage" />
             </div>
           </div>
         </div>
@@ -156,6 +157,8 @@ import { useRoute, useRouter } from 'vue-router';
 import ReadAloud from '@/components/ReadAloud.vue';
 import { blocksFromSections } from '@/utils/labDocs2d/storyBlocks';
 import LessonTrail from '@/components/LessonTrail.vue';
+import StudyHelp from '@/components/study/StudyHelp.vue';
+import type { StudyPage } from '@/utils/labDocs';
 import RunbookDocument from '@/components/runbook/RunbookDocument.vue';
 import { localeId, td } from '@/i18n/runtime';
 import { runbookService, type Runbook, type RunBookSection } from '@/services/runbook.service';
@@ -199,6 +202,15 @@ const storyBlocks = computed(() => blocksFromSections((runbook.value?.sections |
 /** The English sections: a translated walkthrough chooses its pictures from them. */
 const englishBlocks = computed(() => (localeId.value === 'en' ? undefined : blocksFromSections((runbook.value?.sections || []).map((s) => ({
     title: s.title || '', content: s.content || '', code: !!s.is_code_block })))));
+
+/** What the Definitions window and the cheat sheet are about: this procedure's own words. */
+const studyPage = computed<StudyPage>(() => ({
+    kind: 'runbook',
+    title: runbook.value?.title || '',
+    text: (runbook.value?.sections || []).map((s) => `${s.title || ''}\n${s.content || ''}`).join('\n'),
+    heading: runbook.value ? td(runbook.value) : '',
+    outline: (runbook.value?.sections || []).map((s) => td(s)).filter(Boolean),
+}));
 
 const fetchRunbook = async () => {
   if (isNaN(runbookId) || runbookId <= 0) {

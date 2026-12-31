@@ -908,3 +908,10 @@
     gap: 0.5rem;
     margin-top: 0.75rem;
 }
+
+/* The plan at the top of a lesson, and what to remember at the end of it. */
+.lesson-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem 2rem; margin-bottom: 1.25rem; }
+.lesson-plan__h { margin: 0 0 0.5rem; font-size: 1.08rem; }
+.lesson-plan__goals, .lesson-plan__steps { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: 0.4rem; line-height: 1.55; }
+.lesson-plan__steps a { color: var(--sfs-accent-text, #a5b4fc); }
+.lesson-remember { margin-top: 1.75rem; padding: 0.4rem 1.2rem 1rem; border-radius: 12px; background: rgb(var(--sfs-accent-rgb, 102 126 234) / 0.1); }

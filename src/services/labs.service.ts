@@ -226,6 +226,30 @@ class LabsService {
         }
     }
 
+    /** The definitions and the cheat sheets for a page of text (a lesson, a runbook, a paper). Null on failure. */
+    async getStudyHelp(body: { title: string; text: string; track?: string; course?: string;
+        questions?: Array<{ id: string; text: string }>; sheets_only?: boolean }): Promise<StudyHelp | null> {
+        const replica = await this.catalogueReplica();
+        if (!replica) return null;
+        try {
+            return await apiService.post<StudyHelp>(replica, '/api/labs/study/', body);
+        } catch {
+            return null;
+        }
+    }
+
+    async getLabCheatSheets(labId: string): Promise<CheatSheet[]> {
+        const replica = await this.catalogueReplica();
+        if (!replica) return [];
+        try {
+            const payload = await apiService.get<{ cheatsheets: CheatSheet[] }>(
+                replica, `/api/labs/${encodeURIComponent(labId)}/cheatsheets/`);
+            return payload?.cheatsheets || [];
+        } catch {
+            return [];
+        }
+    }
+
     /** Every term in the glossary, one line each - for "search all terms". */
     async getGlossaryIndex(): Promise<GlossaryIndexRow[]> {
         const replica = await this.catalogueReplica();
@@ -773,9 +797,15 @@ class LabsService {
 }
 
 
-export interface AssessmentQuestion { id: string; number: number; title: string; points: number;
+export interface AssessmentQuestion { requirement?: string; cheatsheet?: string; id: string; number: number; title: string; points: number;
     kind: 'environment' | 'answer' | 'written' }
+export interface CheatRow { code: string; what: string; note: string; example: string }
+export interface CheatSheet { id: string; title: string; use: string; where: string; how: string;
+    groups: Array<{ title: string; rows: CheatRow[] }> }
+export interface StudyHelp { cheatsheets: CheatSheet[]; permitted?: Record<string, string>; definitions?: LabDefinitions }
 export interface LabAssessment { id: string; base_lab: string; title: string; track: string;
+    /** Tables of facts the work needs, and the sheets that are allowed. Absent on an older app 11. */
+    information?: string; cheatsheets?: Array<{ id: string; title: string; use: string }>;
     difficulty: string; minutes: number; scenario: string; total_points: number;
     questions: AssessmentQuestion[]; tools: string[] }
 export interface AssessmentEvidence { submission_id: string; questions: Array<AssessmentQuestion & {
