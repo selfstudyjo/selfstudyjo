@@ -1,1 +1,0 @@
-import{Cs as e,an as t,cs as n,gs as r}from"./index-RIupAQM5.js";var i=r({__name:`HardwareStudio`,setup(r){return(r,i)=>(e(),n(t,{"lab-id":`hardware-studio`,playground:``}))}});export{i as default};
