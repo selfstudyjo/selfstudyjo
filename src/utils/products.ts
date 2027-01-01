@@ -59,14 +59,14 @@ export function hasPaidAiPlan(subs: unknown[]): boolean {
         && ((s?.subscription_type?.features || []) as any[]).some((f) => ['ai_feature', 'desktop_feature'].includes(f?.name ?? f)));
 }
 
-export const PRODUCT_IDS = ['selfstudycode', 'interview-helper', 'video-editor', 'protection', 'browser', 'vpn', 'wifi', 'office', 'editor', 'studio-db', 'jobs-helper', 'usb-tool', 'mobile-os-helper', 'app-store', 'elearning', 'football', 'sound', 'selfstudy-os', 'admin-desktop'] as const;
+export const PRODUCT_IDS = ['selfstudycode', 'interview-helper', 'video-editor', 'protection', 'browser', 'vpn', 'wifi', 'office', 'editor', 'studio-db', 'jobs-helper', 'usb-tool', 'mobile-os-helper', 'app-store', 'elearning', 'football', 'sound', 'selfstudy-os', 'mobile', 'admin-desktop', 'mobile-admin'] as const;
 /** Admin Applications: shown and downloadable only for a signed-in platform administrator
  *  (app 27 decides on every request; the App Store management page sets the list). */
-export const ADMIN_PRODUCT_IDS: readonly ProductId[] = ['admin-desktop'];
+export const ADMIN_PRODUCT_IDS: readonly ProductId[] = ['admin-desktop', 'mobile-admin'];
 export type ProductId = typeof PRODUCT_IDS[number];
 
-export type OsId = 'windows' | 'macos' | 'linux' | 'other';
-export type Arch = 'x64' | 'arm64' | 'universal';
+export type OsId = 'windows' | 'macos' | 'linux' | 'android' | 'other';
+export type Arch = 'x64' | 'arm64' | 'armv7' | 'universal';
 
 export interface DownloadAsset {
     id: number;
@@ -112,7 +112,10 @@ export function detectOs(userAgent: string, platform = '', hintArch = '', maxTou
     const ua = `${userAgent} ${platform}`.toLowerCase();
     let os: OsId = 'other';
     let mobile = false;
-    if (/android|iphone|ipad|ipod|mobile/.test(ua)) { os = 'other'; mobile = true; }
+    // Android (phones, tablets, TVs) has an app of its own. Its user agent does not say whether the
+    // system is 32 or 64-bit, so the processor stays unknown and the file for every device is offered.
+    if (/android/.test(ua)) return { os: 'android', arch: null, mobile: true };
+    if (/iphone|ipad|ipod|mobile/.test(ua)) { os = 'other'; mobile = true; }
     else if (/windows|win32|win64/.test(ua)) os = 'windows';
     else if (/mac os|macintosh|macintel|darwin/.test(ua)) {
         // An iPad reports itself as a Mac; touch points tell them apart.
@@ -131,6 +134,7 @@ export function detectOs(userAgent: string, platform = '', hintArch = '', maxTou
 const GUI_EXT: Record<string, string[]> = {
     windows: ['.exe', '.msi', '.zip'],
     macos: ['.dmg', '.pkg', '.zip'],
+    android: ['.apk'],
     linux: ['.appimage', '.deb', '.rpm', '.snap', '.tar.gz'],
 };
 
@@ -140,7 +144,7 @@ const extRank = (os: string, name: string) => {
     return i < 0 ? 99 : i;
 };
 const archRank = (a: DownloadAsset, arch: Arch | null) =>
-    !arch ? 0 : a.arch === arch ? 0 : a.arch === 'universal' ? 1 : 2;
+    !arch ? (a.os === 'android' && a.arch !== 'universal' ? 1 : 0) : a.arch === arch ? 0 : a.arch === 'universal' ? 1 : 2;
 
 export interface Picked {
     /** The recommended desktop app for this machine (may be undefined). */
@@ -164,7 +168,7 @@ export function pickAssets(assets: DownloadAsset[], detected: Detected): Picked 
         .sort((a, b) => archRank(a, detected.arch) - archRank(b, detected.arch)
             || extRank(a.os, a.name) - extRank(b.os, b.name)
             || a.name.localeCompare(b.name));
-    const gui = detected.mobile ? [] : forOs('gui');
+    const gui = detected.mobile && detected.os !== 'android' ? [] : forOs('gui');
     const cli = detected.mobile ? [] : forOs('cli');
     const chosen = new Set<number>([...gui, ...cli].map((a) => a.id));
     const others = assets.filter((a) => !chosen.has(a.id))
@@ -175,7 +179,7 @@ export function pickAssets(assets: DownloadAsset[], detected: Detected): Picked 
 
 /** Assets grouped by OS for the "all downloads" table, in a fixed OS order. */
 export function groupByOs(assets: DownloadAsset[]): Array<{ os: string; assets: DownloadAsset[] }> {
-    const order = ['any', 'windows', 'macos', 'linux', 'other'];
+    const order = ['any', 'android', 'windows', 'macos', 'linux', 'other'];
     const out: Array<{ os: string; assets: DownloadAsset[] }> = [];
     for (const os of order) {
         const list = assets.filter((a) => (order.includes(a.os) ? a.os : 'other') === os)

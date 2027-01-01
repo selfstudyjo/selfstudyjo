@@ -54,6 +54,7 @@ import assistant from './assistant';
 import reader from './reader';
 import drive from './drive';
 import football from './football';
+import mobileapp from './mobileapp';
 import sound from './sound';
 import os from './os';
 import playground from './playground';
@@ -104,6 +105,7 @@ const zh: Catalogue = {
     // The self-driving simulator (CARLA): a car and a recording, not a lab run.
     ...drive,
     ...football,
+    ...mobileapp,
     ...sound,
     ...os,
     // The playgrounds: a free-practice workspace per tool, not a lab.

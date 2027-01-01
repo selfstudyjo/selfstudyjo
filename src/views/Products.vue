@@ -93,7 +93,8 @@
                 <span class="prod-btn__sub" dir="ltr">{{ assetDetail(pickOf(p.id).cli!) }} · {{ formatSize(pickOf(p.id).cli!.size) }}</span>
               </button>
             </div>
-            <p v-if="detected.mobile" class="prod-muted">{{ $t('These apps run on a computer. Open this page on your Windows, Mac or Linux computer to download them.') }}</p>
+            <p v-if="MOBILE_IDS.includes(p.id)" class="prod-muted">{{ $t('For Android phones, tablets and TV. On a TV, open selfstudyjo.com/app in its browser. Apple does not allow apps to be installed from a website, so there is no iPhone file.') }}</p>
+            <p v-else-if="detected.mobile" class="prod-muted">{{ $t('These apps run on a computer. Open this page on your Windows, Mac or Linux computer to download them.') }}</p>
             <div v-else-if="p.id === 'selfstudy-os'" class="prod-os-get">
               <p dir="auto">{{ $t('Get SelfStudy OS as ONE ISO file with the SelfStudy App Store: it downloads every part, checks it and saves one ISO in your Downloads folder, ready for the Self-Study USB Tool.') }}</p>
               <button type="button" class="prod-btn prod-btn--primary" @click="selectTab('app-store' as ProductId)">
@@ -101,7 +102,7 @@
               </button>
               <p class="prod-muted" dir="auto">{{ $t('Without the App Store: download every part below into one folder and join them. On Windows run copy /b SelfStudy-OS-*.part* SelfStudy-OS.iso in that folder, on Linux or macOS cat SelfStudy-OS-*.part* > SelfStudy-OS.iso.') }}</p>
             </div>
-            <p v-else-if="!pickOf(p.id).gui && !pickOf(p.id).cli" class="prod-muted">{{ $t('There is no build for this computer yet. Every available build is listed below.') }}</p>
+            <p v-else-if="!MOBILE_IDS.includes(p.id) && !pickOf(p.id).gui && !pickOf(p.id).cli" class="prod-muted">{{ $t('There is no build for this computer yet. Every available build is listed below.') }}</p>
             <ul v-if="pickOf(p.id).guiAlternates.length || pickOf(p.id).cliAlternates.length" class="prod-alts">
               <li v-for="a in [...pickOf(p.id).guiAlternates, ...pickOf(p.id).cliAlternates]" :key="a.id">
                 <button type="button" class="prod-linkbtn" :disabled="busy === a.id" @click="download(p.id, a)">
@@ -412,7 +413,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 
-const tab = ref<ProductId>(tabFromQuery(route.query.tab));
+const tab = ref<ProductId>(route.query.tab === undefined && /android/i.test(navigator.userAgent) ? 'mobile' : tabFromQuery(route.query.tab));
 const opened = reactive(new Set<ProductId>([tab.value]));
 const infos = ref<Record<string, ProductInfo>>({});
 const loading = ref(true);
@@ -822,6 +823,25 @@ const catalogue = computed<Array<{
     ],
     privacy: t('SelfStudy OS sends nothing about the student anywhere. The AI runs on the computer itself.'),
   },
+  {
+    id: 'mobile' as ProductId,
+    name: 'Self-Study for Phones and TV',
+    eyebrow: t('Android phones, tablets and TV · free with an account'),
+    lead: t('Every Self-Study tool in one Android app, made for a finger on a phone, a large tablet, or the remote control of a TV.'),
+    features: [
+      { title: t('All the desktop tools in one app'), text: t('E-Learning, AI Chat, SelfStudyCode, Office, Studio DB, Video Editor, Sound Studio, Interview Helper, Jobs Helper, Browser, VPN, WiFi Connect, Protection, Mobile OS Helper, USB Tool, Football and the App Store.') },
+      { title: t('AI with or without the internet'), text: t('Download a free model once and the AI answers on the device itself, or use the online AI or your own API key. Models on the device need a 64-bit Android.') },
+      { title: t('Made for TV too'), text: t('Every screen works with the arrows and OK on the remote, the focused item is always marked, and long pages scroll with the arrows.') },
+      { title: t('Updates itself'), text: t('New versions are downloaded and checked in the background. Android asks you once before it installs them.') },
+      { title: t('Works with your computer'), text: t('WiFi Connect sends messages and files between this app and the desktop program, encrypted, with no internet.') },
+    ],
+    requirements: [
+      t('Android 7 or newer on a phone, tablet, Android TV, Google TV or TV box.'),
+      t('About 200 MB of free storage. A model for offline AI needs 1 to 5 GB more and at least 4 GB of memory.'),
+      t('There is no iPhone version: Apple does not allow apps to be installed from a website.'),
+    ],
+    privacy: t('Chats, documents, keys and projects stay on the device. Only what you ask the online AI is sent.'),
+  },
   ...(auth.user?.is_admin ? [{
     id: 'admin-desktop' as ProductId,
     name: 'Self-Study Admin',
@@ -839,6 +859,21 @@ const catalogue = computed<Array<{
       t('Python 3.9 or newer for the local operations; Firefox for the browser jobs.'),
     ],
     privacy: t('Credentials for local operations are stored encrypted on your computer.'),
+  }, {
+    id: 'mobile-admin' as ProductId,
+    name: 'Self-Study Admin for Phones and TV',
+    eyebrow: t('Admin Applications · Android phones, tablets and TV · administrators only'),
+    lead: t('The operator console in your pocket: every admin screen, support chat, and an AI assistant that reads the live data.'),
+    features: [
+      { title: t('Every console page'), text: t('The same screens and permissions as the console, with search, sorting, pictures and a confirmation before any change.') },
+      { title: t('Support chat'), text: t('Read and answer visitors, with a reply suggested by the AI when you want one.') },
+      { title: t('Updates itself'), text: t('New versions are downloaded and checked in the background. Android asks you once before it installs them.') },
+    ],
+    requirements: [
+      t('An operator account of the console.'),
+      t('Android 7 or newer on a phone, tablet, Android TV, Google TV or TV box.'),
+    ],
+    privacy: t('The sign-in is kept in the secure storage of the device.'),
   }] : []),
 ]);
 
@@ -968,6 +1003,10 @@ const kitSteps = (id: string) => [
   ] },
 ];
 
+// The two Flutter apps: Android phones, tablets and TVs. There is no iPhone file - Apple installs
+// apps only from its own store - and the page says so.
+const MOBILE_IDS = ['mobile', 'mobile-admin'];
+
 // Each app's own icon (public/products/<id>.png, made from its build/icon.png), the
 // same picture its installer and its desktop shortcut show.
 // ICON_VERSION is bumped when an icon changes: a browser or the CDN that once cached a
@@ -982,11 +1021,13 @@ function osName(os: string): string {
   if (os === 'windows') return t('Windows');
   if (os === 'macos') return t('macOS');
   if (os === 'linux') return t('Linux');
+  if (os === 'android') return t('Android');
   if (os === 'any') return t('Every computer');
   return t('your system');
 }
 function kindName(a: DownloadAsset): string {
   if (a.kind === 'iso') return t('ISO part');
+  if (a.os === 'android') return t('Android app');
   return a.kind === 'gui' ? t('Desktop app') : t('Command line (CLI)');
 }
 

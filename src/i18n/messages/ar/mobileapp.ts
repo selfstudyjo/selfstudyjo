@@ -1,0 +1,58 @@
+/**
+ * The phone and TV app: its page (/app) and its Products tabs. Product names stay as the app shows them.
+ */
+
+import type { Catalogue } from '../../index';
+
+const mobileapp: Catalogue = {
+    'Self-Study for phones, tablets and TV': 'Self-Study للهواتف والأجهزة اللوحية والتلفاز',
+    'Every Self-Study tool in one Android app. Free, and it updates itself.': 'كل أدوات Self-Study في تطبيق أندرويد واحد. مجاني ويحدّث نفسه.',
+    'iPhone and iPad': 'آيفون وآيباد',
+    'Apple does not allow apps to be installed from a website, so there is no file for iPhone. Use the website instead: in Safari press Share, then Add to Home Screen.': 'لا تسمح Apple بتثبيت التطبيقات من موقع إلكتروني، لذلك لا يوجد ملف لآيفون. استخدم الموقع بدلًا من ذلك: في Safari اضغط مشاركة ثم إضافة إلى الشاشة الرئيسية.',
+    'Preparing the file…': 'جارٍ تجهيز الملف…',
+    'Download the app': 'تنزيل التطبيق',
+    'This file is for Android. Open selfstudyjo.com/app on the phone, tablet or TV itself.': 'هذا الملف لأندرويد. افتح selfstudyjo.com/app على الهاتف أو الجهاز اللوحي أو التلفاز نفسه.',
+    'The download could not be reached. Try again in a minute.': 'تعذّر الوصول إلى التنزيل. حاول مرة أخرى بعد دقيقة.',
+    'Phone or tablet': 'هاتف أو جهاز لوحي',
+    'Android TV, Google TV or a TV box': 'تلفاز أندرويد أو Google TV أو جهاز TV Box',
+    'Most phones and tablets (64-bit)': 'معظم الهواتف والأجهزة اللوحية (64 بت)',
+    'Older phones and most TV boxes (32-bit)': 'الهواتف القديمة ومعظم أجهزة TV Box (32 بت)',
+    'Any Android device (larger file)': 'أي جهاز أندرويد (ملف أكبر)',
+    'Press Download the app and open the file when it is finished.': 'اضغط تنزيل التطبيق، ثم افتح الملف عند انتهائه.',
+    'Android asks once to allow your browser to install apps. Allow it, go back, and press Install.': 'يسألك أندرويد مرة واحدة للسماح لمتصفحك بتثبيت التطبيقات. اسمح بذلك، ثم ارجع واضغط تثبيت.',
+    'Open Self-Study. Later versions install from inside the app.': 'افتح Self-Study. الإصدارات التالية تُثبَّت من داخل التطبيق.',
+    'Open the web browser of the TV (or install the free Downloader app) and go to selfstudyjo.com/app.': 'افتح متصفح التلفاز (أو ثبّت تطبيق Downloader المجاني) وانتقل إلى selfstudyjo.com/app.',
+    'Download the app, open the file, and allow that browser to install apps when the TV asks.': 'نزّل التطبيق وافتح الملف، واسمح لذلك المتصفح بتثبيت التطبيقات عندما يسألك التلفاز.',
+    'Self-Study appears with your other TV apps. Use the arrows and OK on the remote.': 'يظهر Self-Study مع تطبيقات التلفاز الأخرى. استخدم الأسهم وزر OK في جهاز التحكم.',
+    'Phone and TV app': 'تطبيق الهاتف والتلفاز',
+    'Self-Study for Android phones, tablets and TV': 'Self-Study لهواتف أندرويد والأجهزة اللوحية والتلفاز',
+    'Android': 'أندرويد',
+    'Android app': 'تطبيق أندرويد',
+    'For Android phones, tablets and TV. On a TV, open selfstudyjo.com/app in its browser. Apple does not allow apps to be installed from a website, so there is no iPhone file.': 'لهواتف أندرويد والأجهزة اللوحية والتلفاز. على التلفاز افتح selfstudyjo.com/app في متصفحه. لا تسمح Apple بتثبيت التطبيقات من موقع إلكتروني، لذلك لا يوجد ملف لآيفون.',
+    'Android phones, tablets and TV · free with an account': 'هواتف أندرويد والأجهزة اللوحية والتلفاز · مجاني مع حساب',
+    'Every Self-Study tool in one Android app, made for a finger on a phone, a large tablet, or the remote control of a TV.': 'كل أدوات Self-Study في تطبيق أندرويد واحد، مصمم للمس على الهاتف أو الجهاز اللوحي الكبير أو لجهاز التحكم بالتلفاز.',
+    'All the desktop tools in one app': 'كل أدوات سطح المكتب في تطبيق واحد',
+    'E-Learning, AI Chat, SelfStudyCode, Office, Studio DB, Video Editor, Sound Studio, Interview Helper, Jobs Helper, Browser, VPN, WiFi Connect, Protection, Mobile OS Helper, USB Tool, Football and the App Store.': 'التعلم الإلكتروني، ومحادثة الذكاء الاصطناعي، وSelfStudyCode، وOffice، وStudio DB، ومحرر الفيديو، واستوديو الصوت، ومساعد المقابلات، ومساعد الوظائف، والمتصفح، وVPN، وWiFi Connect، والحماية، وMobile OS Helper، وأداة USB، وكرة القدم، ومتجر التطبيقات.',
+    'AI with or without the internet': 'ذكاء اصطناعي مع الإنترنت أو بدونه',
+    'Download a free model once and the AI answers on the device itself, or use the online AI or your own API key. Models on the device need a 64-bit Android.': 'نزّل نموذجًا مجانيًا مرة واحدة ليجيب الذكاء الاصطناعي من الجهاز نفسه، أو استخدم الذكاء الاصطناعي عبر الإنترنت أو مفتاح API الخاص بك. النماذج على الجهاز تحتاج أندرويد 64 بت.',
+    'Made for TV too': 'مصمم للتلفاز أيضًا',
+    'Every screen works with the arrows and OK on the remote, the focused item is always marked, and long pages scroll with the arrows.': 'كل شاشة تعمل بالأسهم وزر OK في جهاز التحكم، والعنصر المحدد مميّز دائمًا، والصفحات الطويلة تُمرَّر بالأسهم.',
+    'Updates itself': 'يحدّث نفسه',
+    'New versions are downloaded and checked in the background. Android asks you once before it installs them.': 'تُنزَّل الإصدارات الجديدة وتُفحص في الخلفية. يسألك أندرويد مرة واحدة قبل تثبيتها.',
+    'Works with your computer': 'يعمل مع حاسوبك',
+    'WiFi Connect sends messages and files between this app and the desktop program, encrypted, with no internet.': 'يرسل WiFi Connect الرسائل والملفات بين هذا التطبيق وبرنامج سطح المكتب، مشفّرة وبدون إنترنت.',
+    'Android 7 or newer on a phone, tablet, Android TV, Google TV or TV box.': 'أندرويد 7 أو أحدث على هاتف أو جهاز لوحي أو تلفاز أندرويد أو Google TV أو TV Box.',
+    'About 200 MB of free storage. A model for offline AI needs 1 to 5 GB more and at least 4 GB of memory.': 'نحو 200 ميغابايت من المساحة الفارغة. يحتاج نموذج الذكاء الاصطناعي دون إنترنت من 1 إلى 5 غيغابايت إضافية و4 غيغابايت من الذاكرة على الأقل.',
+    'There is no iPhone version: Apple does not allow apps to be installed from a website.': 'لا توجد نسخة لآيفون: لا تسمح Apple بتثبيت التطبيقات من موقع إلكتروني.',
+    'Chats, documents, keys and projects stay on the device. Only what you ask the online AI is sent.': 'تبقى المحادثات والمستندات والمفاتيح والمشاريع على الجهاز. لا يُرسل إلا ما تسأل عنه الذكاء الاصطناعي عبر الإنترنت.',
+    'Admin Applications · Android phones, tablets and TV · administrators only': 'تطبيقات الإدارة · هواتف أندرويد والأجهزة اللوحية والتلفاز · للمسؤولين فقط',
+    'The operator console in your pocket: every admin screen, support chat, and an AI assistant that reads the live data.': 'لوحة التشغيل في جيبك: كل شاشات الإدارة، ومحادثة الدعم، ومساعد ذكاء اصطناعي يقرأ البيانات المباشرة.',
+    'Every console page': 'كل صفحات لوحة التحكم',
+    'The same screens and permissions as the console, with search, sorting, pictures and a confirmation before any change.': 'الشاشات والصلاحيات نفسها كما في لوحة التحكم، مع بحث وفرز وصور وتأكيد قبل أي تغيير.',
+    'Support chat': 'محادثة الدعم',
+    'Read and answer visitors, with a reply suggested by the AI when you want one.': 'اقرأ رسائل الزوار وأجب عنها، مع رد يقترحه الذكاء الاصطناعي عندما تريد.',
+    'An operator account of the console.': 'حساب مشغّل في لوحة التحكم.',
+    'The sign-in is kept in the secure storage of the device.': 'يُحفظ تسجيل الدخول في التخزين الآمن للجهاز.',
+};
+
+export default mobileapp;

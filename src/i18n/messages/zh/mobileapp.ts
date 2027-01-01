@@ -1,0 +1,58 @@
+/**
+ * The phone and TV app: its page (/app) and its Products tabs. Product names stay as the app shows them.
+ */
+
+import type { Catalogue } from '../../index';
+
+const mobileapp: Catalogue = {
+    'Self-Study for phones, tablets and TV': '适用于手机、平板和电视的 Self-Study',
+    'Every Self-Study tool in one Android app. Free, and it updates itself.': '所有 Self-Study 工具集于一个安卓应用。免费，并会自动更新。',
+    'iPhone and iPad': 'iPhone 和 iPad',
+    'Apple does not allow apps to be installed from a website, so there is no file for iPhone. Use the website instead: in Safari press Share, then Add to Home Screen.': 'Apple 不允许从网站安装应用，因此没有 iPhone 安装文件。请改用网站：在 Safari 中点“共享”，再点“添加到主屏幕”。',
+    'Preparing the file…': '正在准备文件…',
+    'Download the app': '下载应用',
+    'This file is for Android. Open selfstudyjo.com/app on the phone, tablet or TV itself.': '此文件适用于安卓。请在手机、平板或电视上打开 selfstudyjo.com/app。',
+    'The download could not be reached. Try again in a minute.': '暂时无法下载，请一分钟后重试。',
+    'Phone or tablet': '手机或平板',
+    'Android TV, Google TV or a TV box': 'Android TV、Google TV 或电视盒子',
+    'Most phones and tablets (64-bit)': '大多数手机和平板（64 位）',
+    'Older phones and most TV boxes (32-bit)': '较旧的手机和大多数电视盒子（32 位）',
+    'Any Android device (larger file)': '任何安卓设备（文件较大）',
+    'Press Download the app and open the file when it is finished.': '点“下载应用”，完成后打开文件。',
+    'Android asks once to allow your browser to install apps. Allow it, go back, and press Install.': '安卓会询问一次是否允许浏览器安装应用。允许后返回，再点“安装”。',
+    'Open Self-Study. Later versions install from inside the app.': '打开 Self-Study。以后的版本可在应用内安装。',
+    'Open the web browser of the TV (or install the free Downloader app) and go to selfstudyjo.com/app.': '打开电视的浏览器（或安装免费的 Downloader 应用），访问 selfstudyjo.com/app。',
+    'Download the app, open the file, and allow that browser to install apps when the TV asks.': '下载应用并打开文件，电视询问时允许该浏览器安装应用。',
+    'Self-Study appears with your other TV apps. Use the arrows and OK on the remote.': 'Self-Study 会出现在电视应用中。用遥控器的方向键和 OK 键操作。',
+    'Phone and TV app': '手机和电视应用',
+    'Self-Study for Android phones, tablets and TV': '适用于安卓手机、平板和电视的 Self-Study',
+    'Android': '安卓',
+    'Android app': '安卓应用',
+    'For Android phones, tablets and TV. On a TV, open selfstudyjo.com/app in its browser. Apple does not allow apps to be installed from a website, so there is no iPhone file.': '适用于安卓手机、平板和电视。在电视上请用浏览器打开 selfstudyjo.com/app。Apple 不允许从网站安装应用，因此没有 iPhone 文件。',
+    'Android phones, tablets and TV · free with an account': '安卓手机、平板和电视 · 有账号即可免费使用',
+    'Every Self-Study tool in one Android app, made for a finger on a phone, a large tablet, or the remote control of a TV.': '所有 Self-Study 工具集于一个安卓应用，适合手机触控、大屏平板或电视遥控器。',
+    'All the desktop tools in one app': '所有桌面工具集于一个应用',
+    'E-Learning, AI Chat, SelfStudyCode, Office, Studio DB, Video Editor, Sound Studio, Interview Helper, Jobs Helper, Browser, VPN, WiFi Connect, Protection, Mobile OS Helper, USB Tool, Football and the App Store.': '在线学习、AI 聊天、SelfStudyCode、Office、Studio DB、视频编辑器、声音工作室、面试助手、求职助手、浏览器、VPN、WiFi Connect、安全防护、Mobile OS Helper、USB 工具、足球和应用商店。',
+    'AI with or without the internet': '联网或离线都能用的 AI',
+    'Download a free model once and the AI answers on the device itself, or use the online AI or your own API key. Models on the device need a 64-bit Android.': '下载一次免费模型，AI 即可在设备上回答；也可使用在线 AI 或您自己的 API 密钥。设备端模型需要 64 位安卓。',
+    'Made for TV too': '也适合电视',
+    'Every screen works with the arrows and OK on the remote, the focused item is always marked, and long pages scroll with the arrows.': '每个界面都可用遥控器方向键和 OK 键操作，当前项始终有标记，长页面可用方向键滚动。',
+    'Updates itself': '自动更新',
+    'New versions are downloaded and checked in the background. Android asks you once before it installs them.': '新版本会在后台下载并校验。安装前安卓会询问您一次。',
+    'Works with your computer': '与您的电脑协作',
+    'WiFi Connect sends messages and files between this app and the desktop program, encrypted, with no internet.': 'WiFi Connect 可在本应用与桌面程序之间加密传送消息和文件，无需互联网。',
+    'Android 7 or newer on a phone, tablet, Android TV, Google TV or TV box.': '安卓 7 或更高版本的手机、平板、Android TV、Google TV 或电视盒子。',
+    'About 200 MB of free storage. A model for offline AI needs 1 to 5 GB more and at least 4 GB of memory.': '约 200 MB 可用空间。离线 AI 模型另需 1 到 5 GB 空间和至少 4 GB 内存。',
+    'There is no iPhone version: Apple does not allow apps to be installed from a website.': '没有 iPhone 版本：Apple 不允许从网站安装应用。',
+    'Chats, documents, keys and projects stay on the device. Only what you ask the online AI is sent.': '聊天、文档、密钥和项目都留在设备上，只有您向在线 AI 提出的内容会被发送。',
+    'Admin Applications · Android phones, tablets and TV · administrators only': '管理应用 · 安卓手机、平板和电视 · 仅限管理员',
+    'The operator console in your pocket: every admin screen, support chat, and an AI assistant that reads the live data.': '口袋里的运营控制台：所有管理界面、客服聊天，以及读取实时数据的 AI 助手。',
+    'Every console page': '控制台的每个页面',
+    'The same screens and permissions as the console, with search, sorting, pictures and a confirmation before any change.': '与控制台相同的界面和权限，带搜索、排序、图片，任何更改前都会确认。',
+    'Support chat': '客服聊天',
+    'Read and answer visitors, with a reply suggested by the AI when you want one.': '阅读并回复访客，需要时可由 AI 建议回复。',
+    'An operator account of the console.': '控制台的运营账号。',
+    'The sign-in is kept in the secure storage of the device.': '登录信息保存在设备的安全存储中。',
+};
+
+export default mobileapp;

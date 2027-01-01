@@ -349,6 +349,13 @@ const routes = [
                 meta: { title: 'Self-Study Football', requiresAuth: false }
             },
             {
+                // The Android app's download page: public, and short enough to type with a TV remote.
+                path: 'app',
+                name: 'GetApp',
+                component: () => import('../views/GetApp.vue'),
+                meta: { title: 'Self-Study for phones, tablets and TV', requiresAuth: false }
+            },
+            {
                 path: 'leaderboard',
                 name: 'Leaderboard',
                 component: Leaderboard,

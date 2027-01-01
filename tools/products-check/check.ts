@@ -44,7 +44,7 @@ const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKi
 const CROS = 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/141.0 Safari/537.36';
 
 console.log('1. Tabs');
-check('nineteen products, in catalogue order', PRODUCT_IDS.join(',') === 'selfstudycode,interview-helper,video-editor,protection,browser,vpn,wifi,office,editor,studio-db,jobs-helper,usb-tool,mobile-os-helper,app-store,elearning,football,sound,selfstudy-os,admin-desktop');
+check('twenty-one products, in catalogue order', PRODUCT_IDS.join(',') === 'selfstudycode,interview-helper,video-editor,protection,browser,vpn,wifi,office,editor,studio-db,jobs-helper,usb-tool,mobile-os-helper,app-store,elearning,football,sound,selfstudy-os,mobile,admin-desktop,mobile-admin');
 check('?tab=interview-helper opens that tab', tabFromQuery('interview-helper') === 'interview-helper');
 check('case and spaces are forgiven', tabFromQuery(' Video-Editor ') === 'video-editor');
 check('an unknown tab falls back to the first', tabFromQuery('nope') === 'selfstudycode');
@@ -86,6 +86,14 @@ check('linux x64 cli', p.cli?.name.includes('linux-x64'));
 p = pickAssets(assets, detectOs(PHONE));
 check('phone: no recommendation', !p.gui && !p.cli);
 check('phone: every asset listed', p.others.length === assets.length);
+
+const apks: DownloadAsset[] = (['arm64', 'armv7', 'universal'] as const).map((arch, i) => ({ id: 70 + i, name: `SelfStudy-1.0.0-android-${arch}.apk`, size: 1, kind: 'gui', os: 'android', arch }));
+const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36';
+const TV = 'Mozilla/5.0 (Linux; Android 11; BRAVIA 4K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+check('a phone and a TV are Android, and neither is a Linux computer', detectOs(ANDROID).os === 'android' && detectOs(TV).os === 'android' && detectOs(TV).mobile);
+check('Android is offered the file that runs on every device first', pickAssets(apks, detectOs(ANDROID)).gui?.arch === 'universal' && pickAssets(apks, detectOs(ANDROID)).guiAlternates.length === 2);
+check('an iPhone is never offered an Android file', !pickAssets(apks, detectOs(PHONE)).gui);
+check('Android files have their own group', groupByOs(apks)[0]?.os === 'android');
 
 const universal: DownloadAsset[] = [
     { id: 1, name: 'App-1.0-universal.dmg', size: 1, kind: 'gui', os: 'macos', arch: 'universal' },
