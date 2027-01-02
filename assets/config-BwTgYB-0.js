@@ -1,0 +1,1 @@
+import{Co as e}from"./index-DSxQyWBr.js";export{e as serviceRegistry};
