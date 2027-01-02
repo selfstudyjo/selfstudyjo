@@ -415,7 +415,6 @@ const tools: Catalogue = {
     "See plans": "查看套餐",
     "Could not check your subscription right now. Please try again.": "暂时无法核实你的订阅，请重试。",
     "Download for {v0}": "下载 {v0} 版",
-    "These apps run on a computer. Open this page on your Windows, Mac or Linux computer to download them.": "这些应用在电脑上运行。请在你的 Windows、Mac 或 Linux 电脑上打开此页面进行下载。",
     "There is no build for this computer yet. Every available build is listed below.": "暂时没有适用于此电脑的版本。所有可用版本列在下方。",
     "System requirements": "系统要求",
     "All downloads": "全部下载",

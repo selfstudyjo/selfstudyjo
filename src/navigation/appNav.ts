@@ -371,7 +371,7 @@ const ALL_CERTIFICATES: NavEntry = { to: '/all-certificates', text: 'All Certifi
 */
 // Self-Study Football: a game, public like the Leaderboard (offline play needs no account).
 /** The Android app for phones, tablets and TV. Public, like its download. */
-const GET_APP: NavEntry = { to: '/app', text: 'Phone and TV app', icon: 'phone', keywords: 'android mobile phone tablet tv apk download install app remote google tv box', requires: 'public' };
+const GET_APP: NavEntry = { to: '/app', text: 'Phone and TV apps', icon: 'phone', keywords: 'android mobile phone tablet tv apk download install app remote google tv box', requires: 'public' };
 const FOOTBALL: NavEntry = { to: '/football', text: 'Football', icon: 'game', keywords: 'football soccer game play match tournament league cup world nations controller gamepad lan hotspot multiplayer friends public', requires: 'public' };
 const LEADERBOARD: NavEntry = { to: '/leaderboard', text: 'Leaderboard', icon: 'leaderboard', keywords: 'ranking ranks top learners points scores standings league table podium leaders stats dashboard public', requires: 'public' };
 

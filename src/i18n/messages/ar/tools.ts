@@ -442,7 +442,6 @@ const tools: Catalogue = {
     "See plans": "عرض الخطط",
     "Could not check your subscription right now. Please try again.": "تعذّر التحقق من اشتراكك الآن. يرجى المحاولة مجدداً.",
     "Download for {v0}": "نزّل لنظام {v0}",
-    "These apps run on a computer. Open this page on your Windows, Mac or Linux computer to download them.": "تعمل هذه التطبيقات على الحاسوب. افتح هذه الصفحة على حاسوبك بنظام Windows أو Mac أو Linux لتنزيلها.",
     "There is no build for this computer yet. Every available build is listed below.": "لا يوجد إصدار لهذا الحاسوب بعد. جميع الإصدارات المتاحة مدرجة أدناه.",
     "System requirements": "متطلبات النظام",
     "All downloads": "كل التنزيلات",

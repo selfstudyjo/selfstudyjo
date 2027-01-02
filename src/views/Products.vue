@@ -94,7 +94,7 @@
               </button>
             </div>
             <p v-if="MOBILE_IDS.includes(p.id)" class="prod-muted">{{ $t('For Android phones, tablets and TV. On a TV, open selfstudyjo.com/app in its browser. Apple does not allow apps to be installed from a website, so there is no iPhone file.') }}</p>
-            <p v-else-if="detected.mobile" class="prod-muted">{{ $t('These apps run on a computer. Open this page on your Windows, Mac or Linux computer to download them.') }}</p>
+            <p v-else-if="detected.mobile" class="prod-muted">{{ $t('The files above are for a computer. Open this page on your Windows, Mac or Linux computer to download them.') }}</p>
             <div v-else-if="p.id === 'selfstudy-os'" class="prod-os-get">
               <p dir="auto">{{ $t('Get SelfStudy OS as ONE ISO file with the SelfStudy App Store: it downloads every part, checks it and saves one ISO in your Downloads folder, ready for the Self-Study USB Tool.') }}</p>
               <button type="button" class="prod-btn prod-btn--primary" @click="selectTab('app-store' as ProductId)">
@@ -112,6 +112,10 @@
             </ul>
           </template>
           <p v-else-if="!loadError" class="prod-muted">{{ $t('The installers are being built. Please check back in a few minutes.') }}</p>
+          <router-link v-if="infoOf(p.id)?.mobile?.available" class="prod-android" :to="{ path: '/app', query: { app: p.id } }">
+            <span class="prod-android__title">{{ $t('Get the Android app') }}</span>
+            <span>{{ $t('Phones, tablets and TV. Free, no account needed.') }}</span>
+          </router-link>
         </div>
 
         <!-- An illustration of the app, drawn in CSS: no screenshot to go stale. -->
@@ -413,7 +417,7 @@ const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 
-const tab = ref<ProductId>(route.query.tab === undefined && /android/i.test(navigator.userAgent) ? 'mobile' : tabFromQuery(route.query.tab));
+const tab = ref<ProductId>(tabFromQuery(route.query.tab));
 const opened = reactive(new Set<ProductId>([tab.value]));
 const infos = ref<Record<string, ProductInfo>>({});
 const loading = ref(true);
@@ -823,25 +827,6 @@ const catalogue = computed<Array<{
     ],
     privacy: t('SelfStudy OS sends nothing about the student anywhere. The AI runs on the computer itself.'),
   },
-  {
-    id: 'mobile' as ProductId,
-    name: 'Self-Study for Phones and TV',
-    eyebrow: t('Android phones, tablets and TV · free with an account'),
-    lead: t('Every Self-Study tool in one Android app, made for a finger on a phone, a large tablet, or the remote control of a TV.'),
-    features: [
-      { title: t('All the desktop tools in one app'), text: t('E-Learning, AI Chat, SelfStudyCode, Office, Studio DB, Video Editor, Sound Studio, Interview Helper, Jobs Helper, Browser, VPN, WiFi Connect, Protection, Mobile OS Helper, USB Tool, Football and the App Store.') },
-      { title: t('AI with or without the internet'), text: t('Download a free model once and the AI answers on the device itself, or use the online AI or your own API key. Models on the device need a 64-bit Android.') },
-      { title: t('Made for TV too'), text: t('Every screen works with the arrows and OK on the remote, the focused item is always marked, and long pages scroll with the arrows.') },
-      { title: t('Updates itself'), text: t('New versions are downloaded and checked in the background. Android asks you once before it installs them.') },
-      { title: t('Works with your computer'), text: t('WiFi Connect sends messages and files between this app and the desktop program, encrypted, with no internet.') },
-    ],
-    requirements: [
-      t('Android 7 or newer on a phone, tablet, Android TV, Google TV or TV box.'),
-      t('About 200 MB of free storage. A model for offline AI needs 1 to 5 GB more and at least 4 GB of memory.'),
-      t('There is no iPhone version: Apple does not allow apps to be installed from a website.'),
-    ],
-    privacy: t('Chats, documents, keys and projects stay on the device. Only what you ask the online AI is sent.'),
-  },
   ...(auth.user?.is_admin ? [{
     id: 'admin-desktop' as ProductId,
     name: 'Self-Study Admin',
@@ -1003,9 +988,9 @@ const kitSteps = (id: string) => [
   ] },
 ];
 
-// The two Flutter apps: Android phones, tablets and TVs. There is no iPhone file - Apple installs
-// apps only from its own store - and the page says so.
-const MOBILE_IDS = ['mobile', 'mobile-admin'];
+// The admin app is an Android file of its own. Every other product has its Android app beside it
+// (`mobile` on the product), downloaded from /app. There is no iPhone file: Apple allows none.
+const MOBILE_IDS = ['mobile-admin'];
 
 // Each app's own icon (public/products/<id>.png, made from its build/icon.png), the
 // same picture its installer and its desktop shortcut show.
@@ -1509,4 +1494,9 @@ onMounted(async () => {
   .prod-hero { grid-template-columns: 1fr; }
   .prod-mock { order: -1; }
 }
+.prod-android { display: inline-grid; gap: 2px; margin-top: 1rem; padding: 0.8rem 1.1rem; max-width: 100%; border-radius: 14px; border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.2); color: var(--sfs-text, #f1f5f9); text-decoration: none; }
+.prod-android__title { font-weight: 700; }
+.prod-android span:last-child { font-size: 0.9rem; color: var(--sfs-text-muted, #94a3b8); }
+.prod-android:hover { border-color: var(--sfs-accent, #667eea); }
+.prod-android:focus-visible { outline: 3px solid var(--sfs-accent-text, #a5b4fc); outline-offset: 3px; }
 </style>

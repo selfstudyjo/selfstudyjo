@@ -33,8 +33,9 @@ class ProductsService {
         return (r?.products || []).map((p) => ({ ...p, assets: p.assets || [] }));
     }
 
-    async publicDownloadUrl(productId: string, assetId: number): Promise<string> {
-        const r = await apiService.post<{ url: string }>(await this.base(), `/api/products/${encodeURIComponent(productId)}/public-download`, { asset: assetId });
+    /** `mobile` = the product's Android app instead of a computer file. */
+    async publicDownloadUrl(productId: string, assetId: number, mobile = false): Promise<string> {
+        const r = await apiService.post<{ url: string }>(await this.base(), `/api/products/${encodeURIComponent(productId)}/public-download`, { asset: assetId, ...(mobile ? { mobile: true } : {}) });
         if (!r?.url || !/^https:\/\//.test(r.url)) throw new Error('No download link was returned');
         return r.url;
     }

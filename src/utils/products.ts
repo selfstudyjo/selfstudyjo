@@ -59,7 +59,7 @@ export function hasPaidAiPlan(subs: unknown[]): boolean {
         && ((s?.subscription_type?.features || []) as any[]).some((f) => ['ai_feature', 'desktop_feature'].includes(f?.name ?? f)));
 }
 
-export const PRODUCT_IDS = ['selfstudycode', 'interview-helper', 'video-editor', 'protection', 'browser', 'vpn', 'wifi', 'office', 'editor', 'studio-db', 'jobs-helper', 'usb-tool', 'mobile-os-helper', 'app-store', 'elearning', 'football', 'sound', 'selfstudy-os', 'mobile', 'admin-desktop', 'mobile-admin'] as const;
+export const PRODUCT_IDS = ['selfstudycode', 'interview-helper', 'video-editor', 'protection', 'browser', 'vpn', 'wifi', 'office', 'editor', 'studio-db', 'jobs-helper', 'usb-tool', 'mobile-os-helper', 'app-store', 'elearning', 'football', 'sound', 'selfstudy-os', 'admin-desktop', 'mobile-admin'] as const;
 /** Admin Applications: shown and downloadable only for a signed-in platform administrator
  *  (app 27 decides on every request; the App Store management page sets the list). */
 export const ADMIN_PRODUCT_IDS: readonly ProductId[] = ['admin-desktop', 'mobile-admin'];
@@ -87,6 +87,8 @@ export interface ProductInfo {
     published?: string;
     reason?: string;
     assets: DownloadAsset[];
+    /** The product's own Android app (phones, tablets, TVs), a separate release. */
+    mobile?: { available: boolean; version?: string; assets: DownloadAsset[] };
 }
 
 export interface Detected {
