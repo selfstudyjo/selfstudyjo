@@ -61,9 +61,16 @@ const mobileapp: Catalogue = {
     'Open the app. Later versions install from inside it.': '打开应用。以后的版本可在应用内安装。',
     'Download SelfStudy Store, open the file, and allow that browser to install apps when the TV asks.': '下载 SelfStudy Store 并打开文件，电视询问时允许该浏览器安装应用。',
     'Open SelfStudy Store and get the other apps with the arrows and OK on the remote.': '打开 SelfStudy Store，用遥控器方向键和 OK 键获取其他应用。',
-    'Get the Android app': '获取安卓应用',
     'Phones, tablets and TV. Free, no account needed.': '适用于手机、平板和电视。免费，无需账号。',
     'The files above are for a computer. Open this page on your Windows, Mac or Linux computer to download them.': '以上文件适用于电脑。请在 Windows、Mac 或 Linux 电脑上打开此页面下载。',
+    'Download the Android app': '下载安卓应用',
+    'All Android apps': '所有安卓应用',
+    'The admin app for administrators': '管理员专用的管理应用',
+    'If Android does not let you install it': '如果安卓不允许安装',
+    'Samsung: open Settings, Security and privacy, Auto Blocker, and turn it off. Install the app, then turn it on again.': '三星：打开“设置”、“安全和隐私”、“自动拦截程序（Auto Blocker）”，将其关闭。安装应用后再重新打开。',
+    '"Not allowed to install unknown apps": press Settings in that message, turn on Allow from this source, and go back.': '“不允许安装未知应用”：点该提示中的“设置”，打开“允许来自此来源的应用”，然后返回。',
+    'Play Protect message: press More details, then Install anyway.': 'Play Protect 提示：点“更多详情”，再点“仍然安装”。',
+    'Use Chrome. The browser inside WhatsApp, Facebook or Instagram cannot install apps.': '请使用 Chrome。WhatsApp、Facebook 或 Instagram 内置浏览器无法安装应用。',
 };
 
 export default mobileapp;

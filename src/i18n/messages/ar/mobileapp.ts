@@ -61,9 +61,16 @@ const mobileapp: Catalogue = {
     'Open the app. Later versions install from inside it.': 'افتح التطبيق. الإصدارات التالية تُثبَّت من داخله.',
     'Download SelfStudy Store, open the file, and allow that browser to install apps when the TV asks.': 'نزّل SelfStudy Store وافتح الملف، واسمح لذلك المتصفح بتثبيت التطبيقات عندما يسألك التلفاز.',
     'Open SelfStudy Store and get the other apps with the arrows and OK on the remote.': 'افتح SelfStudy Store واحصل على التطبيقات الأخرى بالأسهم وزر OK في جهاز التحكم.',
-    'Get the Android app': 'احصل على تطبيق أندرويد',
     'Phones, tablets and TV. Free, no account needed.': 'للهواتف والأجهزة اللوحية والتلفاز. مجاني وبدون حساب.',
     'The files above are for a computer. Open this page on your Windows, Mac or Linux computer to download them.': 'الملفات أعلاه للحاسوب. افتح هذه الصفحة على حاسوب ويندوز أو ماك أو لينكس لتنزيلها.',
+    'Download the Android app': 'تنزيل تطبيق أندرويد',
+    'All Android apps': 'كل تطبيقات أندرويد',
+    'The admin app for administrators': 'تطبيق الإدارة للمسؤولين',
+    'If Android does not let you install it': 'إذا لم يسمح لك أندرويد بالتثبيت',
+    'Samsung: open Settings, Security and privacy, Auto Blocker, and turn it off. Install the app, then turn it on again.': 'سامسونج: افتح الإعدادات، ثم الأمان والخصوصية، ثم Auto Blocker (الحظر التلقائي) وأوقفه. ثبّت التطبيق ثم شغّله من جديد.',
+    '"Not allowed to install unknown apps": press Settings in that message, turn on Allow from this source, and go back.': '«غير مسموح بتثبيت تطبيقات غير معروفة»: اضغط الإعدادات في الرسالة، وفعّل السماح من هذا المصدر، ثم ارجع.',
+    'Play Protect message: press More details, then Install anyway.': 'رسالة Play Protect: اضغط مزيد من التفاصيل، ثم التثبيت على أي حال.',
+    'Use Chrome. The browser inside WhatsApp, Facebook or Instagram cannot install apps.': 'استخدم Chrome. المتصفح داخل واتساب أو فيسبوك أو إنستغرام لا يستطيع تثبيت التطبيقات.',
 };
 
 export default mobileapp;

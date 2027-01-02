@@ -39,12 +39,16 @@
       </li>
     </ul>
 
+    <router-link v-if="auth.user?.is_admin" class="ga-link" :to="{ path: '/products', query: { tab: 'mobile-admin' } }">{{ $t('The admin app for administrators') }}</router-link>
+
     <section v-if="!iphone" class="ga-card">
       <h2>{{ $t('How to install it') }}</h2>
       <h3>{{ $t('Phone or tablet') }}</h3>
       <ol><li v-for="s in phoneSteps" :key="s">{{ s }}</li></ol>
       <h3>{{ $t('Android TV, Google TV or a TV box') }}</h3>
       <ol><li v-for="s in tvSteps" :key="s">{{ s }}</li></ol>
+      <h3>{{ $t('If Android does not let you install it') }}</h3>
+      <ul class="ga-help"><li v-for="s in helpSteps" :key="s">{{ s }}</li></ul>
     </section>
   </div>
 </template>
@@ -53,10 +57,12 @@
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from '@/i18n/runtime';
+import { useAuthStore } from '@/store/auth';
 import { productsService } from '@/services/products.service';
 import { detectOs, formatSize, pickAssets, type DownloadAsset, type ProductInfo } from '@/utils/products';
 
 const { t } = useI18n();
+const auth = useAuthStore();
 const route = useRoute();
 const asked = String(route.query.app || '');
 const icon = (id: string) => import.meta.env.BASE_URL + 'products/' + id + '.png?v=2';
@@ -123,6 +129,12 @@ const tvSteps = computed(() => [
   t('Download SelfStudy Store, open the file, and allow that browser to install apps when the TV asks.'),
   t('Open SelfStudy Store and get the other apps with the arrows and OK on the remote.'),
 ]);
+const helpSteps = computed(() => [
+  t('Samsung: open Settings, Security and privacy, Auto Blocker, and turn it off. Install the app, then turn it on again.'),
+  t('"Not allowed to install unknown apps": press Settings in that message, turn on Allow from this source, and go back.'),
+  t('Play Protect message: press More details, then Install anyway.'),
+  t('Use Chrome. The browser inside WhatsApp, Facebook or Instagram cannot install apps.'),
+]);
 onMounted(load);
 </script>
 
@@ -143,6 +155,7 @@ onMounted(load);
 .ga-card h2 { margin: 0 0 10px; font-size: 1.2rem; }
 .ga-card h3 { margin: 16px 0 6px; font-size: 1rem; }
 .ga-card p { line-height: 1.6; overflow-wrap: anywhere; }
+.ga-help { margin: 0; padding-inline-start: 1.3em; display: grid; gap: 6px; line-height: 1.6; }
 .ga-card ol { margin: 0; padding-inline-start: 1.3em; display: grid; gap: 6px; line-height: 1.6; }
 .ga-btn { min-height: 46px; padding: 8px 22px; border: 0; border-radius: 23px; background: var(--sfs-accent, #667eea); color: var(--sfs-on-accent, #fff); font: inherit; font-weight: 700; cursor: pointer; }
 .ga-btn:disabled, .ga-link:disabled { opacity: 0.6; cursor: default; }

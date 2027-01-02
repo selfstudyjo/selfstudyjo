@@ -112,10 +112,13 @@
             </ul>
           </template>
           <p v-else-if="!loadError" class="prod-muted">{{ $t('The installers are being built. Please check back in a few minutes.') }}</p>
-          <router-link v-if="infoOf(p.id)?.mobile?.available" class="prod-android" :to="{ path: '/app', query: { app: p.id } }">
-            <span class="prod-android__title">{{ $t('Get the Android app') }}</span>
-            <span>{{ $t('Phones, tablets and TV. Free, no account needed.') }}</span>
-          </router-link>
+          <div v-if="apkOf(p.id)" class="prod-android">
+            <button type="button" class="prod-btn prod-apk" :disabled="busy === apkOf(p.id)!.id" @click="downloadApk(p.id, apkOf(p.id)!)">
+              <span class="prod-btn__title">{{ $t('Download the Android app') }}</span>
+              <span class="prod-btn__sub" dir="ltr">.apk · {{ infoOf(p.id)?.mobile?.version }} · {{ formatSize(apkOf(p.id)!.size) }}</span>
+            </button>
+            <span>{{ $t('Phones, tablets and TV. Free, no account needed.') }} <router-link :to="{ path: '/app', query: { app: p.id } }">{{ $t('All Android apps') }}</router-link></span>
+          </div>
         </div>
 
         <!-- An illustration of the app, drawn in CSS: no screenshot to go stale. -->
@@ -1125,6 +1128,15 @@ async function load() {
   }
 }
 
+/** The Android file of a program that runs on every device. */
+const apkOf = (id: string) => { const m = infos.value[id]?.mobile; return m?.available ? m.assets.find((a) => a.arch === 'universal') || m.assets[0] || null : null; };
+async function downloadApk(productId: ProductId, asset: DownloadAsset) {
+  busy.value = asset.id;
+  downloadError.value = '';
+  try { window.location.assign(await productsService.publicDownloadUrl(productId, asset.id, true)); } catch { downloadError.value = t('Could not start the download. Please try again.'); }
+  busy.value = null;
+}
+
 async function download(productId: ProductId, asset: DownloadAsset) {
   busy.value = asset.id;
   downloadError.value = '';
@@ -1494,9 +1506,7 @@ onMounted(async () => {
   .prod-hero { grid-template-columns: 1fr; }
   .prod-mock { order: -1; }
 }
-.prod-android { display: inline-grid; gap: 2px; margin-top: 1rem; padding: 0.8rem 1.1rem; max-width: 100%; border-radius: 14px; border: 1px solid rgb(var(--sfs-line-rgb, 255 255 255) / 0.2); color: var(--sfs-text, #f1f5f9); text-decoration: none; }
-.prod-android__title { font-weight: 700; }
-.prod-android span:last-child { font-size: 0.9rem; color: var(--sfs-text-muted, #94a3b8); }
-.prod-android:hover { border-color: var(--sfs-accent, #667eea); }
-.prod-android:focus-visible { outline: 3px solid var(--sfs-accent-text, #a5b4fc); outline-offset: 3px; }
+.prod-android { display: grid; gap: 6px; justify-items: start; margin-top: 1rem; }
+.prod-android > span { font-size: 0.9rem; color: var(--sfs-text-muted, #94a3b8); }
+.prod-android a { color: var(--sfs-accent-text, #a5b4fc); }
 </style>

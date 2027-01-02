@@ -828,6 +828,12 @@ router.beforeEach(async (to, from, next) => {
         next({ path: '/', replace: true });
         return;
     }
+    // On an Android phone, tablet or TV the Products page would offer computer files, after asking
+    // for a sign-in and a plan. Its Android apps are free and need neither: show those.
+    if (to.path === '/products' && /android/i.test(navigator.userAgent) && !/^(mobile-admin|admin-desktop)$/.test(String(to.query.tab || ''))) {
+        next({ path: '/app', query: to.query.tab ? { app: String(to.query.tab) } : {}, replace: true });
+        return;
+    }
     // Per-course permissions. Skipped for a signed-out visitor on a route that
     // needs an account: the auth guard sends them to /login first.
     const { useAuthStore } = await import('@/store/auth');
