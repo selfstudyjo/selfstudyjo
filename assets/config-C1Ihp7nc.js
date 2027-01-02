@@ -1,0 +1,1 @@
+import{Co as e}from"./index-CBKyYgpS.js";export{e as serviceRegistry};
